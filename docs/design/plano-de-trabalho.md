@@ -52,7 +52,9 @@ Objetivo: um plugin novo, em repositório público próprio (`ajunges/nocode-sdd
 
 - Gatilhos para interface, desempenho e vida longa, órfãos sem presets, e se "horizonte" sobrevive como atributo.
 - Estado "aceite pendente da mudança ativa", para o guard de checks verdes não bloquear toda sessão.
-- Como o `AGENTS.md` gerado responde de antemão às três perguntas técnicas do superpowers (aprovar design, modo de execução, fechamento da branch).
+- Como o `AGENTS.md` gerado responde de antemão às perguntas técnicas do superpowers. Modo de execução e caminhos dos artefatos já funcionaram em teste (ADR 0005); faltam a aprovação do design e o fechamento da branch.
+- Sensor que confirma, no projeto recém-criado, que as instruções foram carregadas na sessão (ADR 0005).
+- Como evitar uma segunda cópia do superpowers em quem já o tem pela sincronização da conta (ADR 0001).
 - Item de baseline sobre acesso a dados, hoje escrito em termos de RLS, reescrito de forma agnóstica de stack.
 - Formato da aprovação registrada.
 - Documentação em prosa validada por lint e estrutura (markdown não está nas exceções de TDD do superpowers).

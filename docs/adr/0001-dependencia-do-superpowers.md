@@ -24,6 +24,8 @@ Observações do mesmo teste:
 - O único marketplace presente numa instalação nova é o `anthropic-plugin-directory` (embutido).
 - Com o marketplace adicionado por caminho local, o plugin é lido direto da pasta, sem cópia em cache.
 
+Teste complementar, depois de o repositório ficar público: marketplace adicionado como `ajunges/nocode-sdd`, no mesmo tipo de ambiente isolado. O plugin instalou na versão 0.1.0, o superpowers 7.0.2 veio junto e os dois ficaram habilitados.
+
 ## Decisão
 
 - Dependência declarada como `{"name": "superpowers", "marketplace": "anthropic-plugin-directory"}`, sem faixa de versão.
@@ -32,6 +34,5 @@ Observações do mesmo teste:
 
 ## Não verificado
 
-- Comportamento quando a pessoa já tem o superpowers instalado de outro marketplace (`claude-plugins-official` ou `superpowers-marketplace`): pode haver instalação duplicada.
-- Instalação a partir do repositório no GitHub, em vez de caminho local.
+- Comportamento quando a pessoa já tem o superpowers vindo de outra origem: outro marketplace (`claude-plugins-official`, `superpowers-marketplace`) ou a sincronização da conta, que aparece como `superpowers@synced`. Pode haver instalação duplicada, com os hooks do superpowers rodando duas vezes. É o caso de quem usa o aplicativo Desktop com plugins da conta, e precisa ser testado antes da primeira versão utilizável.
 - O mesmo fluxo pela interface do aplicativo Desktop.
