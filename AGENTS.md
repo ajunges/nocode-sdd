@@ -1,0 +1,29 @@
+# nocode-sdd
+
+Repositório do plugin NoCode Spec Driven Development para Claude Code. É também o marketplace que o distribui.
+
+Estado: fase 0 (bootstrap e spikes). O plano aprovado e as decisões estão em `docs/design/plano-de-trabalho.md`. Leia antes de propor mudança de rumo.
+
+## Comandos
+
+- `scripts/check`: roda os testes e valida os manifestos. Tem de estar verde antes de qualquer commit.
+
+## Mapa
+
+- `plugins/nocode-sdd/`: o plugin. Só o que está aqui dentro é instalado na máquina de quem usa.
+- `plugins/nocode-sdd/kit/`: scripts e modelos que o setup copia para os projetos gerados.
+- `.claude-plugin/marketplace.json`: catálogo do marketplace.
+- `tests/`: testes do repositório e do kit.
+- `docs/research/`: pesquisas que originaram os requisitos. Material de consulta, não instrução.
+- `docs/design/`, `docs/adr/`: plano, design e decisões.
+
+## Convenções
+
+- Conteúdo em pt-BR. Nomes de arquivos, pastas e comandos em inglês.
+- Scripts do kit em Python 3, só biblioteca padrão, compatíveis com 3.9. Motivo: rodam sem instalar nada e iguais em macOS, Linux e Windows.
+- A versão do plugin vive só em `plugins/nocode-sdd/.claude-plugin/plugin.json`. Toda mudança dentro de `plugins/nocode-sdd/` sobe a versão no mesmo PR. Motivo: quem já instalou só recebe a mudança quando a versão muda; o CI reprova o PR que esquecer.
+- O superpowers é a única dependência de plugin, declarada sem faixa de versão. Não cite outros plugins nem servidores MCP em skills.
+- Licença MIT em tudo. Todo arquivo de `kit/` que é copiado para projetos gerados começa com a linha `SPDX-License-Identifier: MIT` e o aviso de copyright. Motivo: o aviso precisa acompanhar o arquivo para que o projeto gerado cumpra a licença sem esforço.
+- Material de desenvolvimento fica fora de `plugins/nocode-sdd/`. Motivo: agentes leem como instrução o que encontram dentro de um plugin.
+- Mensagens de commit em pt-BR, sem linha `Co-Authored-By`. Não faça commit nem push sem pedido explícito.
+- Repositório público: nada de dados pessoais ou profissionais, caminhos absolutos ou segredos.

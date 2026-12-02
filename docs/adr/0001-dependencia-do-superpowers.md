@@ -1,0 +1,37 @@
+# ADR 0001: como o plugin declara a dependência do superpowers
+
+Data: 2026-12-02. Estado: aceito.
+
+## Resumo de negócio
+
+Quem instala o NoCode SDD recebe o superpowers junto, sem passo manual. Para isso o manifesto precisa apontar para o diretório de plugins que já vem no Claude Code, e não para o marketplace que usávamos como referência.
+
+## Contexto
+
+O superpowers é a única dependência de plugin. O Claude Code aceita dependência declarada em `plugin.json`, mas só a instala de outro marketplace se o nosso `marketplace.json` autorizar esse marketplace. Sem a autorização correta, a instalação conclui e o plugin falha ao carregar.
+
+## O que foi testado
+
+Instalação em ambiente de configuração isolado (`CLAUDE_CONFIG_DIR` apontando para uma pasta vazia), Claude Code 2.1.334, macOS, marketplace adicionado por caminho local.
+
+| Dependência declarada | Resultado |
+|---|---|
+| `superpowers` em `claude-plugins-official` | Falhou. Numa instalação nova esse marketplace não existe; o plugin instala, mas não carrega: "dependency was not installed (no marketplace you have added lists it)" |
+| `superpowers` em `anthropic-plugin-directory` | Funcionou. O superpowers 7.0.2 foi instalado automaticamente e os dois plugins ficaram habilitados |
+
+Observações do mesmo teste:
+
+- O único marketplace presente numa instalação nova é o `anthropic-plugin-directory` (embutido).
+- Com o marketplace adicionado por caminho local, o plugin é lido direto da pasta, sem cópia em cache.
+
+## Decisão
+
+- Dependência declarada como `{"name": "superpowers", "marketplace": "anthropic-plugin-directory"}`, sem faixa de versão.
+- `allowCrossMarketplaceDependenciesOn` lista `anthropic-plugin-directory`.
+- Sem faixa de versão porque as tags do superpowers (`vX.Y.Z`) não seguem o formato que o Claude Code exige para resolver faixas (`superpowers--vX.Y.Z`). A versão mínima será conferida pela skill ao iniciar.
+
+## Não verificado
+
+- Comportamento quando a pessoa já tem o superpowers instalado de outro marketplace (`claude-plugins-official` ou `superpowers-marketplace`): pode haver instalação duplicada.
+- Instalação a partir do repositório no GitHub, em vez de caminho local.
+- O mesmo fluxo pela interface do aplicativo Desktop.

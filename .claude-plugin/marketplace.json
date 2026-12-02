@@ -1,0 +1,21 @@
+{
+  "name": "nocode-sdd",
+  "owner": {
+    "name": "André Junges"
+  },
+  "metadata": {
+    "description": "Marketplace do NoCode SDD: desenvolvimento orientado a especificação para quem não programa."
+  },
+  "allowCrossMarketplaceDependenciesOn": [
+    "anthropic-plugin-directory"
+  ],
+  "plugins": [
+    {
+      "name": "nocode-sdd",
+      "source": "./plugins/nocode-sdd",
+      "description": "Conduz a construção de software com agentes de IA para quem aprova comportamento e evidência, não código: setup de repositório, perfil de risco do projeto e ciclo por mudança com verificações executáveis.",
+      "category": "development",
+      "homepage": "https://github.com/ajunges/nocode-sdd"
+    }
+  ]
+}

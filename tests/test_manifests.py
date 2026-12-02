@@ -1,0 +1,123 @@
+"""Testes de estrutura do repositório do plugin.
+
+Rodam sem dependências externas (biblioteca padrão, Python 3.9+).
+"""
+import json
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PLUGIN = ROOT / "plugins" / "nocode-sdd"
+MARKETPLACE_JSON = ROOT / ".claude-plugin" / "marketplace.json"
+PLUGIN_JSON = PLUGIN / ".claude-plugin" / "plugin.json"
+
+# Limite a partir do qual o Claude Code corta skills reanexadas após compaction.
+SKILL_MAX_BYTES = 20000
+# Especificação Agent Skills: letras minúsculas, números e hífens.
+SKILL_NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+
+
+def load(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def frontmatter(path):
+    """Lê o frontmatter YAML simples (chave: valor) de um SKILL.md.
+
+    Devolve um dicionário vazio quando o frontmatter falta ou não é fechado.
+    """
+    lines = path.read_text(encoding="utf-8").splitlines()
+    if not lines or lines[0].strip() != "---":
+        return {}
+    fields = {}
+    for line in lines[1:]:
+        if line.strip() == "---":
+            return fields
+        key, sep, value = line.partition(":")
+        if sep:
+            fields[key.strip()] = value.strip()
+    return {}
+
+
+class MarketplaceTest(unittest.TestCase):
+    def setUp(self):
+        self.marketplace = load(MARKETPLACE_JSON)
+        self.entry = self.marketplace["plugins"][0]
+
+    def test_lista_um_unico_plugin(self):
+        self.assertEqual([p["name"] for p in self.marketplace["plugins"]], ["nocode-sdd"])
+
+    def test_source_aponta_para_a_subpasta_do_plugin(self):
+        self.assertEqual(self.entry["source"], "./plugins/nocode-sdd")
+        self.assertTrue(PLUGIN_JSON.is_file())
+
+    def test_autoriza_o_marketplace_de_onde_vem_o_superpowers(self):
+        # O marketplace da dependência precisa estar na lista de permissão;
+        # sem isso a instalação conclui e o plugin falha ao carregar (ADR 0001).
+        plugin = load(PLUGIN_JSON)
+        allowed = self.marketplace.get("allowCrossMarketplaceDependenciesOn", [])
+        for dep in plugin["dependencies"]:
+            self.assertIn(dep["marketplace"], allowed)
+
+    def test_superpowers_vem_do_marketplace_embutido(self):
+        # Único marketplace presente numa instalação nova do Claude Code (ADR 0001).
+        plugin = load(PLUGIN_JSON)
+        self.assertEqual(plugin["dependencies"][0]["marketplace"], "anthropic-plugin-directory")
+
+    def test_entrada_nao_repete_a_versao(self):
+        # A versão vive só no plugin.json. Declarada nos dois lugares, o
+        # Claude Code usa a do plugin.json sem avisar e as duas divergem.
+        self.assertNotIn("version", self.entry)
+
+
+class PluginManifestTest(unittest.TestCase):
+    def setUp(self):
+        self.plugin = load(PLUGIN_JSON)
+
+    def test_nome_bate_com_o_marketplace(self):
+        self.assertEqual(self.plugin["name"], "nocode-sdd")
+
+    def test_manifesto_declara_versao_semver(self):
+        self.assertRegex(self.plugin.get("version", ""), r"^\d+\.\d+\.\d+$")
+
+    def test_superpowers_e_a_unica_dependencia(self):
+        names = [d["name"] if isinstance(d, dict) else d for d in self.plugin["dependencies"]]
+        self.assertEqual(names, ["superpowers"])
+
+    def test_dependencia_nao_usa_faixa_de_versao(self):
+        # As tags do superpowers (vX.Y.Z) não seguem o formato que o Claude Code
+        # exige para resolver faixas, então uma faixa faria a instalação falhar.
+        for dep in self.plugin["dependencies"]:
+            if isinstance(dep, dict):
+                self.assertNotIn("version", dep)
+
+
+class SkillsTest(unittest.TestCase):
+    def setUp(self):
+        self.skills = sorted((PLUGIN / "skills").glob("*/SKILL.md"))
+
+    def test_existe_ao_menos_uma_skill(self):
+        self.assertTrue(self.skills)
+
+    def test_frontmatter_tem_nome_valido_igual_ao_da_pasta(self):
+        for skill in self.skills:
+            with self.subTest(skill=skill.parent.name):
+                fields = frontmatter(skill)
+                self.assertTrue(fields, "SKILL.md sem frontmatter")
+                self.assertEqual(fields.get("name"), skill.parent.name)
+                self.assertRegex(fields.get("name", ""), SKILL_NAME)
+
+    def test_frontmatter_tem_descricao(self):
+        for skill in self.skills:
+            with self.subTest(skill=skill.parent.name):
+                self.assertTrue(frontmatter(skill).get("description"))
+
+    def test_skill_cabe_no_limite_de_tamanho(self):
+        for skill in self.skills:
+            with self.subTest(skill=skill.parent.name):
+                self.assertLess(skill.stat().st_size, SKILL_MAX_BYTES)
+
+
+if __name__ == "__main__":
+    unittest.main()

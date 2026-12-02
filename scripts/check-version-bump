@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Reprova quando o plugin mudou em relação à base e a versão continuou a mesma.
+
+Uso: scripts/check-version-bump <ref-base>
+
+Motivo: quem instalou o plugin só recebe uma atualização quando o campo
+`version` muda. Mudança sem nova versão ficaria invisível para essas pessoas.
+"""
+import json
+import subprocess
+import sys
+
+PLUGIN_DIR = "plugins/nocode-sdd"
+MANIFEST = PLUGIN_DIR + "/.claude-plugin/plugin.json"
+
+
+def git(*args):
+    return subprocess.run(["git", *args], capture_output=True, text=True)
+
+
+def version_at(ref):
+    """Versão declarada no manifesto em `ref`, ou None se o manifesto não existe ali."""
+    shown = git("show", "{}:{}".format(ref, MANIFEST))
+    if shown.returncode != 0:
+        return None
+    return json.loads(shown.stdout).get("version")
+
+
+def main(argv):
+    if len(argv) != 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    merge_base = git("merge-base", argv[1], "HEAD")
+    if merge_base.returncode != 0:
+        print("ERRO: não foi possível comparar com '{}': {}".format(argv[1], merge_base.stderr.strip()), file=sys.stderr)
+        return 2
+    base = merge_base.stdout.strip()
+
+    changed = git("diff", "--name-only", base, "HEAD", "--", PLUGIN_DIR).stdout.split()
+    if not changed:
+        return 0
+
+    before, after = version_at(base), version_at("HEAD")
+    if before is None or before != after:
+        return 0
+
+    print(
+        "O plugin mudou ({} arquivo(s)) e a versão continua {}.\n"
+        "Suba o campo version em {} para que a mudança chegue a quem já instalou.".format(
+            len(changed), after, MANIFEST
+        ),
+        file=sys.stderr,
+    )
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

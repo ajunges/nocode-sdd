@@ -1,0 +1,16 @@
+# Estado local de ferramentas e de agentes
+.remember/
+.superpowers/
+.claude/settings.local.json
+CLAUDE.local.md
+AGENTS.local.md
+
+# Segredos
+.env
+.env.*
+!.env.example
+
+# Sistema e Python
+.DS_Store
+__pycache__/
+*.pyc

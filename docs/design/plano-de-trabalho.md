@@ -1,0 +1,142 @@
+# Plano de trabalho: NoCode Spec Driven Development (plugin `nocode-sdd`)
+
+## Contexto
+
+O `sdd-workflow` atual (v1.4.0, em outro repositório) tem 4.614 linhas de prosa e nenhum hook, agent ou script: todo o enforcement depende de o modelo obedecer. Cita 11 skills do superpowers e cerca de 20 outros plugins e MCPs, nenhum declarado em manifesto. As quatro pesquisas no repositório concluem que o ganho real para quem não lê código vem de verificações executáveis, spec por mudança e gates humanos em linguagem de negócio.
+
+Objetivo: um plugin novo, em repositório público próprio (`ajunges/nocode-sdd`), para não-programadores brasileiros, com o superpowers como única dependência e um comando de setup que monta um repositório git otimizado para agentes de IA. Corte limpo: sem migração e sem reaproveitar código do plugin antigo.
+
+## Decisões tomadas na discussão
+
+| Tema | Decisão |
+|---|---|
+| Público e idioma | Público amplo de não-programadores BR. Conteúdo em pt-BR, documentação completa, agnóstico de stack |
+| Sistemas | macOS e Linux na v1. Windows vira trilha separada no backlog |
+| Legado | Corte limpo. Sem `migrate`, sem códigos H/P/D |
+| Escopo v1 | Núcleo enxuto: setup, perfil, ciclo por mudança (feature, bugfix, trivial), kit de guards e CI |
+| Fonte única | `AGENTS.md` canônico + `CLAUDE.md` fino com `@AGENTS.md` |
+| Guards | Scripts em `scripts/checks/` do projeto gerado. O plugin guarda a versão oficial, copia com carimbo de versão e tem comando de atualização |
+| Linguagem do kit | Python 3, só biblioteca padrão, compatível com 3.9 |
+| Rigor | Perfil derivado de perguntas de negócio que ligam componentes sobre uma baseline; estágio define aviso ou bloqueio. Sem presets e sem nomes de tier |
+| Nomenclatura | Guias e Sensores, como duas faces de cada regra. Sensor é computacional (script, CI) ou inferencial (revisor) |
+| Testes | TDD do superpowers sem alteração para código, mais testes de aceite congelados |
+| Superfície de comandos | Um script por comando (`scripts/setup`, `check`, `test`, `accept`, `build`), sem Makefile |
+| Aceite | Markdown com IDs `AC-<id>-NN`, redigido em Dado/Quando/Então para permitir conversão futura a Gherkin. Sensores: todo AC tem teste, teste vermelho no congelamento, hash do texto aprovado |
+| Artefatos do superpowers | Design e plano gravados direto em `changes/<id>/` |
+| Dependências | Manifesto declara só o superpowers. O resto usa recursos nativos do Claude Code. Setup recomenda, sem exigir, o plugin oficial de LSP da linguagem |
+| Proteção | PR + CI obrigatório, aprovação registrada para arquivos sensíveis. CODEOWNERS opcional, ligado quando há mais de uma pessoa |
+| Alcance do fluxo | Skills rodam só no Claude Code na v1. O protocolo do ciclo fica em termos neutros no `AGENTS.md` gerado |
+| Adaptadores | Só entram na v1 os validados de verdade pelo usuário na ferramenta real |
+| Publicação | O repositório é o próprio marketplace. MIT. Plugin `nocode-sdd` |
+| Comandos | Em inglês: `setup`, `profile`, `change`, `status`, `update`. Descrições e conversa em pt-BR |
+| Motor de specs | Validador próprio, layout `specs/` e `changes/` na raiz, sem OpenSpec |
+| Árvore | Mínima no setup; cresce quando um componente é ligado ou o estágio avança |
+| Repo existente | Na v1 o setup só entrega diagnóstico (o que existe, o que criaria, o que conflita). Aplicação fica com a trilha brownfield |
+| Pesquisas | Públicas em `docs/research/`, depois de revisão das menções pessoais |
+
+## Escolhas menores (revisadas após análise; contestáveis)
+
+- **Git hooks:** nativos via `core.hooksPath` (`.githooks/`), chamando os scripts. lefthook só se os hooks crescerem.
+- **Perfil e registro de componentes:** `docs/profile.json` e `components.json`, porque a biblioteca padrão do Python não lê YAML. `docs/constitution.md` curta, em prosa.
+- **Handoff:** notas na pasta de cada mudança e status geral calculado por script (`scripts/status` e `/nocode-sdd:status`). Sem `docs/STATUS.md` global, que geraria conflito entre mudanças paralelas.
+- **Revisor:** agent dentro do plugin, com papel restrito a conferir o aceite e traduzir o resultado para linguagem de negócio. A revisão de qualidade de código continua com o superpowers.
+- **Segredos:** varredura local antes do commit (gitleaks quando instalado, com check próprio mínimo de reserva), proteção de push do GitHub onde disponível e gitleaks no CI.
+- **Runtime:** fixado no arquivo nativo da stack, com um sensor que compara a versão em uso com a fixada. `mise` no backlog.
+- **Versionamento do plugin:** versão explícita em `plugin.json`, começando em 0.1.0, com validação estrita. Um sensor no CI reprova o PR que muda o plugin sem subir a versão. O kit tem carimbo de versão próprio. (Revisto em 2026-12-02: o validador oficial reprova, no modo estrito, plugin sem versão.)
+- **Plugin em subpasta** (`plugins/nocode-sdd/`), para que pesquisas e testes não sejam instalados na máquina de quem usa.
+- **Dogfooding parcial:** o repositório do plugin adota `AGENTS.md`, guards, CI e `changes/<id>/` depois da fase 2, usando a última versão publicada do kit.
+- **Identificador + nome** em guias e sensores: o identificador é neutro de idioma e sobrevive a uma edição em inglês.
+- **Nomes:** pastas e arquivos em inglês; conteúdo em pt-BR.
+
+## Pontos em aberto, resolvidos no documento de design (fase 1)
+
+- Gatilhos para interface, desempenho e vida longa, órfãos sem presets, e se "horizonte" sobrevive como atributo.
+- Estado "aceite pendente da mudança ativa", para o guard de checks verdes não bloquear toda sessão.
+- Como o `AGENTS.md` gerado responde de antemão às três perguntas técnicas do superpowers (aprovar design, modo de execução, fechamento da branch).
+- Item de baseline sobre acesso a dados, hoje escrito em termos de RLS, reescrito de forma agnóstica de stack.
+- Formato da aprovação registrada.
+- Documentação em prosa validada por lint e estrutura (markdown não está nas exceções de TDD do superpowers).
+
+## Estrutura do repositório
+
+```
+.claude-plugin/marketplace.json        # source ./plugins/nocode-sdd, allowlist do marketplace do superpowers
+plugins/nocode-sdd/
+  .claude-plugin/plugin.json           # version; dependencies: superpowers, sem faixa de versão
+  skills/{setup,profile,change,status,update}/SKILL.md
+  agents/reviewer.md
+  kit/                                 # scripts (Python), templates, adaptadores validados, VERSION
+  evals/
+tests/                                 # unittest dos scripts do kit, fixtures, testes de estrutura
+docs/{research,design,adr}/
+AGENTS.md  CLAUDE.md  README.md  LICENSE  CHANGELOG.md
+scripts/                               # comandos do próprio repositório
+.github/workflows/
+```
+
+## Fases
+
+Cada fase passa por `superpowers:writing-plans` antes da execução. As fases 2 a 7 só começam com o documento de design aprovado.
+
+| Fase | Entrega | Pronta quando |
+|---|---|---|
+| 0. Bootstrap e spikes | `git init`, esqueleto do plugin, manifestos, CI do próprio repo, pesquisas revisadas, repositório público criado. Spikes: instalação limpa resolve o superpowers; `AGENTS.md` redireciona caminhos e responde as perguntas do superpowers; schema do Stop hook; carga direto da pasta local no Desktop; atualização chega a uma instalação existente | `claude plugin validate --strict` verde; instalação em ambiente isolado carrega o plugin com o superpowers; cada spike registrado em ADR com o resultado |
+| 1. Design da v1 | Documento de design: catálogo de guias e sensores, schema do perfil e perguntas, árvore mínima e regras de crescimento, protocolo do ciclo, formato de `changes/<id>/` e do delta | Documento aprovado por você; todo guia tem sensor ou justificativa; um `changes/<id>/` de exemplo passa no validador |
+| 2. Fatia fina | Scaffold da árvore mínima, três guards (leitura de `.env`, aceite congelado, checks verdes), `pr.yml`, `setup` em pasta nova, `change` na trilha feature com dois gates, revisor | Em repositório descartável: ler `.env` e editar `tests/acceptance/` são bloqueados; uma mudança vai da triagem ao arquivamento com PR verde |
+| 3. Perfil e estágio | Schema, perguntas, avaliador de aviso ou bloqueio, skill `profile` com diff de componentes | Respostas de teste geram o perfil esperado; mudar o estágio muda o resultado do guard |
+| 4. Kit completo | Demais checks (pacote, Unicode oculto, drift, docs, segredos, runtime), git hooks, carimbo de versão, skill `update`, `status` | Cada script tem teste com entrada e código de saída; atualizar um projeto antigo é idempotente |
+| 5. GitHub e adaptadores | Criação de repo e ruleset com degradação onde o plano do GitHub não permite, aprovação registrada, CODEOWNERS opcional, adaptadores validados, recomendação de LSP, diagnóstico de repo existente | Push direto na main é recusado; PR que altera aceite sem aprovação falha no CI; cada adaptador incluído passou no roteiro de teste na ferramenta real |
+| 6. Specs vivas e trilhas | Validador de specs e delta, fusão do delta no arquivamento, trilhas trivial e bugfix, `research.md`, registro de componentes | Delta de exemplo gera spec idêntica à esperada; arquivamento recusa tarefas abertas |
+| 7. Release 1.0.0 | Documentação completa, evals das skills, projeto de exemplo, `sdd-workflow` marcado como descontinuado no repositório anterior | `claude plugin eval` acima do limiar combinado; instalação do zero seguindo só o README funciona |
+
+## Reaproveitamento
+
+Depois da análise, nada do repositório anterior é reaproveitado como código:
+
+- `publish.sh`: manipula arquivos internos do Claude Code e assume um layout que não existe mais nesta máquina. Descartado. O ciclo de desenvolvimento usa carga direto da pasta local (a confirmar no spike).
+- `validate.sh` e seus testes: os dois checks próprios só existiam pela convenção antiga de versão. Substituídos por `claude plugin validate --strict`.
+- `linguagens-especificacao.md`: substituído por um modelo curto de EARS em pt-BR dentro do template de delta.
+
+Aproveitado como abordagem, não como código: os testes estáticos de skill do superpowers (limite de tamanho, frontmatter, arquivos referenciados), implementados com `claude plugin validate`, `claude plugin details` e `claude plugin eval`.
+
+## Onde você escreve
+
+Trechos curtos em que o seu conhecimento de negócio define o resultado. Eu preparo o arquivo e o contexto; você redige:
+
+- A redação das perguntas do perfil, em linguagem que um não-programador responde sem ajuda.
+- O porquê de cada guia, em uma linha.
+- O que você precisa ver em cada um dos dois gates para aprovar.
+- A seção "para quem é" do README.
+
+## Verificar na documentação antes de implementar
+
+- Campos válidos de frontmatter de skill e de agent de plugin (incluindo restrição de ferramentas do revisor).
+- Schema de hooks: código de saída 2, `stop_hook_active`, teto de bloqueios do Stop.
+- Formato de casos do `claude plugin eval`.
+- Nome do marketplace do superpowers a autorizar, e o comportamento quando ele foi instalado pelo Desktop.
+- Disponibilidade de rulesets e de proteção de push em repositório privado de conta gratuita do GitHub.
+
+## Riscos e limitações conhecidas
+
+- **Atualização para quem instala.** O bug de atualização de plugins do Claude Code (issue 14061) segue aberto. Um usuário pode ficar em versão antiga; o `status` compara a versão instalada com a publicada e orienta.
+- **Aprovação registrada é detectiva, não preventiva.** O agente usa as credenciais do dono. Barreira real só com segunda pessoa (CODEOWNERS).
+- **Versão do superpowers não é fixável pelo manifesto.** As tags dele não seguem o formato exigido; a checagem é feita pela skill.
+- **Dependência opinativa.** Cada versão nova do superpowers pode mudar caminhos ou perguntas; os spikes da fase 0 viram testes de regressão.
+- **Python como pré-requisito** de todo projeto gerado; o setup confere a presença e a versão.
+- **Verificação de pacotes agnóstica de stack** significa vários gerenciadores. A v1 cobre um conjunto limitado e declarado.
+
+## Backlog (fora da v1)
+
+Windows nativo, trilha brownfield com aplicação em repo existente, padrões por tipo de projeto, auditoria convertida em CI, porte do plugin para outras ferramentas, adaptadores não validados, Gherkin executável, `mise`, doc-gardening, agent readiness.
+
+## Verificação de ponta a ponta
+
+1. `scripts/check` no repositório do plugin: validação de manifesto e testes do kit verdes.
+2. Instalação do plugin em ambiente isolado, a partir do marketplace do próprio repositório.
+3. `/nocode-sdd:setup` numa pasta vazia: árvore mínima criada, `scripts/check` verde, CI verde no primeiro PR.
+4. Tentativas de ler `.env` e de editar `tests/acceptance/` bloqueadas na sessão.
+5. Uma mudança de exemplo percorre triagem, gate 1, implementação pelo superpowers, verificação, gate 2 e arquivamento.
+
+## Primeiro passo após a aprovação
+
+Fase 0. Antes do primeiro push público, apresento a lista de menções pessoais nas pesquisas para você decidir o que sai, e confirmo com você a criação do repositório.

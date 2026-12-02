@@ -1,0 +1,17 @@
+{
+  "name": "nocode-sdd",
+  "version": "0.1.0",
+  "description": "NoCode Spec Driven Development: conduz a construção de software com agentes de IA para quem aprova comportamento e evidência, não código.",
+  "author": {
+    "name": "André Junges"
+  },
+  "homepage": "https://github.com/ajunges/nocode-sdd",
+  "repository": "https://github.com/ajunges/nocode-sdd",
+  "license": "MIT",
+  "dependencies": [
+    {
+      "name": "superpowers",
+      "marketplace": "anthropic-plugin-directory"
+    }
+  ]
+}
