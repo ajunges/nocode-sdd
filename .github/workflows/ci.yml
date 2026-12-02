@@ -10,16 +10,35 @@ permissions:
 
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    name: testes (${{ matrix.nome }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Piso suportado pelo kit: Python 3.9, a versão que vem com o macOS.
+          # O Ubuntu 26.04 não oferece mais o 3.9, por isso a imagem fixada.
+          - nome: linux, python 3.9
+            os: ubuntu-24.04
+            python: "3.9"
+          # Python que vem no sistema, sem instalar nada: o caso real de uso.
+          - nome: linux, python do sistema
+            os: ubuntu-latest
+            python: ""
+          - nome: macos, python do sistema
+            os: macos-latest
+            python: ""
     steps:
       - uses: actions/checkout@v4
         with:
           # Histórico completo: o sensor de versão compara com a branch base.
           fetch-depth: 0
       - uses: actions/setup-python@v5
+        if: matrix.python != ''
         with:
-          # Menor versão suportada pelo kit: a que vem com o macOS.
-          python-version: "3.9"
+          python-version: ${{ matrix.python }}
+      - name: Versão do Python
+        run: python3 --version
       - name: Testes
         run: python3 -m unittest discover -s tests -v
       - name: Versão sobe quando o plugin muda
