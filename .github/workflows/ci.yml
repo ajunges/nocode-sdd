@@ -10,20 +10,26 @@ permissions:
 
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    name: testes (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Os dois sistemas suportados na v1.
+        os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
         with:
           # Histórico completo: o sensor de versão compara com a branch base.
           fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          # Menor versão suportada pelo kit: a que vem com o macOS.
-          python-version: "3.9"
+      # O uv instala a versão de Python fixada em .python-version (ADR 0003).
+      - uses: astral-sh/setup-uv@v6
+      - name: Versão do Python
+        run: uv run --no-project python --version
       - name: Testes
-        run: python3 -m unittest discover -s tests -v
+        run: uv run --no-project python -m unittest discover -s tests -v
       - name: Versão sobe quando o plugin muda
         if: github.event_name == 'pull_request'
         env:
           BASE_REF: ${{ github.base_ref }}
-        run: python3 scripts/check-version-bump "origin/$BASE_REF"
+        run: uv run --script scripts/check-version-bump "origin/$BASE_REF"

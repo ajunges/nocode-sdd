@@ -16,7 +16,7 @@ Objetivo: um plugin novo, em repositório público próprio (`ajunges/nocode-sdd
 | Escopo v1 | Núcleo enxuto: setup, perfil, ciclo por mudança (feature, bugfix, trivial), kit de guards e CI |
 | Fonte única | `AGENTS.md` canônico + `CLAUDE.md` fino com `@AGENTS.md` |
 | Guards | Scripts em `scripts/checks/` do projeto gerado. O plugin guarda a versão oficial, copia com carimbo de versão e tem comando de atualização |
-| Linguagem do kit | Python 3, só biblioteca padrão, compatível com 3.9 |
+| Linguagem do kit | Python gerenciado pelo `uv`, na versão fixada em `.python-version` (3.14), só biblioteca padrão. Revisto em 2026-12-02 (ADR 0003): antes era piso 3.9 |
 | Rigor | Perfil derivado de perguntas de negócio que ligam componentes sobre uma baseline; estágio define aviso ou bloqueio. Sem presets e sem nomes de tier |
 | Nomenclatura | Guias e Sensores, como duas faces de cada regra. Sensor é computacional (script, CI) ou inferencial (revisor) |
 | Testes | TDD do superpowers sem alteração para código, mais testes de aceite congelados |
@@ -37,7 +37,7 @@ Objetivo: um plugin novo, em repositório público próprio (`ajunges/nocode-sdd
 ## Escolhas menores (revisadas após análise; contestáveis)
 
 - **Git hooks:** nativos via `core.hooksPath` (`.githooks/`), chamando os scripts. lefthook só se os hooks crescerem.
-- **Perfil e registro de componentes:** `docs/profile.json` e `components.json`, porque a biblioteca padrão do Python não lê YAML. `docs/constitution.md` curta, em prosa.
+- **Perfil e registro de componentes:** formato reaberto. JSON foi escolhido porque o Python 3.9 não lia TOML nem YAML; com o 3.14 dá para ler TOML. A decisão fica para o documento de design. `docs/constitution.md` curta, em prosa.
 - **Handoff:** notas na pasta de cada mudança e status geral calculado por script (`scripts/status` e `/nocode-sdd:status`). Sem `docs/STATUS.md` global, que geraria conflito entre mudanças paralelas.
 - **Revisor:** agent dentro do plugin, com papel restrito a conferir o aceite e traduzir o resultado para linguagem de negócio. A revisão de qualidade de código continua com o superpowers.
 - **Segredos:** varredura local antes do commit (gitleaks quando instalado, com check próprio mínimo de reserva), proteção de push do GitHub onde disponível e gitleaks no CI.
@@ -56,6 +56,8 @@ Objetivo: um plugin novo, em repositório público próprio (`ajunges/nocode-sdd
 - Item de baseline sobre acesso a dados, hoje escrito em termos de RLS, reescrito de forma agnóstica de stack.
 - Formato da aprovação registrada.
 - Documentação em prosa validada por lint e estrutura (markdown não está nas exceções de TDD do superpowers).
+- Formato do perfil e do registro de componentes: JSON ou TOML.
+- O que acontece quando o guard não consegue iniciar por falta do `uv`: bloquear ou avisar.
 
 ## Estrutura do repositório
 
@@ -122,7 +124,7 @@ Trechos curtos em que o seu conhecimento de negócio define o resultado. Eu prep
 - **Aprovação registrada é detectiva, não preventiva.** O agente usa as credenciais do dono. Barreira real só com segunda pessoa (CODEOWNERS).
 - **Versão do superpowers não é fixável pelo manifesto.** As tags dele não seguem o formato exigido; a checagem é feita pela skill.
 - **Dependência opinativa.** Cada versão nova do superpowers pode mudar caminhos ou perguntas; os spikes da fase 0 viram testes de regressão.
-- **Python como pré-requisito** de todo projeto gerado; o setup confere a presença e a versão.
+- **`uv` como pré-requisito** de todo projeto gerado; o setup confere a presença. Falta verificar se os hooks disparados pelo aplicativo Desktop encontram o `uv` (ADR 0003).
 - **Verificação de pacotes agnóstica de stack** significa vários gerenciadores. A v1 cobre um conjunto limitado e declarado.
 
 ## Backlog (fora da v1)

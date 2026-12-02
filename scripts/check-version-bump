@@ -1,4 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = "==3.14.*"
+# dependencies = []
+# ///
 """Reprova quando o plugin mudou em relação à base e a versão continuou a mesma.
 
 Uso: scripts/check-version-bump <ref-base>
