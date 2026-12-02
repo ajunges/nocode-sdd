@@ -1,0 +1,45 @@
+# ADR 0003: os scripts do kit rodam em Python gerenciado pelo uv
+
+Data: 2026-12-02. Estado: aceito. Substitui a decisão anterior de piso em Python 3.9.
+
+## Resumo de negócio
+
+Os scripts que protegem cada projeto passam a rodar sempre na mesma versão de Python, em qualquer máquina. Em troca, quem usa o plugin precisa ter uma ferramenta instalada, o `uv`, que baixa essa versão sozinha na primeira execução.
+
+## Contexto
+
+Os scripts do kit são guards e verificações que rodam na máquina de cada pessoa, a cada ação do agente. A primeira decisão foi escrevê-los para o Python 3.9, a versão que vem com o macOS, para não exigir instalação nenhuma.
+
+O primeiro CI mostrou o custo dessa escolha: os executores do GitHub passaram a usar Ubuntu 26.04, que não oferece mais o 3.9. O 3.9 também deixou de receber correções da comunidade Python no fim de 2025 e não lê TOML nem YAML.
+
+## Alternativas consideradas
+
+| Alternativa | A favor | Contra |
+|---|---|---|
+| Piso 3.9, roda em qualquer versão mais nova | Nada a instalar | Linguagem antiga e sem suporte; CI depende de imagem fixada que sairá de linha; o script não controla qual Python o executa |
+| Exigir Python recente, sem gerenciador | Linguagem atual | Nada garante que um hook disparado pelo aplicativo encontre o Python novo e não o antigo do sistema |
+| Runtime gerenciado pelo `uv` (escolhida) | Mesma versão em macOS, Linux, Windows e CI; linguagem atual; o script declara o que exige | `uv` vira pré-requisito; download na primeira execução; sem `uv`, os guards não iniciam |
+
+## Decisão
+
+- Todo script Python do repositório e do kit começa com `#!/usr/bin/env -S uv run --script` e um bloco de metadados que declara `requires-python = "==3.14.*"` e `dependencies = []`.
+- A versão fixada vive em `.python-version`. Um teste reprova script que declare outra versão, outro interpretador ou dependência externa.
+- Só biblioteca padrão continua valendo: o `uv` baixa o Python, e nada mais.
+- O CI roda em `ubuntu-latest` e `macos-latest` com o `uv` instalando a versão fixada.
+
+## Medido
+
+Nesta máquina (macOS, uv 0.12.0, Python 3.14.6 já instalado): o script `check-version-bump`, executado pelo shebang do `uv`, levou entre 0,06 e 0,09 segundo por execução, incluindo duas chamadas ao git.
+
+## Não verificado
+
+- Se um hook disparado pelo aplicativo Desktop encontra o `uv`. O terminal encontra; o aplicativo pode usar outro `PATH`. Se não encontrar, os guards não iniciam, e é preciso decidir se isso bloqueia o trabalho ou só avisa.
+- Tempo da primeira execução numa máquina sem o Python 3.14, e o comportamento sem rede.
+- Windows.
+
+## Consequências
+
+- O setup precisa conferir a presença do `uv` e orientar a instalação.
+- O `uv` entra no registro de componentes de cada projeto gerado.
+- A escolha de JSON para o perfil vinha da falta de leitor de TOML no Python 3.9. Com o 3.14 essa restrição acabou, e o formato do perfil volta a ser ponto em aberto no documento de design.
+- Subir a versão fixada é uma mudança deliberada: `.python-version` e os metadados dos scripts mudam juntos.

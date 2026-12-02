@@ -6,7 +6,7 @@ Estado: fase 0 (bootstrap e spikes). O plano aprovado e as decisões estão em `
 
 ## Comandos
 
-- `scripts/check`: roda os testes e valida os manifestos. Tem de estar verde antes de qualquer commit.
+- `scripts/check`: roda os testes e valida os manifestos. Tem de estar verde antes de qualquer commit. Exige `uv` e `claude` instalados.
 
 ## Mapa
 
@@ -20,7 +20,7 @@ Estado: fase 0 (bootstrap e spikes). O plano aprovado e as decisões estão em `
 ## Convenções
 
 - Conteúdo em pt-BR. Nomes de arquivos, pastas e comandos em inglês.
-- Scripts do kit em Python 3, só biblioteca padrão, compatíveis com 3.9. Motivo: rodam sem instalar nada e iguais em macOS, Linux e Windows.
+- Scripts em Python rodam pelo `uv`, na versão fixada em `.python-version`, só com biblioteca padrão. Cada script começa com `#!/usr/bin/env -S uv run --script` e o bloco de metadados com `requires-python` e `dependencies = []`. Motivo: mesma versão em qualquer máquina, sem depender do `python3` que o sistema encontrar (ADR 0003).
 - A versão do plugin vive só em `plugins/nocode-sdd/.claude-plugin/plugin.json`. Toda mudança dentro de `plugins/nocode-sdd/` sobe a versão no mesmo PR. Motivo: quem já instalou só recebe a mudança quando a versão muda; o CI reprova o PR que esquecer.
 - O superpowers é a única dependência de plugin, declarada sem faixa de versão. Não cite outros plugins nem servidores MCP em skills.
 - Licença MIT em tudo. Todo arquivo de `kit/` que é copiado para projetos gerados começa com a linha `SPDX-License-Identifier: MIT` e o aviso de copyright. Motivo: o aviso precisa acompanhar o arquivo para que o projeto gerado cumpra a licença sem esforço.
