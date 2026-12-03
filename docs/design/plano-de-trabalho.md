@@ -20,11 +20,11 @@ Objetivo: um plugin novo, em repositório público próprio (`ajunges/nocode-sdd
 | Rigor | Perfil derivado de perguntas de negócio que ligam componentes sobre uma baseline; estágio define aviso ou bloqueio. Sem presets e sem nomes de tier |
 | Nomenclatura | Guias e Sensores, como duas faces de cada regra. Sensor é computacional (script, CI) ou inferencial (revisor) |
 | Testes | TDD do superpowers sem alteração para código, mais testes de aceite congelados |
-| Superfície de comandos | Um script por comando (`scripts/setup`, `check`, `test`, `accept`, `build`), sem Makefile |
+| Superfície de comandos | Um script por comando (`scripts/check`, `test`, `accept`, `build`, `status`), sem Makefile |
 | Aceite | Markdown com IDs `AC-<id>-NN`, redigido em Dado/Quando/Então para permitir conversão futura a Gherkin. Sensores: todo AC tem teste, teste vermelho no congelamento, hash do texto aprovado |
 | Artefatos do superpowers | Design e plano gravados direto em `changes/<id>/` |
 | Dependências | Manifesto declara só o superpowers. O resto usa recursos nativos do Claude Code. Setup recomenda, sem exigir, o plugin oficial de LSP da linguagem |
-| Proteção | PR + CI obrigatório, aprovação registrada para arquivos sensíveis. CODEOWNERS opcional, ligado quando há mais de uma pessoa |
+| Proteção | Com GitHub: PR + CI obrigatório. GitHub é opcional; sem ele, modo local com entrega por comando do kit. Aprovação confirmada por clique no aplicativo. CODEOWNERS quando há mais de uma pessoa |
 | Alcance do fluxo | Skills rodam só no Claude Code na v1. O protocolo do ciclo fica em termos neutros no `AGENTS.md` gerado |
 | Adaptadores | Só entram na v1 os validados de verdade pelo usuário na ferramenta real |
 | Publicação | O repositório é o próprio marketplace. MIT. Plugin `nocode-sdd` |
@@ -37,9 +37,9 @@ Objetivo: um plugin novo, em repositório público próprio (`ajunges/nocode-sdd
 ## Escolhas menores (revisadas após análise; contestáveis)
 
 - **Git hooks:** nativos via `core.hooksPath` (`.githooks/`), chamando os scripts. lefthook só se os hooks crescerem.
-- **Perfil e registro de componentes:** formato reaberto. JSON foi escolhido porque o Python 3.9 não lia TOML nem YAML; com o 3.14 dá para ler TOML. A decisão fica para o documento de design. `docs/constitution.md` curta, em prosa.
+- **Perfil e registro de componentes:** em TOML (`docs/profile.toml`, `components.toml`). No lugar da constitution, um documento curto de produto (`docs/product.md`).
 - **Handoff:** notas na pasta de cada mudança e status geral calculado por script (`scripts/status` e `/nocode-sdd:status`). Sem `docs/STATUS.md` global, que geraria conflito entre mudanças paralelas.
-- **Revisor:** agent dentro do plugin, com papel restrito a conferir o aceite e traduzir o resultado para linguagem de negócio. A revisão de qualidade de código continua com o superpowers.
+- **Revisor:** agent dentro do plugin. Confere o aceite, as regras dos componentes ligados e sinais de perfil desatualizado, e traduz o resultado para linguagem de negócio. A revisão de qualidade de código continua com o superpowers.
 - **Segredos:** varredura local antes do commit (gitleaks quando instalado, com check próprio mínimo de reserva), proteção de push do GitHub onde disponível e gitleaks no CI.
 - **Runtime:** fixado no arquivo nativo da stack, com um sensor que compara a versão em uso com a fixada. `mise` no backlog.
 - **Versionamento do plugin:** versão explícita em `plugin.json`, começando em 0.1.0, com validação estrita. Um sensor no CI reprova o PR que muda o plugin sem subir a versão. O kit tem carimbo de versão próprio. (Revisto em 2026-12-02: o validador oficial reprova, no modo estrito, plugin sem versão.)
@@ -49,6 +49,8 @@ Objetivo: um plugin novo, em repositório público próprio (`ajunges/nocode-sdd
 - **Nomes:** pastas e arquivos em inglês; conteúdo em pt-BR.
 
 ## Pontos em aberto, resolvidos no documento de design (fase 1)
+
+Todos os pontos abaixo foram resolvidos em [v1/](v1/README.md). A lista fica como registro do que estava aberto.
 
 - Gatilhos para interface, desempenho e vida longa, órfãos sem presets, e se "horizonte" sobrevive como atributo.
 - Estado "aceite pendente da mudança ativa", para o guard de checks verdes não bloquear toda sessão.
@@ -69,7 +71,7 @@ plugins/nocode-sdd/
   .claude-plugin/plugin.json           # version; dependencies: superpowers, sem faixa de versão
   skills/{setup,profile,change,status,update}/SKILL.md
   agents/reviewer.md
-  kit/                                 # scripts (Python), templates, adaptadores validados, VERSION
+  kit/                                 # scripts (Python), templates, adaptadores validados, KIT.toml
   evals/
 tests/                                 # unittest dos scripts do kit, fixtures, testes de estrutura
 docs/{research,design,adr}/
@@ -85,11 +87,11 @@ Cada fase passa por `superpowers:writing-plans` antes da execução. As fases 2 
 | Fase | Entrega | Pronta quando |
 |---|---|---|
 | 0. Bootstrap e spikes | `git init`, esqueleto do plugin, manifestos, CI do próprio repo, pesquisas revisadas, repositório público criado. Spikes: instalação limpa resolve o superpowers; `AGENTS.md` redireciona caminhos e responde as perguntas do superpowers; schema do Stop hook; carga direto da pasta local no Desktop; atualização chega a uma instalação existente | `claude plugin validate --strict` verde; instalação em ambiente isolado carrega o plugin com o superpowers; cada spike registrado em ADR com o resultado |
-| 1. Design da v1 | Documento de design: catálogo de guias e sensores, schema do perfil e perguntas, árvore mínima e regras de crescimento, protocolo do ciclo, formato de `changes/<id>/` e do delta | Documento aprovado por você; todo guia tem sensor ou justificativa; um `changes/<id>/` de exemplo passa no validador |
-| 2. Fatia fina | Scaffold da árvore mínima, três guards (leitura de `.env`, aceite congelado, checks verdes), `pr.yml`, `setup` em pasta nova, `change` na trilha feature com dois gates, revisor | Em repositório descartável: ler `.env` e editar `tests/acceptance/` são bloqueados; uma mudança vai da triagem ao arquivamento com PR verde |
+| 1. Design da v1 | Documento de design: catálogo de guias e sensores, schema do perfil e perguntas, árvore mínima e regras de crescimento, protocolo do ciclo, formato de `changes/<id>/` e do delta | Documento aprovado por você; todo guia tem sensor ou justificativa; revisão independente sem contradição em aberto. O formato do delta de specs fica para a fase 6 |
+| 2. Fatia fina | Antes de tudo, os testes do que o design marca como não verificado (confirmação por clique em cada modo de permissão; respostas fixadas ao superpowers). Depois: scaffold da árvore mínima, guards de segredos, de aceite congelado e de encerramento, comandos `approve`, `freeze` e `archive`, `pr.yml`, `setup` em pasta nova com GitHub, `change` na trilha feature com dois gates e cópia isolada, revisor | Em repositório descartável: ler `.env` é negado; editar aceite congelado é negado; gravar aprovação pede confirmação; a mudança de fundação e uma feature vão da triagem à entrega com PR verde |
 | 3. Perfil e estágio | Schema, perguntas, avaliador de aviso ou bloqueio, skill `profile` com diff de componentes | Respostas de teste geram o perfil esperado; mudar o estágio muda o resultado do guard |
 | 4. Kit completo | Demais checks (pacote, Unicode oculto, drift, docs, segredos, runtime), git hooks, carimbo de versão, skill `update`, `status` | Cada script tem teste com entrada e código de saída; atualizar um projeto antigo é idempotente |
-| 5. GitHub e adaptadores | Criação de repo e ruleset com degradação onde o plano do GitHub não permite, aprovação registrada, CODEOWNERS opcional, adaptadores validados, recomendação de LSP, diagnóstico de repo existente | Push direto na main é recusado; PR que altera aceite sem aprovação falha no CI; cada adaptador incluído passou no roteiro de teste na ferramenta real |
+| 5. Proteção, modo local e adaptadores | Proteção da branch principal com degradação onde o plano do GitHub não permite, modo local com o comando `land` e o hook de transação de referências, CODEOWNERS opcional, adaptadores validados, diagnóstico de repo existente | Push direto na main é recusado nos dois modos; cada adaptador incluído passou no roteiro de teste na ferramenta real |
 | 6. Specs vivas e trilhas | Validador de specs e delta, fusão do delta no arquivamento, trilhas trivial e bugfix, `research.md`, registro de componentes | Delta de exemplo gera spec idêntica à esperada; arquivamento recusa tarefas abertas |
 | 7. Release 1.0.0 | Documentação completa, evals das skills, projeto de exemplo, `sdd-workflow` marcado como descontinuado no repositório anterior | `claude plugin eval` acima do limiar combinado; instalação do zero seguindo só o README funciona |
 

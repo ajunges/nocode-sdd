@@ -26,6 +26,8 @@ Observações do mesmo teste:
 
 Teste complementar, depois de o repositório ficar público: marketplace adicionado como `ajunges/nocode-sdd`, no mesmo tipo de ambiente isolado. O plugin instalou na versão 0.1.0, o superpowers 7.0.2 veio junto e os dois ficaram habilitados.
 
+Teste no ambiente real do autor, em 2026-12-03, onde o superpowers vinha da sincronização da conta (`superpowers@synced`): a instalação trouxe `superpowers@anthropic-plugin-directory` e o Claude Code passou a ignorar a cópia sincronizada, avisando que a instalada "tem o mesmo nome e tem precedência". Não houve duas cópias ativas.
+
 ## Decisão
 
 - Dependência declarada como `{"name": "superpowers", "marketplace": "anthropic-plugin-directory"}`, sem faixa de versão.
@@ -34,5 +36,5 @@ Teste complementar, depois de o repositório ficar público: marketplace adicion
 
 ## Não verificado
 
-- Comportamento quando a pessoa já tem o superpowers vindo de outra origem: outro marketplace (`claude-plugins-official`, `superpowers-marketplace`) ou a sincronização da conta, que aparece como `superpowers@synced`. Pode haver instalação duplicada, com os hooks do superpowers rodando duas vezes. É o caso de quem usa o aplicativo Desktop com plugins da conta, e precisa ser testado antes da primeira versão utilizável.
+- Comportamento quando a pessoa já tem o superpowers instalado de outro marketplace (`claude-plugins-official` ou `superpowers-marketplace`).
 - O mesmo fluxo pela interface do aplicativo Desktop.

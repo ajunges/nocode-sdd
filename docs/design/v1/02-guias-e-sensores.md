@@ -1,0 +1,107 @@
+# 02. Catálogo de guias e sensores
+
+## O modelo
+
+Cada regra do NoCode SDD tem duas faces:
+
+- o **guia** orienta antes da ação: uma linha no `AGENTS.md` do projeto, com o porquê;
+- o **sensor** verifica depois: **computacional**, quando um script ou o CI confere, ou **inferencial**, quando quem confere é o revisor em contexto limpo.
+
+Uma regra que só tem guia depende de obediência. O catálogo mostra as duas faces lado a lado para deixar visível onde falta verificação; cada ausência de sensor traz a justificativa.
+
+## Identificadores
+
+Cada regra tem um identificador curto e um nome, sempre escritos juntos: `R-02 (evidência antes de pronto)`. O identificador é neutro de idioma e não muda numa futura edição em inglês; o nome é traduzível.
+
+- `R-nn`: regras de trabalho, valem em todo projeto.
+- `F-<componente>-n`: regras de um componente do perfil, valem quando o componente está ligado.
+- `K-nn`: regras de integridade do próprio kit e do repositório.
+
+## Regras de trabalho
+
+Doze regras, todas sempre ativas, uma linha cada no `AGENTS.md` gerado. A redação do porquê é do autor do projeto (**Pendente**).
+
+| Regra | Guia (resumo) | Sensor na v1 |
+|---|---|---|
+| R-01 (dados reais) | Usar dado real quando existir; estimativa vem rotulada; nada de dado inventado em caminho de produção | Inferencial |
+| R-02 (evidência antes de pronto) | Só dizer que está pronto depois de rodar, nesta sessão, o comando que prova, e mostrar o resultado | Computacional: guard de encerramento e CI |
+| R-03 (testes são contrato) | Nunca apagar, pular ou afrouxar teste para passar; todo bug começa por um teste que o reproduz | Computacional: guard do aceite congelado; conferência de hash no CI |
+| R-04 (causa raiz antes de corrigir) | Reproduzir e explicar a causa antes de corrigir; parar após duas tentativas sem sucesso | Nenhum. Depende de julgamento; a skill de depuração do superpowers cobre o método |
+| R-05 (falhar alto) | Erro tem de aparecer: sem captura vazia, sem valor padrão que esconda dado ausente, sem alternativa silenciosa | Inferencial |
+| R-06 (simples e no escopo) | Fazer só o pedido, do jeito mais simples | Inferencial: o revisor compara o que mudou com a proposta aprovada |
+| R-07 (dependência verificada) | Reusar antes de construir; toda dependência nova é conferida e registrada | Computacional: guard de instalação de pacote; registro de componentes |
+| R-08 (perguntar com opções) | Ambiguidade que muda o resultado vira pergunta com opções e recomendação, em linguagem de negócio | Computacional: o marcador `[PRECISA ESCLARECER]` num documento da mudança impede o primeiro gate |
+| R-09 (decisões registradas) | Decisão relevante vira registro com resumo de negócio; erro que se repete vira teste, sensor ou regra | Computacional: exceção vencida reprova o CI |
+| R-10 (custo consciente) | Escolher o caminho mais barato com qualidade aceitável; recurso pago tem teto e plano de remoção | Inferencial |
+| R-11 (mesmas palavras) | Os termos do glossário aparecem iguais na spec, no código e na tela | Inferencial |
+| R-12 (segurança por padrão) | Segredo nunca no código, na tela ou em registro; ação destrutiva só com confirmação | Computacional: guard de leitura de segredos; varredura de segredos |
+
+## Baseline (F-base)
+
+Vale em todo projeto, em qualquer estágio.
+
+| Regra | O que exige | Sensor na v1 |
+|---|---|---|
+| F-base-1 (segredos fora do código) | Segredos em variáveis de ambiente ou cofre | Computacional: varredura local e no CI |
+| F-base-2 (CI em todo pull request) | Verificações rodam a cada pull request e são exigidas para o merge | Computacional: o próprio CI; o setup confere a regra de proteção |
+| F-base-3 (acesso a dados negado por padrão) | Havendo banco acessível pela aplicação, o acesso é negado por padrão e liberado por regra explícita | Inferencial na v1 |
+| F-base-4 (como rodar e como desligar) | O README diz como rodar, onde está publicado e como desligar | Computacional: conferência das seções |
+| F-base-5 (perfil válido) | O perfil existe, é válido e não tem exceção vencida | Computacional |
+
+Sobre F-base-3: a pesquisa escreveu essa regra em termos de uma tecnologia específica de banco. Reescrita de forma agnóstica, ela não tem como ser conferida por um script genérico: cada banco expressa permissão de um jeito. Decisão: fica na baseline, com guia e revisor na v1; o sensor computacional entra junto dos padrões por tipo de projeto. Tirá-la da baseline deixaria sem cobertura a falha mais documentada em aplicativos feitos com IA.
+
+## Integridade do kit e do repositório
+
+Regras sobre o próprio mecanismo. Sem elas, as outras podem falhar em silêncio.
+
+| Regra | O que confere | Onde |
+|---|---|---|
+| K-01 (instruções carregadas) | Numa sessão real, o agente tem as instruções do projeto no contexto | Encerramento e comando `status` |
+| K-02 (fonte única) | `CLAUDE.md` só importa o `AGENTS.md`; nenhum adaptador repete regra | CI |
+| K-03 (instruções dentro do orçamento) | `AGENTS.md` não passa do tamanho combinado | CI |
+| K-04 (sem texto oculto) | Arquivos de instrução e de configuração de agente não têm caracteres invisíveis | Antes do commit e no CI |
+| K-05 (kit íntegro) | Os scripts do kit no projeto batem com o carimbo de versão | CI e comando `update` |
+| K-06 (runtime presente) | O `uv` existe e os scripts conseguem iniciar | Todo guard, antes de rodar |
+| K-07 (mudança bem formada) | A pasta da mudança tem os arquivos exigidos pela sua trilha, o plano começa pelo congelamento, todo critério de aceite tem teste no relatório, cada teste falhou no congelamento e passa na entrega, e os arquivos aprovados batem com os hashes | Congelamento e entrega |
+| K-08 (documentação em pé) | Documentos têm as seções exigidas, as referências internas existem e os comandos citados existem | CI |
+| K-09 (comandos configurados) | Os comandos do projeto deixaram de ser esqueleto | `scripts/check`; avisa em rascunho, bloqueia a partir de piloto |
+| K-10 (hooks ligados) | Os git hooks estão ligados nesta cópia do repositório | Encerramento e comando `status` |
+
+K-08 resolve o ponto em aberto sobre documentação em prosa. Ciclo de teste-antes-do-código não se aplica a texto, e o superpowers não lista markdown entre as exceções que prevê. O `AGENTS.md` gerado declara que documentação é verificada por estrutura, não por teste, e K-08 é essa verificação. É escrita no próprio kit, sem ferramenta externa de lint.
+
+## Quando um guard não consegue iniciar
+
+Se o `uv` faltar, o script do guard nem começa. Pela documentação de hooks do Claude Code (consultada em 2026-12-02), um hook que não consegue iniciar, ou que sai com código diferente de 0 e de 2, é um erro que não bloqueia: aparece um aviso e o trabalho segue. Sem tratamento, a falta do `uv` desligaria todos os guards em silêncio.
+
+Decisão: quando o guard não inicia, ele bloqueia toda ação a que está ligado, com a instrução de instalação na mensagem. Um guard sem o seu script não consegue ser seletivo: ou bloqueia tudo a que está ligado, ou libera tudo. Duas ressalvas:
+
+- antes de bloquear, o guard procura o `uv` nos locais usuais de instalação, para evitar parada total por falso alarme;
+- o guard de encerramento avisa em vez de bloquear, porque sem o `uv` o agente não tem como corrigir nada e ficaria preso até o limite de tentativas.
+
+O mecanismo é um invólucro mínimo em shell em torno de cada guard. A opção nativa de marcar um hook como "falha bloqueia a ação" não basta: ela não procura o `uv` e não vale para o guard de encerramento.
+
+## A partir de que estágio cada sensor bloqueia
+
+Na v1, todo sensor computacional bloqueia desde o estágio rascunho. A única exceção é K-09, que avisa em rascunho e bloqueia a partir de piloto. Motivo: os sensores computacionais da v1 são todos de baseline ou de integridade, que valem sempre.
+
+Os sensores inferenciais dos componentes seguem o estágio: o revisor classifica o achado como aviso ou como impedimento conforme o estágio em que a regra passa a bloquear, definido no anexo de regras por componente.
+
+## Regras dos demais componentes
+
+Os doze componentes além da baseline entram na v1 com guia e sensor inferencial. O revisor recebe a lista de regras dos componentes ligados e confere a mudança contra elas. Os sensores computacionais de cada componente chegam em versões seguintes, junto dos padrões por tipo de projeto.
+
+A lista de regras por componente segue o mapeamento da pesquisa de origem e será detalhada num anexo desta seção antes da implementação da fase 3.
+
+## Guard de instalação de pacote
+
+**Proposta.** A regra R-07 precisa funcionar em qualquer stack. O guard tem duas camadas:
+
+- **Genérica, para todo gerenciador reconhecido:** instalar um pacote que não está no arquivo de travamento nem no registro de componentes pede confirmação da pessoa.
+- **Aprofundada, só para npm e PyPI na v1:** confere se o pacote existe no registro oficial e há quanto tempo, para barrar nome inventado.
+
+Motivo: a camada genérica dá cobertura ampla sem conhecer cada ecossistema; a aprofundada ataca os dois em que pacote inventado é mais documentado. A alternativa, verificação aprofundada em todos os ecossistemas, multiplicaria o código por gerenciador sem evidência de necessidade.
+
+## Pendências desta seção
+
+1. Redação do porquê de cada regra de trabalho, pelo autor do projeto.
+2. Confirmação da proposta sobre o guard de instalação de pacote.
