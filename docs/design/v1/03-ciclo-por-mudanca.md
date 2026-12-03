@@ -88,10 +88,10 @@ A aprovação de cada gate é gravada por um comando do kit, que o agente execut
 
 O mesmo vale para arquivos sensíveis fora dos gates: a tentativa de editar o perfil, o `AGENTS.md` ou o kit faz o aplicativo pedir confirmação.
 
-Base: a documentação de hooks do Claude Code (consultada em 2026-12-03) descreve um guard que, em vez de permitir ou negar, pede confirmação à pessoa. A verificar antes da implementação:
+Base: a documentação de hooks do Claude Code (consultada em 2026-12-03) descreve um guard que, em vez de permitir ou negar, pede confirmação à pessoa. Testado em 2026-12-03 (ADR 0006):
 
-- o comportamento em cada modo de permissão. Onde nenhum aviso aparece, o guard nega em vez de pedir;
-- em execução sem pessoa presente, a confirmação é impossível e o comando é negado, que é o comportamento desejado.
+- em todos os modos de permissão, o Claude Code repassa o pedido a quem pode responder e não executa o comando sem a resposta. Falta ver o aviso na tela do aplicativo em cada modo, pelo roteiro manual do ADR 0006. Se em algum modo nenhum aviso aparecer, o guard nega em vez de pedir;
+- em execução sem pessoa presente, o comando é negado, que é o comportamento desejado.
 
 Limite conhecido: a proteção vale nas ferramentas que têm esse tipo de confirmação. Em outra ferramenta, o registro continua sendo gravado, mas sem o clique.
 
@@ -152,12 +152,12 @@ Para a pessoa não receber perguntas técnicas, e para o superpowers não desvia
 |---|---|---|
 | Onde gravar design e plano | `changes/<id>/design.md` e `tasks.md` | Sim (ADR 0005) |
 | Qual modo de execução | Por subagents | Sim (ADR 0005) |
-| Atalho para pular a conversa e a aprovação | Não existe para a trilha feature | Não |
-| Onde criar a cópia isolada e de qual branch partir | Na triagem, a partir da branch principal, com o nome `change/<id>` | Não |
-| Primeira tarefa do plano | O congelamento do aceite | Não |
+| Atalho para pular a conversa e a aprovação | Não existe para a trilha feature | Sim (ADR 0007) |
+| Onde criar a cópia isolada e de qual branch partir | Na triagem, a partir da branch principal, com o nome `change/<id>` | Sim (ADR 0007) |
+| Primeira tarefa do plano | O congelamento do aceite | Sim (ADR 0007) |
 | O que fazer ao concluir | Com GitHub, abrir pull request. Em modo local, usar o comando de entrega do kit. Nunca mesclar por conta própria nem descartar | Parcial (ADR 0005) |
 
-As linhas não verificadas entram no teste de regressão contra o superpowers antes da implementação da fase 2.
+Cada linha verificada vem de uma execução. Os cenários dos ADRs 0005 e 0007 formam o teste de regressão contra o superpowers, repetido a cada versão nova dele.
 
 ## Gate 2
 
