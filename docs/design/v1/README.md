@@ -1,0 +1,15 @@
+# Design da v1
+
+Documento de design do NoCode SDD, dividido em seções. Cada seção é discutida e aprovada pelo autor do projeto antes de virar plano de implementação. As decisões de origem estão em [plano-de-trabalho.md](../plano-de-trabalho.md) e nos [ADRs](../../adr/).
+
+| Seção | Assunto | Estado |
+|---|---|---|
+| [01](01-perfil.md) | Perfil do projeto: perguntas, componentes, gatilhos e estágios | Decidido: onze perguntas, quatro estágios, TOML. Pendente: redação das perguntas |
+| [02](02-guias-e-sensores.md) | Catálogo de guias e sensores | Decidido: doze regras de trabalho, acesso a dados na baseline, guard que não inicia bloqueia. Pendente: porquê de cada regra |
+| [03](03-ciclo-por-mudanca.md) | Ciclo por mudança e formato de `changes/<id>/` | Decidido: superpowers conduz a descoberta, aprovação confirmada por clique, várias mudanças em paralelo, trilha trivial. Pendente: o que ver em cada gate |
+| [04](04-arvore-e-kit.md) | Árvore do projeto gerado e kit de verificação | Decidido: documento de produto no lugar da constitution, comandos preenchidos na mudança de fundação, relatório de aceite em JUnit XML |
+| [05](05-setup.md) | Setup | Decidido: GitHub opcional, com modo local; mudança de fundação depois do setup |
+
+Revisão independente em 2026-12-03: apontou oito contradições e cinco lacunas, todas tratadas nesta versão. Ficam por verificar, antes da implementação da fase 2, os itens marcados como não verificados na seção 03.
+
+Convenção: o que foi decidido pelo autor aparece como texto normal. O que é proposta ainda não confirmada vem marcado com **Proposta**. O que depende de decisão vem marcado com **Pendente**.
