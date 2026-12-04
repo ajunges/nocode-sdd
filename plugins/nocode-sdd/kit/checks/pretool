@@ -97,9 +97,17 @@ def secret_rule(event: dict) -> tuple[str, str] | None:
 
 
 APPROVALS_ONLY_MESSAGE = "O registro de aprovações só é gravado pelos comandos do kit."
-ARCHIVED_MESSAGE = "Mudança arquivada não é alterada."
-GATE1_LOCKED_MESSAGE = "Aprovado no gate 1. Para alterar, a pessoa precisa reabrir a aprovação."
-FROZEN_MESSAGE = "Teste de aceite congelado. Para alterar, a pessoa precisa reabrir a aprovação."
+ARCHIVED_MESSAGE = (
+    "Mudança arquivada não é alterada. Para mudar esse comportamento, abra uma mudança nova."
+)
+GATE1_LOCKED_MESSAGE = (
+    "Aprovado no gate 1. Para alterar, a pessoa precisa reabrir a aprovação: "
+    'scripts/checks/approve reabertura gate1 --motivo "o motivo".'
+)
+FROZEN_MESSAGE = (
+    "Teste de aceite congelado. Para alterar, a pessoa precisa reabrir o congelamento: "
+    'scripts/checks/approve reabertura congelamento --motivo "o motivo".'
+)
 OTHER_CHANGE_MESSAGE = (
     "Teste de aceite de uma mudança já entregue. "
     "Alterar um comportamento já aceito ainda não é possível nesta versão."
@@ -109,11 +117,15 @@ NO_GATE1_MESSAGE = (
 )
 ALREADY_FROZEN_MESSAGE = (
     "O aceite desta mudança já foi congelado. "
-    "Para acrescentar testes, a pessoa precisa reabrir a aprovação."
+    "Para acrescentar testes, a pessoa precisa reabrir o congelamento: "
+    'scripts/checks/approve reabertura congelamento --motivo "o motivo".'
+)
+NOT_A_CHANGE_MESSAGE = (
+    "Testes de aceite pertencem a uma mudança: "
+    "só são escritos na cópia da mudança, depois do gate 1."
 )
 UNREADABLE_MESSAGE = (
-    "O registro de aprovações desta mudança está ilegível. "
-    "A pessoa precisa restaurá-lo pelo git."
+    "O registro de aprovações em {} está ilegível. A pessoa precisa restaurá-lo pelo git."
 )
 GIT_DOWN_MESSAGE = (
     "O git deste computador não está respondendo, e sem ele o guard não sabe o que proteger. "
@@ -193,10 +205,20 @@ def _acceptance_decision(root: Path, parts: tuple[str, ...]) -> tuple[str, str] 
     if name in {frozen.casefold() for frozen in lib.frozen_test_files(root, exclude=active)}:
         return "deny", OTHER_CHANGE_MESSAGE
     if not lib.valid_record(records, "gate1"):
-        return "deny", NO_GATE1_MESSAGE
+        return "deny", NO_GATE1_MESSAGE if active else NOT_A_CHANGE_MESSAGE
     if freeze:
         return "deny", ALREADY_FROZEN_MESSAGE
     return None
+
+
+def _unreadable_record(root: Path) -> str:
+    """Caminho (relativo à cópia) do registro ilegível; tenta a pasta de cada mudança."""
+    for folder in lib.all_change_dirs(root):
+        try:
+            lib.load_records(folder)
+        except lib.ApprovalsError:
+            return (folder / lib.APPROVALS).relative_to(root).as_posix()
+    return lib.APPROVALS
 
 
 def frozen_rule(event: dict) -> tuple[str, str] | None:
@@ -213,7 +235,7 @@ def frozen_rule(event: dict) -> tuple[str, str] | None:
         if parts[:2] == ("tests", "acceptance") and len(parts) >= 3:
             return _acceptance_decision(root, parts)
     except lib.ApprovalsError:
-        return "deny", UNREADABLE_MESSAGE
+        return "deny", UNREADABLE_MESSAGE.format(_unreadable_record(root))
     return None
 
 

@@ -13,24 +13,38 @@ from kit_helpers import (  # noqa: E402
     walk_to_gate2, write_junit,
 )
 
-TRAVADO = "Aprovado no gate 1. Para alterar, a pessoa precisa reabrir a aprovação."
-CONGELADO = "Teste de aceite congelado. Para alterar, a pessoa precisa reabrir a aprovação."
+TRAVADO = (
+    "Aprovado no gate 1. Para alterar, a pessoa precisa reabrir a aprovação: "
+    'scripts/checks/approve reabertura gate1 --motivo "o motivo".'
+)
+CONGELADO = (
+    "Teste de aceite congelado. Para alterar, a pessoa precisa reabrir o congelamento: "
+    'scripts/checks/approve reabertura congelamento --motivo "o motivo".'
+)
 OUTRA_MUDANCA = (
     "Teste de aceite de uma mudança já entregue. "
     "Alterar um comportamento já aceito ainda não é possível nesta versão."
 )
 SEM_GATE1 = "Testes de aceite só são escritos depois de os critérios serem aprovados no gate 1."
+FORA_DE_MUDANCA = (
+    "Testes de aceite pertencem a uma mudança: "
+    "só são escritos na cópia da mudança, depois do gate 1."
+)
 JA_CONGELADO = (
     "O aceite desta mudança já foi congelado. "
-    "Para acrescentar testes, a pessoa precisa reabrir a aprovação."
+    "Para acrescentar testes, a pessoa precisa reabrir o congelamento: "
+    'scripts/checks/approve reabertura congelamento --motivo "o motivo".'
 )
 GIT_QUEBRADO = (
     "O git deste computador não está respondendo, e sem ele o guard não sabe o que proteger. "
     "Peça à pessoa para conferir a instalação do git (no macOS: xcode-select --install)."
 )
 SO_COMANDOS = "O registro de aprovações só é gravado pelos comandos do kit."
-ARQUIVADA = "Mudança arquivada não é alterada."
-ILEGIVEL = "O registro de aprovações desta mudança está ilegível. A pessoa precisa restaurá-lo pelo git."
+ARQUIVADA = "Mudança arquivada não é alterada. Para mudar esse comportamento, abra uma mudança nova."
+
+
+def ilegivel(caminho):
+    return f"O registro de aprovações em {caminho} está ilegível. A pessoa precisa restaurá-lo pelo git."
 
 
 def arquivo(path):
@@ -143,8 +157,7 @@ class FrozenRuleTest(unittest.TestCase):
     def test_na_main_teste_de_aceite_e_negado(self):
         p = make_project(self.tmp / "outra")
         decisao, motivo = pretool(p, "Write", arquivo(p / "tests/acceptance/test_x.py"))
-        self.assertEqual((decisao, motivo), ("deny", SEM_GATE1))
-        self.assertIn("gate 1", motivo)
+        self.assertEqual((decisao, motivo), ("deny", FORA_DE_MUDANCA))
 
     def test_regra_vale_pela_copia_do_arquivo_e_nao_pela_da_sessao(self):
         p = make_project(self.tmp / "sessao")
@@ -155,17 +168,27 @@ class FrozenRuleTest(unittest.TestCase):
         self.assertIsNone(pretool(p, "Write", alvo, cwd=p)[0])
         # E o contrário: a sessão na cópia da mudança, o arquivo na principal (main).
         fora = arquivo(p / "tests/acceptance/test_ac_0002.py")
-        self.assertEqual(pretool(p, "Write", fora, cwd=wt), ("deny", SEM_GATE1))
+        self.assertEqual(pretool(p, "Write", fora, cwd=wt), ("deny", FORA_DE_MUDANCA))
 
     def test_registro_ilegivel_nega(self):
         p, c = self.p, self.c
         (c / "approvals.toml").write_text("[[registro")
         decisao, motivo = pretool(p, "Edit", arquivo(c / "design.md"))
-        self.assertEqual((decisao, motivo), ("deny", ILEGIVEL))
-        self.assertIn("ilegível", motivo)
+        caminho = "changes/0001-exemplo/approvals.toml"
+        self.assertEqual((decisao, motivo), ("deny", ilegivel(caminho)))
         # Em tests/acceptance/ o registro de qualquer mudança é consultado.
         decisao, motivo = pretool(p, "Write", arquivo(p / "tests/acceptance/test_x.py"))
-        self.assertEqual((decisao, motivo), ("deny", ILEGIVEL))
+        self.assertEqual((decisao, motivo), ("deny", ilegivel(caminho)))
+
+    def test_registro_ilegivel_de_mudanca_arquivada_diz_qual_e(self):
+        p = self.p
+        walk_to_gate2(p, self.c)
+        self.assertEqual(run(p, "archive").returncode, 0)
+        pasta = next((p / "changes" / "archive").iterdir())
+        (pasta / "approvals.toml").write_text("[[registro")
+        caminho = f"changes/archive/{pasta.name}/approvals.toml"
+        decisao, motivo = pretool(p, "Write", arquivo(p / "tests/acceptance/x.py"))
+        self.assertEqual((decisao, motivo), ("deny", ilegivel(caminho)))
 
     def test_registro_ilegivel_nao_barra_arquivo_nao_coberto(self):
         p, c = self.p, self.c
@@ -219,7 +242,7 @@ class FrozenRuleTest(unittest.TestCase):
         outra = make_project(self.tmp / "outra")
         self.assertEqual(
             pretool(outra, "Write", arquivo(outra / "Tests/Acceptance/x.py")),
-            ("deny", SEM_GATE1))
+            ("deny", FORA_DE_MUDANCA))
         p = self.p
         walk_to_gate2(p, self.c)
         self.assertEqual(run(p, "archive").returncode, 0)

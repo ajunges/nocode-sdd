@@ -90,7 +90,15 @@ class StopTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
         saida = json.loads(r.stdout)
         self.assertNotIn("decision", saida)
-        self.assertIn("scripts/check não terminou em 1 segundos", saida["systemMessage"])
+        self.assertTrue(saida["systemMessage"].startswith("scripts/check não terminou em 1 segundo;"))
+        self.assertNotIn("1 segundos", saida["systemMessage"])
+        self.assertTrue(saida["systemMessage"].endswith(
+            " Peça ao agente para rodar scripts/check e mostrar o resultado."))
+
+    def test_limite_de_varios_segundos_usa_o_plural(self):
+        write_check(self.p, "sleep 30")
+        r = stop_hook(self.p, env={"NOCODE_SDD_CHECK_TIMEOUT": "2"})
+        self.assertIn("scripts/check não terminou em 2 segundos;", json.loads(r.stdout)["systemMessage"])
 
     def test_limite_invalido_volta_ao_padrao(self):
         write_check(self.p, "exit 0")

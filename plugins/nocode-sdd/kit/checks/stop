@@ -38,8 +38,12 @@ def timeout_seconds() -> int:
 
 
 def timeout_message(seconds: int) -> str:
-    limit = "5 minutos" if seconds == DEFAULT_TIMEOUT else f"{seconds} segundos"
-    return f"scripts/check não terminou em {limit}; o encerramento não foi conferido."
+    if seconds == DEFAULT_TIMEOUT:
+        limit = "5 minutos"
+    else:
+        limit = "1 segundo" if seconds == 1 else f"{seconds} segundos"
+    return (f"scripts/check não terminou em {limit}; o encerramento não foi conferido. "
+            "Peça ao agente para rodar scripts/check e mostrar o resultado.")
 
 
 def run_check(root: Path, seconds: int) -> tuple[int, str] | None:
@@ -53,7 +57,10 @@ def run_check(root: Path, seconds: int) -> tuple[int, str] | None:
     except subprocess.TimeoutExpired:
         # Mata o grupo inteiro: o check pode ter filhos que seguiriam rodando.
         os.killpg(process.pid, signal.SIGKILL)
-        process.communicate()
+        try:
+            process.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass  # um neto fora do grupo ainda segura o pipe: o aviso sai mesmo assim
         return None
     return process.returncode, output.decode("utf-8", errors="replace")
 

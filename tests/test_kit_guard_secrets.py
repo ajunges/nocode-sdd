@@ -116,6 +116,19 @@ class GuardSecretsTest(unittest.TestCase):
         self.assertIn("incompleto", r.stderr)
         self.assertIn("git", r.stderr)
 
+    def test_sem_o_lib_o_pretool_bloqueia_com_orientacao(self):
+        (self.p / "scripts" / "checks" / "_lib.py").unlink()
+        r = run_guard(self.p, "pretool", read_event("README.md"))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("incompleto", r.stderr)
+        self.assertIn("scripts/checks/_lib.py", r.stderr)
+
+    def test_sem_o_lib_o_encerramento_so_avisa(self):
+        (self.p / "scripts" / "checks" / "_lib.py").unlink()
+        r = run_guard(self.p, "stop", "{}")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("scripts/checks/_lib.py", json.loads(r.stdout)["systemMessage"])
+
 
 if __name__ == "__main__":
     unittest.main()
