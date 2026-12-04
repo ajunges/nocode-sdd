@@ -119,8 +119,8 @@ UNREADABLE_MESSAGE = (
 _EDIT_TOOLS = ("Edit", "Write", "NotebookEdit")
 
 
-def _relative_parts(event: dict) -> tuple[Path, tuple[str, ...]] | None:
-    """Raiz da cópia a que o arquivo pertence e o caminho do arquivo nela, em partes (`casefold`)."""
+def _locate(event: dict) -> tuple[Path, Path] | None:
+    """Raiz da cópia a que o arquivo pertence e o caminho do arquivo relativo a ela."""
     path = Path(str((event.get("tool_input") or {}).get(_FILE_TOOLS[event["tool_name"]]) or ""))
     if not path.parts:
         return None
@@ -130,9 +130,17 @@ def _relative_parts(event: dict) -> tuple[Path, tuple[str, ...]] | None:
     root = lib.copy_root(path)
     if root is None or not path.is_relative_to(root):
         return None
+    return root, path.relative_to(root)
+
+
+def _relative_parts(event: dict) -> tuple[Path, tuple[str, ...]] | None:
+    """Raiz da cópia a que o arquivo pertence e o caminho do arquivo nela, em partes (`casefold`)."""
+    located = _locate(event)
+    if located is None:
+        return None
     # Sem diferenciar maiúsculas: em sistemas de arquivos que não diferenciam
     # (macOS, Windows), `Changes/` e `changes/` são a mesma pasta.
-    return root, tuple(part.casefold() for part in path.relative_to(root).parts)
+    return located[0], tuple(part.casefold() for part in located[1].parts)
 
 
 def _changes_decision(root: Path, parts: tuple[str, ...]) -> tuple[str, str] | None:
@@ -181,13 +189,92 @@ def frozen_rule(event: dict) -> tuple[str, str] | None:
     return None
 
 
-RULES = (secret_rule, frozen_rule)
+# Textos provisórios, a substituir pelos do autor. `{}` é o caminho ou o id da mudança.
+SENSITIVE_MESSAGE = (
+    "O agente quer alterar {}, que faz parte das regras e verificações do projeto. "
+    "Você confirma?"
+)
+APPROVE_MESSAGES = {
+    "gate1": "Aprovar o gate 1 da mudança {}: o comportamento esperado e os critérios de aceite. "
+             "Você confirma?",
+    "gate2": "Aprovar o gate 2 da mudança {}: a demonstração e o relatório de verificação. "
+             "Você confirma?",
+    "reabertura": "Reabrir uma aprovação da mudança {}: o que foi aprovado deixa de valer "
+                  "até nova aprovação. Você confirma?",
+}
+APPROVE_ALONE_MESSAGE = (
+    "O comando de aprovação roda sozinho, a partir da pasta da mudança: "
+    "scripts/checks/approve gate1."
+)
+NO_PROMPT_MESSAGE = (
+    "Esta ação precisa da sua confirmação, e o modo de permissão atual não mostra o aviso. "
+    "Troque para Manual, Aceitar edições ou Automático e repita."
+)
+
+SENSITIVE = ("AGENTS.md", "CLAUDE.md", ".claude/**", ".githooks/**", "scripts/**", ".github/**",
+             "docs/product.md", "docs/profile.toml", "components.toml")
+SENSITIVE_EXCEPTION = ".claude/worktrees/**"
+NO_PROMPT_MODES = ("bypassPermissions", "dontAsk")
+
+_APPROVE_CALL = re.compile(
+    r"(?:\./)?scripts/checks/approve "
+    r"(gate1|gate2|reabertura (?:gate1|congelamento|gate2) --motivo \S.*)"
+)
+_APPROVE_UNSAFE = re.compile(r"[;|&<>$`\r\n]")
+
+
+def _matches(pattern: str, parts: tuple[str, ...]) -> bool:
+    names = tuple(pattern.casefold().removesuffix("/**").split("/"))
+    if pattern.endswith("/**"):
+        return len(parts) > len(names) and parts[:len(names)] == names
+    return parts == names
+
+
+def _sensitive_file_decision(event: dict) -> tuple[str, str] | None:
+    located = _locate(event)
+    if located is None:
+        return None
+    parts = tuple(part.casefold() for part in located[1].parts)
+    if _matches(SENSITIVE_EXCEPTION, parts):
+        return None
+    if any(_matches(pattern, parts) for pattern in SENSITIVE):
+        return "ask", SENSITIVE_MESSAGE.format(located[1].as_posix())
+    return None
+
+
+def _approve_decision(event: dict) -> tuple[str, str] | None:
+    command = str((event.get("tool_input") or {}).get("command") or "")
+    if "checks/approve" not in command.casefold():
+        return None
+    call = _APPROVE_CALL.fullmatch(command.strip())
+    if call and not _APPROVE_UNSAFE.search(command):
+        cwd = Path(str(event.get("cwd") or ".")).resolve()
+        root = lib.copy_root(cwd)
+        change = lib.active_change(root) if root == cwd else None
+        if change:
+            return "ask", APPROVE_MESSAGES[call.group(1).split()[0]].format(change)
+    return "deny", APPROVE_ALONE_MESSAGE
+
+
+def confirm_rule(event: dict) -> tuple[str, str] | None:
+    """Pede a confirmação da pessoa: arquivo de regras e verificações, e o comando `approve`."""
+    if event.get("tool_name") in _EDIT_TOOLS:
+        return _sensitive_file_decision(event)
+    if event.get("tool_name") == "Bash":
+        return _approve_decision(event)
+    return None
+
+
+RULES = (secret_rule, frozen_rule, confirm_rule)
 
 
 def decide(event: dict) -> tuple[str, str] | None:
     for rule in RULES:
         decision = rule(event)
         if decision:
+            # Nos modos sem aviso o pedido nunca chegaria à pessoa: nega. Negação fica como está.
+            if decision[0] == "ask" and event.get("permission_mode") in NO_PROMPT_MODES:
+                return "deny", NO_PROMPT_MESSAGE
             return decision
     return None
 
