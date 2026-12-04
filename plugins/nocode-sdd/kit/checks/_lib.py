@@ -9,6 +9,9 @@ import hashlib
 import os
 import re
 import subprocess
+import tomllib
+import xml.etree.ElementTree as ET
+from datetime import datetime
 from pathlib import Path
 
 _CHANGE_BRANCH = re.compile(r"^change/(\d{4}-[a-z0-9][a-z0-9-]*)$")
@@ -84,3 +87,169 @@ def all_change_dirs(root):
 def sha256_of(path):
     """SHA-256 hexadecimal do conteúdo do arquivo."""
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+# --- Registros de aprovação (changes/<id>/approvals.toml) ---
+
+STAGES = ("gate1", "congelamento", "gate2")
+APPROVALS = "approvals.toml"
+REPORT = "reports/acceptance.xml"
+_KINDS = STAGES + ("reabertura",)
+_JUNIT_CRITERION = re.compile(r"(?i)ac[-_](\d{4})[-_](\d{2})")
+
+
+class ApprovalsError(Exception):
+    """O registro de aprovações não pôde ser lido ou não tem o formato esperado."""
+
+
+def _check_record(record):
+    if not isinstance(record, dict):
+        raise ApprovalsError("há um registro que não é uma tabela")
+    kind = record.get("tipo")
+    if kind not in _KINDS:
+        raise ApprovalsError(f"registro com tipo desconhecido: {kind!r}")
+    if not isinstance(record.get("em"), datetime):
+        raise ApprovalsError(f"registro {kind} sem data e hora (em)")
+    files = record.get("arquivos")
+    if not isinstance(files, dict) or not all(isinstance(v, str) for v in files.values()):
+        raise ApprovalsError(f"registro {kind} sem a tabela arquivos (caminho = hash)")
+    if kind == "reabertura" and record.get("anula") not in STAGES:
+        raise ApprovalsError("registro de reabertura sem estágio válido em anula")
+    criteria = record.get("criterios", [])
+    if not isinstance(criteria, list) or not all(isinstance(c, str) for c in criteria):
+        raise ApprovalsError(f"registro {kind} com criterios inválido")
+
+
+def load_records(change_dir):
+    """Registros de approvals.toml, em ordem; lista vazia se o arquivo não existe.
+
+    Levanta ApprovalsError se o arquivo não abre, não é TOML ou não tem o formato esperado.
+    """
+    path = Path(change_dir) / APPROVALS
+    if not path.exists():
+        return []
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        raise ApprovalsError(f"não foi possível ler {APPROVALS}: {error}") from error
+    records = data.get("registro", [])
+    if set(data) - {"registro"} or not isinstance(records, list):
+        raise ApprovalsError(f"{APPROVALS} não tem o formato esperado")
+    for record in records:
+        _check_record(record)
+    return records
+
+
+def valid_record(records, kind):
+    """O último registro do tipo que nenhuma reabertura posterior anula, ou None.
+
+    Reabrir um estágio anula os registros desse estágio e dos seguintes
+    gravados antes da reabertura.
+    """
+    rank = STAGES.index(kind)
+    for i in range(len(records) - 1, -1, -1):
+        if records[i]["tipo"] != kind:
+            continue
+        annulled = any(
+            later["tipo"] == "reabertura" and STAGES.index(later["anula"]) <= rank
+            for later in records[i + 1:]
+        )
+        if not annulled:
+            return records[i]
+    return None
+
+
+def _toml_str(text):
+    """Texto como string básica de TOML, com escape."""
+    escapes = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\r": "\\r", "\t": "\\t"}
+    out = []
+    for ch in text:
+        if ch in escapes:
+            out.append(escapes[ch])
+        elif ord(ch) < 0x20 or ord(ch) == 0x7F:
+            out.append(f"\\u{ord(ch):04x}")
+        else:
+            out.append(ch)
+    return '"' + "".join(out) + '"'
+
+
+def append_record(change_dir, kind, files, **extra):
+    """Acrescenta um registro ao fim de approvals.toml, sem tocar no que já existe.
+
+    `files` mapeia caminho (relativo à raiz da cópia, com barras) para sha256.
+    `extra`: criterios (congelamento) ou anula e motivo (reabertura).
+    Levanta ApprovalsError, sem gravar, se o arquivo atual não é legível.
+    """
+    path = Path(change_dir) / APPROVALS
+    load_records(change_dir)
+    now = datetime.now().astimezone().replace(microsecond=0)
+    lines = ["[[registro]]", f"tipo = {_toml_str(kind)}", f"em = {now.isoformat()}"]
+    for key, value in extra.items():
+        if isinstance(value, str):
+            lines.append(f"{key} = {_toml_str(value)}")
+        else:
+            lines.append(f"{key} = [{', '.join(_toml_str(v) for v in value)}]")
+    lines.append("[registro.arquivos]")
+    lines += [f"{_toml_str(name)} = {_toml_str(digest)}" for name, digest in files.items()]
+    block = "\n".join(lines) + "\n"
+    existing = path.read_text(encoding="utf-8") if path.exists() else ""
+    if existing:
+        block = ("" if existing.endswith("\n") else "\n") + "\n" + block
+    with path.open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write(block)
+
+
+def recorded_path(root, change_dir, recorded):
+    """Caminho atual de um caminho gravado num registro.
+
+    `changes/<id>/...` vale para a pasta atual da mudança (aberta ou arquivada);
+    qualquer outro caminho é relativo à raiz da cópia.
+    """
+    change_dir = Path(change_dir)
+    if change_dir.parent.name == "archive":
+        match = _ARCHIVE_PREFIX.match(change_dir.name)
+        change_id = match.group(1) if match else change_dir.name
+    else:
+        change_id = change_dir.name
+    prefix = f"changes/{change_id}/"
+    if recorded.startswith(prefix):
+        return change_dir / recorded[len(prefix):]
+    return Path(root) / recorded
+
+
+def changed_files(root, change_dir, record):
+    """Caminhos gravados no registro cujo arquivo falta ou mudou de hash."""
+    changed = []
+    for recorded, digest in record["arquivos"].items():
+        path = recorded_path(root, change_dir, recorded)
+        if not path.is_file() or sha256_of(path) != digest:
+            changed.append(recorded)
+    return changed
+
+
+def criteria_ids(acceptance_md, number):
+    """Identificadores AC-<number>-NN de acceptance.md, em ordem e sem repetição."""
+    text = Path(acceptance_md).read_text(encoding="utf-8", errors="replace")
+    found = re.findall(rf"\bAC-{re.escape(number)}-\d{{2}}\b", text)
+    return list(dict.fromkeys(found))
+
+
+def junit_results(report):
+    """Para cada critério (AC-0001-01), os estados dos testes que o citam no relatório JUnit.
+
+    Estado: failed (filho failure ou error), skipped ou passed.
+    Levanta xml.etree.ElementTree.ParseError ou OSError se o relatório não abre.
+    """
+    results = {}
+    for case in ET.parse(report).getroot().iter("testcase"):
+        tags = {child.tag for child in case}
+        if tags & {"failure", "error"}:
+            state = "failed"
+        elif "skipped" in tags:
+            state = "skipped"
+        else:
+            state = "passed"
+        text = f"{case.get('classname', '')} {case.get('name', '')}"
+        for number, seq in _JUNIT_CRITERION.findall(text):
+            results.setdefault(f"AC-{number}-{seq}", []).append(state)
+    return results

@@ -1,0 +1,202 @@
+#!/usr/bin/env -S uv run --script
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 André Junges
+# /// script
+# requires-python = "==3.14.*"
+# dependencies = []
+# ///
+"""Registra a aprovação de uma pessoa em changes/<id>/approvals.toml.
+
+Uso:
+    approve gate1
+    approve gate2
+    approve reabertura <gate1|congelamento|gate2> --motivo "<texto>"
+
+A mudança é a da branch da cópia em que o comando roda. Saída 0: gravou.
+Saída 1: alguma pré-condição não foi atendida; o motivo vai para o erro padrão
+e nada é gravado. Saída 2: uso errado.
+"""
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _lib as lib  # noqa: E402
+
+USAGE = (
+    "Uso: approve gate1 | approve gate2 | "
+    'approve reabertura <gate1|congelamento|gate2> --motivo "<texto>"'
+)
+DOUBT = "[PRECISA ESCLARECER"
+NO_BLOCKERS = "Impedimentos: nenhum"
+
+
+def usage_error(message):
+    print(f"{message}\n{USAGE}", file=sys.stderr)
+    return 2
+
+
+def parse(args):
+    """(estágio, motivo) ou levanta ValueError com a mensagem de uso errado."""
+    if not args:
+        raise ValueError("Faltou dizer o que aprovar.")
+    command, rest = args[0], args[1:]
+    if command in ("gate1", "gate2"):
+        if rest:
+            raise ValueError(f"O comando {command} não recebe mais nada.")
+        return command, None
+    if command != "reabertura":
+        raise ValueError(f"Comando desconhecido: {command}.")
+    if not rest or rest[0].startswith("--"):
+        raise ValueError("Faltou dizer qual estágio reabrir: gate1, congelamento ou gate2.")
+    stage, rest = rest[0], rest[1:]
+    if stage not in lib.STAGES:
+        raise ValueError(f"Estágio desconhecido: {stage}.")
+    if len(rest) == 2 and rest[0] == "--motivo":
+        reason = rest[1]
+    elif len(rest) == 1 and rest[0].startswith("--motivo="):
+        reason = rest[0].removeprefix("--motivo=")
+    else:
+        raise ValueError("Faltou o motivo da reabertura (--motivo \"<texto>\").")
+    if not reason.strip():
+        raise ValueError("O motivo da reabertura não pode ficar vazio.")
+    return f"reabertura:{stage}", reason
+
+
+def read_text(path):
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def rel(root, path):
+    return path.relative_to(root).as_posix()
+
+
+def check_gate1(root, folder, records, number):
+    problems = []
+    names = ("design.md", "acceptance.md")
+    for name in names:
+        if not (folder / name).is_file():
+            problems.append(f"Falta o arquivo {name} na pasta da mudança.")
+        elif DOUBT in read_text(folder / name):
+            problems.append(
+                f"O {name} ainda tem dúvida em aberto ({DOUBT}): "
+                "responda a dúvida e tire a marcação antes de aprovar."
+            )
+    acceptance = folder / "acceptance.md"
+    if acceptance.is_file() and not lib.criteria_ids(acceptance, number):
+        problems.append(
+            f"O acceptance.md não tem nenhum critério de aceite (AC-{number}-01, ...)."
+        )
+    if lib.valid_record(records, "gate1"):
+        problems.append(
+            "O gate 1 já está aprovado. Para aprovar de novo, "
+            "primeiro registre a reabertura (approve reabertura gate1 --motivo \"...\")."
+        )
+    files = {rel(root, folder / n): lib.sha256_of(folder / n) for n in names if (folder / n).is_file()}
+    return problems, files
+
+
+def check_gate2(root, folder, records, number):
+    problems = []
+    gate1 = lib.valid_record(records, "gate1")
+    frozen = lib.valid_record(records, "congelamento")
+    if not gate1:
+        problems.append("O gate 1 não está aprovado (approve gate1).")
+    if not frozen:
+        problems.append("Os critérios ainda não foram congelados (freeze).")
+    for label, record in (("gate 1", gate1), ("congelamento", frozen)):
+        if record:
+            changed = lib.changed_files(root, folder, record)
+            if changed:
+                problems.append(
+                    f"Mudou depois do {label}: {', '.join(changed)}. "
+                    "Reabra o estágio (approve reabertura ...) para refazer a aprovação."
+                )
+    report_md = folder / "report.md"
+    if not report_md.is_file():
+        problems.append("Falta o report.md na pasta da mudança.")
+    elif NO_BLOCKERS not in [line.strip() for line in read_text(report_md).splitlines()]:
+        problems.append(
+            f"O report.md não traz a linha \"{NO_BLOCKERS}\": "
+            "resolva os impedimentos e atualize o relatório."
+        )
+    if frozen:
+        problems += check_tests(root, frozen)
+    files = {rel(root, report_md): lib.sha256_of(report_md)} if report_md.is_file() else {}
+    return problems, files
+
+
+def check_tests(root, frozen):
+    report = root / lib.REPORT
+    if not report.is_file():
+        return [f"Falta o relatório dos testes de aceite ({lib.REPORT}): rode os testes de aceite."]
+    try:
+        results = lib.junit_results(report)
+    except (ET.ParseError, OSError) as error:
+        return [f"Não consegui ler o relatório dos testes de aceite ({lib.REPORT}): {error}."]
+    problems = []
+    for criterion in frozen.get("criterios", []):
+        states = results.get(criterion, [])
+        if not states:
+            problems.append(f"O critério {criterion} não tem nenhum teste no relatório.")
+        elif any(s != "passed" for s in states):
+            problems.append(f"O critério {criterion} tem teste que não passou (falhou ou foi pulado).")
+    return problems
+
+
+def check_reopening(records, stage):
+    if lib.valid_record(records, stage):
+        return []
+    return [f"Não há aprovação válida de {stage} para reabrir."]
+
+
+def fail(problems):
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    return 1
+
+
+def main(args):
+    try:
+        command, reason = parse(args)
+    except ValueError as error:
+        return usage_error(str(error))
+
+    root = lib.copy_root(Path.cwd())
+    change_id = lib.active_change(root) if root else None
+    if not change_id:
+        return fail(["Não estou numa branch de mudança (change/<id>). Entre na cópia da mudança e tente de novo."])
+    folder = lib.change_dir(root, change_id)
+    if not folder:
+        return fail([f"Não encontrei a pasta da mudança {change_id} (changes/{change_id})."])
+    try:
+        records = lib.load_records(folder)
+    except lib.ApprovalsError as error:
+        return fail([f"{error}. Nada foi gravado; peça ajuda para consertar o arquivo."])
+
+    number = change_id[:4]
+    extra = {}
+    if command == "gate1":
+        problems, files = check_gate1(root, folder, records, number)
+    elif command == "gate2":
+        problems, files = check_gate2(root, folder, records, number)
+    else:
+        command, stage = command.split(":")
+        problems, files = check_reopening(records, stage), {}
+        extra = {"anula": stage, "motivo": reason}
+    if problems:
+        return fail(problems)
+    try:
+        lib.append_record(folder, command, files, **extra)
+    except (lib.ApprovalsError, OSError) as error:
+        return fail([f"Não consegui gravar a aprovação: {error}"])
+    if command == "reabertura":
+        print(f"Reabertura de {extra['anula']} registrada em changes/{change_id}/approvals.toml.")
+    else:
+        print(f"Aprovação de {command} registrada em changes/{change_id}/approvals.toml.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
