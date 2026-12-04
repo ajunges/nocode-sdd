@@ -29,14 +29,32 @@ class SkillsTest(unittest.TestCase):
             for plugin in re.findall(r"\b([a-z][a-z0-9-]+):[a-z][a-z0-9-]+\b", texto):
                 self.assertIn(plugin, ("superpowers", "nocode-sdd"), path.name)
 
-    def test_setup_cita_os_comandos_dos_passos_na_ordem(self):
+    def secoes_do_setup(self):
         texto = (SKILLS / "setup" / "SKILL.md").read_text(encoding="utf-8")
-        posicao = -1
-        for comando in ("scaffold", "git init -b main", "gh repo create",
-                        "scripts/check", "gh run watch", "/nocode-sdd:change"):
-            achado = texto.find(comando, posicao + 1)
-            self.assertNotEqual(achado, -1, f"falta ou fora de ordem: {comando}")
-            posicao = achado
+        partes = re.split(r"^## (\d+)\. ", texto, flags=re.MULTILINE)
+        return {int(n): corpo for n, corpo in zip(partes[1::2], partes[2::2])}
+
+    def test_setup_cita_cada_comando_na_secao_do_seu_passo(self):
+        secoes = self.secoes_do_setup()
+        self.assertEqual(sorted(secoes), list(range(1, 9)))
+        esperado = {1: "claude plugin list", 4: "scaffold", 5: "git init -b main",
+                    6: "gh repo create", 7: "scripts/check", 8: "/nocode-sdd:change"}
+        for passo, comando in esperado.items():
+            self.assertIn(comando, secoes[passo], f"passo {passo}: {comando}")
+        self.assertIn("gh run watch", secoes[7])
+
+    def test_setup_retoma_projeto_ja_preparado_no_passo_2(self):
+        passo2 = self.secoes_do_setup()[2]
+        for marcador in ("AGENTS.md", "scripts/checks/guard", "docs/profile.toml", "git remote"):
+            self.assertIn(marcador, passo2)
+
+    def test_setup_configura_identidade_do_git_so_no_repositorio(self):
+        texto = (SKILLS / "setup" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("git config user.name", self.secoes_do_setup()[5])
+        self.assertNotIn("--global", texto)
+
+    def test_setup_usa_mktemp_para_as_respostas(self):
+        self.assertIn("mktemp", self.secoes_do_setup()[4])
 
     def test_setup_nao_cita_mcp_nem_caminho_absoluto(self):
         texto = (SKILLS / "setup" / "SKILL.md").read_text(encoding="utf-8")
