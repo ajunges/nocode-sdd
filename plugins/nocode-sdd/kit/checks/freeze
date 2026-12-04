@@ -133,8 +133,8 @@ def main(args):
     if problems:
         return fail(problems)
 
-    recorded = {name: lib.sha256_of(root / name) for name in [acceptance.relative_to(root).as_posix(), *files]}
     try:
+        recorded = {name: lib.sha256_of(root / name) for name in [acceptance.relative_to(root).as_posix(), *files]}
         lib.append_record(folder, "congelamento", recorded, criterios=criteria)
     except (lib.ApprovalsError, OSError) as error:
         return fail([f"Não consegui gravar o congelamento: {error}"])

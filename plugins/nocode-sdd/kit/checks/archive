@@ -1,0 +1,91 @@
+#!/usr/bin/env -S uv run --script
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 André Junges
+# /// script
+# requires-python = "==3.14.*"
+# dependencies = []
+# ///
+"""Arquiva a mudança concluída: move changes/<id> para
+changes/archive/<AAAA-MM-DD>-<id>, dentro da branch da própria mudança,
+logo antes da entrega.
+
+Uso:
+    archive
+
+Exige gate 1, congelamento e gate 2 válidos e nenhum arquivo aprovado alterado.
+Move com `git mv` e põe a pasta nova no índice; não faz commit. A data é a local.
+Saída 0: moveu (imprime o caminho novo). Saída 1: alguma pré-condição não foi
+atendida; o motivo vai para o erro padrão, uma linha por problema, e nada é
+movido. Saída 2: uso errado.
+"""
+import subprocess
+import sys
+from datetime import date
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _lib as lib  # noqa: E402
+
+NAMES = {"gate1": "gate 1", "congelamento": "congelamento", "gate2": "gate 2"}
+
+
+def fail(problems):
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    return 1
+
+
+def main(args):
+    if args:
+        print("O comando archive não recebe argumentos.\nUso: archive", file=sys.stderr)
+        return 2
+
+    root = lib.copy_root(Path.cwd())
+    change_id = lib.active_change(root) if root else None
+    if not change_id:
+        return fail(["Não estou numa branch de mudança (change/<id>). Entre na cópia da mudança e tente de novo."])
+    folder = root / "changes" / change_id
+    if not folder.is_dir():
+        if lib.change_dir(root, change_id):
+            return fail([f"A mudança {change_id} já está arquivada."])
+        return fail([f"Não encontrei a pasta da mudança {change_id} (changes/{change_id})."])
+    try:
+        records = lib.load_records(folder)
+    except lib.ApprovalsError as error:
+        return fail([f"{error}. Nada foi movido; peça ajuda para consertar o problema."])
+
+    problems = []
+    for stage in lib.STAGES:
+        record = lib.valid_record(records, stage)
+        if not record:
+            problems.append(f"O {NAMES[stage]} não está aprovado; a mudança não pode ser arquivada.")
+            continue
+        try:
+            changed = lib.changed_files(root, folder, record)
+        except OSError as error:
+            problems.append(f"Não consegui conferir os arquivos do {NAMES[stage]}: {error}.")
+            continue
+        if changed:
+            problems.append(
+                f"Mudou depois do {NAMES[stage]}: {', '.join(changed)}. "
+                f"Reabra o {NAMES[stage]} (approve reabertura {stage} ...) para refazer a aprovação."
+            )
+    destination = root / "changes" / "archive" / f"{date.today().isoformat()}-{change_id}"
+    if destination.exists():
+        problems.append(f"O destino já existe: {destination.relative_to(root).as_posix()}.")
+    if problems:
+        return fail(problems)
+
+    relative = destination.relative_to(root).as_posix()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    for command in (["mv", "--", f"changes/{change_id}", relative], ["add", "--", relative]):
+        result = subprocess.run(["git", "-C", str(root), *command], capture_output=True, text=True)
+        if result.returncode != 0:
+            return fail([f"O git não conseguiu arquivar a mudança: {result.stderr.strip()}"])
+    print(relative)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

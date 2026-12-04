@@ -1,0 +1,131 @@
+#!/usr/bin/env -S uv run --script
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 André Junges
+# /// script
+# requires-python = "==3.14.*"
+# dependencies = []
+# ///
+"""Sensor de integridade: confere que nenhum arquivo aprovado mudou depois da aprovação.
+
+Uso:
+    verify [--entrega]
+
+Sempre: scripts/check existe e chama scripts/checks/verify; em cada pasta de
+mudança, aberta ou arquivada, o registro de aprovações abre e nenhum arquivo de
+registro válido faltou ou mudou. Com --entrega (CI do pull request), também:
+a mudança da branch está arquivada e tem gate 2 válido; existe o relatório dos
+testes de aceite quando há congelamento válido; todo critério congelado tem
+teste e todos os testes passaram.
+
+Saída 0 sem texto: tudo confere. Saída 1: uma linha por problema no erro
+padrão, no formato `<mudança>: <problema>` (`projeto:` quando o problema não é
+de uma mudança). Saída 2: uso errado.
+"""
+import re
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _lib as lib  # noqa: E402
+
+CHECK = "scripts/check"
+VERIFY = "scripts/checks/verify"
+_ARCHIVED = re.compile(r"^\d{4}-\d{2}-\d{2}-(.+)$")
+
+
+def change_id_of(folder):
+    """Id da mudança, sem a data do nome da pasta arquivada."""
+    match = _ARCHIVED.match(folder.name) if folder.parent.name == "archive" else None
+    return match.group(1) if match else folder.name
+
+
+def main(args):
+    if args not in ([], ["--entrega"]):
+        print("Uso: verify [--entrega]", file=sys.stderr)
+        return 2
+    delivery = bool(args)
+
+    root = lib.copy_root(Path.cwd())
+    if not root:
+        print("projeto: não estou dentro de um repositório git.", file=sys.stderr)
+        return 1
+    problems = []
+
+    check = root / CHECK
+    if not check.is_file():
+        problems.append(f"projeto: {CHECK} não existe.")
+    else:
+        try:
+            calls_verify = VERIFY in check.read_text(encoding="utf-8", errors="replace")
+        except OSError as error:
+            problems.append(f"projeto: não consegui ler {CHECK}: {error}.")
+        else:
+            if not calls_verify:
+                problems.append(f"projeto: {CHECK} não chama {VERIFY}.")
+
+    records = {}  # id da mudança -> registros, ou None se ilegível
+    folders = {}
+    for folder in lib.all_change_dirs(root):
+        change_id = change_id_of(folder)
+        folders[change_id] = folder
+        try:
+            records[change_id] = lib.load_records(folder)
+        except lib.ApprovalsError:
+            records[change_id] = None
+            problems.append(f"{change_id}: registro de aprovações ilegível.")
+            continue
+        for stage in lib.STAGES:
+            record = lib.valid_record(records[change_id], stage)
+            if not record:
+                continue
+            try:
+                changed = lib.changed_files(root, folder, record)
+            except OSError as error:
+                problems.append(f"{change_id}: não consegui conferir os arquivos ({stage}): {error}.")
+                continue
+            for name in changed:
+                problems.append(f"{change_id}: {name} mudou depois de aprovado ({stage}).")
+
+    if delivery:
+        active = lib.active_change(root)
+        if active:
+            folder = lib.change_dir(root, active)
+            if not folder:
+                problems.append(f"{active}: a pasta da mudança não existe.")
+            elif folder.parent.name != "archive":
+                problems.append(f"{active}: a mudança não está arquivada (rode scripts/checks/archive).")
+            if records.get(active) is not None and not lib.valid_record(records.get(active, []), "gate2"):
+                problems.append(f"{active}: o gate 2 não está aprovado.")
+
+        frozen = {
+            change_id: lib.valid_record(recs, "congelamento")
+            for change_id, recs in records.items() if recs is not None
+        }
+        frozen = {change_id: rec for change_id, rec in frozen.items() if rec}
+        if frozen:
+            results = None
+            report = root / lib.REPORT
+            try:
+                results = lib.junit_results(report)
+            except (ET.ParseError, OSError):
+                problems.append(f"projeto: o relatório dos testes de aceite ({lib.REPORT}) não existe ou não abre.")
+            if results is not None:
+                for change_id, record in frozen.items():
+                    for criterion in record.get("criterios", []):
+                        states = results.get(criterion, [])
+                        if not states:
+                            problems.append(f"{change_id}: {criterion} não tem nenhum teste no relatório.")
+                        elif any(s != "passed" for s in states):
+                            problems.append(f"{change_id}: {criterion} tem teste que não passou.")
+
+    if problems:
+        for problem in problems:
+            print(problem, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

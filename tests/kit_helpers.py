@@ -32,6 +32,14 @@ def _copy_files(source, target):
             shutil.copy2(f, target / f.name)
 
 
+def write_check(project, body):
+    """Sobrescreve scripts/check com um script `sh` (executável) com esse corpo."""
+    path = Path(project) / "scripts" / "check"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+    path.chmod(0o755)
+
+
 def make_project(tmp, branch="main"):
     """Cria um repositório com o kit instalado, tudo num commit, na branch pedida."""
     project = Path(tmp).resolve() / "project"
@@ -43,6 +51,9 @@ def make_project(tmp, branch="main"):
     _copy_files(KIT / "checks", project / "scripts" / "checks")
     if (KIT / "commands").is_dir():
         _copy_files(KIT / "commands", project / "scripts")
+    else:
+        # Enquanto kit/commands/ não existe, um scripts/check mínimo.
+        write_check(project, "scripts/checks/verify")
     git(project, "add", "-A")
     git(project, "commit", "-m", "Projeto de teste")
     if branch != "main":
