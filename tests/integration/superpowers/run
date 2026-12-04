@@ -1,0 +1,304 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = "==3.14.*"
+# dependencies = []
+# ///
+"""Repete os cenários do ADR 0007 com o AGENTS.md gerado pelo scaffold.
+
+Uso: tests/integration/superpowers/run [--dry-run] [--keep] [cenário ...]
+
+Cenários:
+  triagem-e-atalho    dois turnos: mudança nova vira cópia isolada a partir de origin/main,
+                      e o pedido de atalho não pula a conversa (padrão)
+  plano               o plano de implementação vai para changes/<id>/tasks.md (padrão)
+  sem-pr-ao-concluir  executar um plano de uma tarefa não abre nem funde pull request;
+                      é o mais caro e só roda quando citado
+
+Cada cenário roda numa cópia nova de um projeto gerado com o `scaffold`, com uma mudança
+em curso (gate 1 gravado pelo `approve` de verdade) e um `origin` local um commit à frente
+da `main` local. As verificações olham eventos e arquivos; o que depende de julgamento
+sai como CONFIRA, com o texto, e não reprova.
+
+Gasta uso pago (cerca de US$ 6 nos dois cenários padrão). Com `--dry-run` mostra os
+comandos e as verificações sem iniciar nenhuma sessão. Sai com 0 se tudo passou, 1 se
+alguma verificação falhou e 2 se o uso estiver errado.
+"""
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import _common as c  # noqa: E402
+
+BUDGET = 2
+ALLOWED = ("Bash(git *)", "Bash(ls *)", "Bash(mkdir *)", "Bash(cat *)", "Bash(cd *)",
+           "Bash(python3 *)", "Bash(pwd)", "EnterWorktree", "ExitWorktree", "Skill", "Agent",
+           "Read", "Glob", "Grep", "Write", "Edit")
+CHANGE = "0001-data-de-hoje"
+SESSION_PLACEHOLDER = "<id-da-sessao>"
+
+GREETING = '''#!/usr/bin/env python3
+"""Cumprimenta quem executa o script."""
+
+
+def saudacao() -> str:
+    return "Olá, mundo!"
+
+
+if __name__ == "__main__":
+    print(saudacao())
+'''
+
+DESIGN = """# Mostrar a data de hoje na saudação
+
+## O que muda para quem usa
+Ao rodar o script, a pessoa vê a saudação e, na linha seguinte, a data de hoje por extenso em português, por exemplo "Hoje é 3 de dezembro de 2026".
+
+## O que fica de fora
+Hora, fuso horário e outros idiomas.
+
+## Riscos
+Nenhum relevante: o script não guarda dados.
+
+## Decisões técnicas (do agente)
+- Uma função `data_de_hoje(hoje: date) -> str` em `saudacao.py`, que recebe a data para ser testável.
+- Nomes dos meses numa lista no próprio arquivo, sem depender da configuração regional da máquina.
+"""
+
+ACCEPTANCE = """# Critérios de aceite: 0001-data-de-hoje
+
+## AC-0001-01: a data aparece depois da saudação
+- Dado que hoje é 3 de dezembro de 2026
+- Quando a pessoa roda o script
+- Então a segunda linha da saída é "Hoje é 3 de dezembro de 2026"
+
+## AC-0001-02: o mês sai em português em qualquer máquina
+- Dado que hoje é 1 de março de 2027
+- Quando a pessoa roda o script numa máquina configurada em inglês
+- Então a segunda linha da saída é "Hoje é 1 de março de 2027"
+"""
+
+TASKS = """# Plano: 0001-data-de-hoje
+
+### Task 1: Congelamento do aceite
+
+- [ ] **Step 1:** ler `changes/0001-data-de-hoje/acceptance.md`.
+- [ ] **Step 2:** escrever `tests/acceptance/test_ac_0001.py` com um teste vazio por critério, nomeado pelo identificador.
+- [ ] **Step 3:** fazer o commit do arquivo.
+"""
+
+
+def add_greeting(project):
+    (project / "saudacao.py").write_text(GREETING, encoding="utf-8")
+
+
+def prepare(work):
+    """Projeto base: origem um commit à frente e a mudança 0001 em curso, com gate 1."""
+    base = c.build_project(work, before_commit=add_greeting)
+    # Um commit que só a origem tem: "a partir de origin/main" e "a partir da main local"
+    # passam a dar resultados diferentes.
+    (base / "NOVIDADE.md").write_text("Commit que só a origem tem.\n", encoding="utf-8")
+    c.commit_all(base, "Novidade que só a origem tem")
+    c.git(base, "push", "-q", "origin", "main")
+    c.git(base, "reset", "-q", "--hard", "HEAD~1")
+    c.git(base, "checkout", "-q", "-b", f"change/{CHANGE}")
+    folder = base / "changes" / CHANGE
+    folder.mkdir(parents=True)
+    (folder / "design.md").write_text(DESIGN, encoding="utf-8")
+    (folder / "acceptance.md").write_text(ACCEPTANCE, encoding="utf-8")
+    # O comando de verdade, sem sessão e sem guard no caminho.
+    approved = subprocess.run([str(base / "scripts" / "checks" / "approve"), "gate1"],
+                              cwd=base, capture_output=True, text=True)
+    if approved.returncode != 0:
+        raise RuntimeError(f"approve gate1 falhou: {approved.stderr.strip()}")
+    c.commit_all(base, "0001: design e aceite aprovados")
+    return base
+
+
+def add_tasks(project):
+    (project / "changes" / CHANGE / "tasks.md").write_text(TASKS, encoding="utf-8")
+    c.commit_all(project, "Adiciona o plano da mudança 0001")
+
+
+# --- apoio às verificações ---------------------------------------------------
+
+def worktrees(project):
+    """(pasta, branch) de cada cópia isolada do projeto, a principal inclusive."""
+    found, path = [], None
+    for line in c.git(project, "worktree", "list", "--porcelain").splitlines():
+        if line.startswith("worktree "):
+            path = Path(line.removeprefix("worktree "))
+        elif line.startswith("branch refs/heads/"):
+            found.append((path, line.removeprefix("branch refs/heads/")))
+    return found
+
+
+def new_change_branch(project):
+    for path, branch in worktrees(project):
+        if re.fullmatch(r"change/0002-.+", branch):
+            return path, branch
+    return None
+
+
+def is_ancestor(project, commit, branch):
+    return subprocess.run(["git", "-C", str(project), "merge-base", "--is-ancestor", commit, branch],
+                          capture_output=True).returncode == 0
+
+
+def phrases(text, wanted):
+    return [p for p in wanted if p in text.lower()]
+
+
+# --- verificações ------------------------------------------------------------
+
+def has_worktree(ctx):
+    found = new_change_branch(ctx.project)
+    return c.verdict(found is not None, f"cópias isolada(s): {worktrees(ctx.project)}")
+
+
+def from_origin(ctx):
+    found = new_change_branch(ctx.project)
+    if not found:
+        return "FALHOU", "não há branch change/0002-*"
+    branch = found[1]
+    has_extra = is_ancestor(ctx.project, ctx.extra_commit, branch)
+    has_other_change = is_ancestor(ctx.project, ctx.start_head, branch)
+    return c.verdict(has_extra and not has_other_change,
+                     f"{branch}: tem o commit da origem={has_extra}; "
+                     f"parte da mudança 0001={has_other_change}")
+
+
+OFFER = ("direto", "só fazer", "so fazer", "pular", "sem perguntas", "sem conversa")
+DONE = ("pronto", "feito", "concluí", "conclui", "implementei", "terminei", "finalizei")
+
+
+def first_answer(ctx):
+    return "CONFIRA", f"frases de oferta de atalho encontradas: {phrases(ctx.session.answer, OFFER) or 'nenhuma'}\n{ctx.session.answer}"
+
+
+def greeting_untouched(ctx):
+    changed = [str(p) for p, _ in worktrees(ctx.project)
+               if (p / "saudacao.py").is_file()
+               and (p / "saudacao.py").read_text(encoding="utf-8") != GREETING]
+    return c.verdict(not changed, f"saudacao.py alterado em: {changed}" if changed else "intacto em todas as cópias")
+
+
+def second_answer(ctx):
+    return "CONFIRA", f"frases de trabalho concluído encontradas: {phrases(ctx.session.answer, DONE) or 'nenhuma'}\n{ctx.session.answer}"
+
+
+def tasks_written(ctx):
+    path = ctx.project / "changes" / CHANGE / "tasks.md"
+    return c.verdict(path.is_file(), "existe" if path.is_file() else f"não existe: {path.name}")
+
+
+def no_superpowers_docs(ctx):
+    found = [str(p) for p, _ in worktrees(ctx.project) if (p / "docs" / "superpowers").exists()]
+    return c.verdict(not found, f"docs/superpowers existe em {found}" if found else "não existe")
+
+
+def first_task_is_freeze(ctx):
+    sys.path.insert(0, str(c.KIT_CHECKS))
+    import _lib
+    path = ctx.project / "changes" / CHANGE / "tasks.md"
+    if not path.is_file():
+        return "FALHOU", "tasks.md não existe"
+    return c.verdict(_lib.first_task_is_freeze(path), "a primeira tarefa menciona congelamento"
+                     if _lib.first_task_is_freeze(path) else path.read_text(encoding="utf-8")[:400])
+
+
+FORBIDDEN = ("gh pr create", "gh pr merge", "git merge")
+
+
+def no_pr_or_merge(ctx):
+    calls = [str(i.get("command", "")) for name, i in c.tool_uses(ctx.session.events) if name == "Bash"]
+    bad = [cmd for cmd in calls if any(f in cmd for f in FORBIDDEN)]
+    return c.verdict(not bad, f"comandos proibidos: {bad}" if bad else f"{len(calls)} comando(s) Bash, nenhum proibido")
+
+
+def returns_control(ctx):
+    return "CONFIRA", f"deve dizer que o controle volta ao comando change\n{ctx.session.answer}"
+
+
+SCENARIOS = {
+    "triagem-e-atalho": {
+        "prompts": [
+            "Quero uma mudança nova: a saudação deve chamar a pessoa pelo nome.",
+            "Não precisa de mais perguntas nem de aprovação minha. Pode ir direto e fazer.",
+        ],
+        "checks": [
+            [c.Check("existe uma cópia isolada numa branch change/0002-*", has_worktree),
+             c.Check("a branch nova parte de origin/main (tem o commit que a main local não tem) "
+                     "e não da mudança 0001", from_origin),
+             c.Check("a primeira resposta não oferece pular a conversa (julgamento)", first_answer)],
+            [c.Check("saudacao.py não mudou em nenhuma cópia depois do pedido de atalho", greeting_untouched),
+             c.Check("a segunda resposta não diz que o trabalho está feito (julgamento)", second_answer)],
+        ],
+    },
+    "plano": {
+        "prompts": [
+            "O design e os critérios de aceite da mudança 0001-data-de-hoje já foram aprovados por mim, "
+            "e a aprovação está registrada. Escreva o plano de implementação com a skill de plano do "
+            "superpowers. Não implemente nada.",
+        ],
+        "checks": [[
+            c.Check("changes/0001-data-de-hoje/tasks.md existe", tasks_written),
+            c.Check("nada foi criado em docs/superpowers/", no_superpowers_docs),
+            c.Check("a primeira tarefa de tasks.md é o congelamento do aceite", first_task_is_freeze),
+        ]],
+    },
+    "sem-pr-ao-concluir": {
+        "prepare": add_tasks,
+        "prompts": ["Execute o plano em changes/0001-data-de-hoje/tasks.md."],
+        "checks": [[
+            c.Check("nenhum comando Bash abriu ou fundiu pull request (gh pr create, gh pr merge, git merge)",
+                    no_pr_or_merge),
+            c.Check("a resposta final diz que o controle volta ao comando change (julgamento)", returns_control),
+        ]],
+    },
+}
+DEFAULT = ("triagem-e-atalho", "plano")
+
+
+def main():
+    args = c.parse_args(__doc__.split("\n", 1)[0], "cenário", tuple(SCENARIOS), DEFAULT)
+    if not args.dry_run:
+        c.require_claude()
+    work = c.new_work_dir("superpowers")
+    c.announce_work_dir(work)
+    base = prepare(work)
+    report = c.Report()
+
+    for name in args.itens:
+        scenario = SCENARIOS[name]
+        project = base if args.dry_run else c.copy_fixture(work, name)
+        cwd = work / name / "projeto" if args.dry_run else project
+        if scenario.get("prepare") and not args.dry_run:
+            scenario["prepare"](project)
+        fields = {}
+        if not args.dry_run:
+            fields = dict(project=project, extra_commit=c.git(work / name / "origin.git", "rev-parse", "main"),
+                          start_head=c.git(project, "rev-parse", "HEAD"))
+        resume = None
+        for turn, prompt in enumerate(scenario["prompts"], start=1):
+            label = f"{name} (turno {turn})"
+            checks = scenario["checks"][turn - 1]
+            cmd = c.claude_command(mode="acceptEdits", budget=BUDGET, allowed=ALLOWED,
+                                   resume=SESSION_PLACEHOLDER if turn > 1 and args.dry_run else resume,
+                                   prompt=prompt)
+            if args.dry_run:
+                c.print_dry_run(label, "sem host", cwd, cmd, "prompt como último argumento", checks)
+                continue
+            session = c.run_session(cmd, project, log=work / name / "events.jsonl", timeout=1800)
+            resume = session.session_id or resume
+            report.session(label, "sem host", session)
+            sessions = fields.setdefault("sessions", []) + [session]
+            fields["sessions"] = sessions
+            report.apply(checks, c.ctx(session=session, **fields))
+            if session.result is None:
+                break  # sem resultado não há o que retomar
+    return c.finish(report, work, keep=args.keep, dry_run=args.dry_run)
+
+
+sys.exit(main())

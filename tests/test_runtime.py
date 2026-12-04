@@ -14,6 +14,7 @@ SCRIPT_DIRS = [
     ROOT / "scripts",
     ROOT / "plugins" / "nocode-sdd" / "kit",
     ROOT / "plugins" / "nocode-sdd" / "scripts",
+    ROOT / "tests" / "integration",
 ]
 
 
