@@ -192,6 +192,38 @@ class FrozenRuleTest(unittest.TestCase):
             pretool(p, "Edit", {"file_path": "design.md"}, cwd=c), ("deny", TRAVADO))
         self.assertIsNone(pretool(p, "Edit", {"file_path": "tasks.md"}, cwd=c)[0])
 
+    def test_maiusculas_no_caminho_nao_escapam_da_regra(self):
+        p, c = self.p, self.c
+        # Antes de qualquer gate, o registro já não é editável.
+        self.assertEqual(
+            pretool(p, "Write", arquivo(c / "APPROVALS.TOML")), ("deny", SO_COMANDOS))
+        run(p, "approve", "gate1")
+        for rel in ("changes/0001-exemplo/Design.md", "Changes/0001-exemplo/design.md",
+                    "changes/0001-exemplo/ACCEPTANCE.md"):
+            self.assertEqual(pretool(p, "Edit", arquivo(p / rel)), ("deny", TRAVADO), rel)
+        self.congelar(gate1=False)
+        self.assertEqual(
+            pretool(p, "Write", arquivo(p / "Tests/Acceptance/test_ac_0001.py")),
+            ("deny", CONGELADO))
+        self.assertEqual(
+            pretool(p, "Write", arquivo(p / "TESTS/acceptance/test_novo.py")),
+            ("deny", JA_CONGELADO))
+
+    def test_maiusculas_em_tests_acceptance_na_main_e_em_mudanca_arquivada(self):
+        outra = make_project(self.tmp / "outra")
+        self.assertEqual(
+            pretool(outra, "Write", arquivo(outra / "Tests/Acceptance/x.py")),
+            ("deny", SEM_GATE1))
+        p = self.p
+        walk_to_gate2(p, self.c)
+        self.assertEqual(run(p, "archive").returncode, 0)
+        pasta = next((p / "changes" / "archive").iterdir())
+        alvo = p / "Changes" / "Archive" / pasta.name / "design.md"
+        self.assertEqual(pretool(p, "Edit", arquivo(alvo)), ("deny", ARQUIVADA))
+
+    def test_pasta_comum_chamada_changes_nao_e_coberta(self):
+        self.assertIsNone(pretool(self.p, "Write", arquivo(self.p / "src/Changes/design.md"))[0])
+
 
 if __name__ == "__main__":
     unittest.main()

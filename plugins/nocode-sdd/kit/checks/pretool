@@ -120,7 +120,7 @@ _EDIT_TOOLS = ("Edit", "Write", "NotebookEdit")
 
 
 def _relative_parts(event: dict) -> tuple[Path, tuple[str, ...]] | None:
-    """Raiz da cópia a que o arquivo pertence e o caminho do arquivo nela, em partes."""
+    """Raiz da cópia a que o arquivo pertence e o caminho do arquivo nela, em partes (`casefold`)."""
     path = Path(str((event.get("tool_input") or {}).get(_FILE_TOOLS[event["tool_name"]]) or ""))
     if not path.parts:
         return None
@@ -130,11 +130,13 @@ def _relative_parts(event: dict) -> tuple[Path, tuple[str, ...]] | None:
     root = lib.copy_root(path)
     if root is None or not path.is_relative_to(root):
         return None
-    return root, path.relative_to(root).parts
+    # Sem diferenciar maiúsculas: em sistemas de arquivos que não diferenciam
+    # (macOS, Windows), `Changes/` e `changes/` são a mesma pasta.
+    return root, tuple(part.casefold() for part in path.relative_to(root).parts)
 
 
 def _changes_decision(root: Path, parts: tuple[str, ...]) -> tuple[str, str] | None:
-    if parts[-1] == lib.APPROVALS and len(parts) >= 3:
+    if parts[-1] == lib.APPROVALS.casefold() and len(parts) >= 3:
         return "deny", APPROVALS_ONLY_MESSAGE
     if parts[1] == "archive":
         return ("deny", ARCHIVED_MESSAGE) if len(parts) >= 3 else None
@@ -150,9 +152,9 @@ def _acceptance_decision(root: Path, parts: tuple[str, ...]) -> tuple[str, str] 
     folder = lib.change_dir(root, active) if active else None
     records = lib.load_records(folder) if folder else []
     freeze = lib.valid_record(records, "congelamento")
-    if freeze and name in freeze["arquivos"]:
+    if freeze and name in {recorded.casefold() for recorded in freeze["arquivos"]}:
         return "deny", FROZEN_MESSAGE
-    if name in lib.frozen_test_files(root, exclude=active):
+    if name in {frozen.casefold() for frozen in lib.frozen_test_files(root, exclude=active)}:
         return "deny", OTHER_CHANGE_MESSAGE
     if not lib.valid_record(records, "gate1"):
         return "deny", NO_GATE1_MESSAGE
