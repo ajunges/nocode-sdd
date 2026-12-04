@@ -49,11 +49,7 @@ def make_project(tmp, branch="main"):
     git(project, "config", "user.email", "teste@example.invalid")
     (project / "README.md").write_text("# Projeto de teste\n", encoding="utf-8")
     _copy_files(KIT / "checks", project / "scripts" / "checks")
-    if (KIT / "commands").is_dir():
-        _copy_files(KIT / "commands", project / "scripts")
-    else:
-        # Enquanto kit/commands/ não existe, um scripts/check mínimo.
-        write_check(project, "scripts/checks/verify")
+    _copy_files(KIT / "commands", project / "scripts")
     git(project, "add", "-A")
     git(project, "commit", "-m", "Projeto de teste")
     if branch != "main":
@@ -216,3 +212,35 @@ def stop_hook(project, cwd=None, stop_hook_active=False, env=None):
         [str(Path(project) / "scripts" / "checks" / "guard"), "stop"],
         input=event, cwd=cwd, env=child_env, capture_output=True, text=True,
     )
+
+
+SCAFFOLD = ROOT / "plugins" / "nocode-sdd" / "scripts" / "scaffold"
+
+
+def scaffold(dest, answers):
+    """Roda o `scaffold` de verdade; devolve o CompletedProcess."""
+    return subprocess.run(
+        [str(SCAFFOLD), "--dest", str(dest), "--answers", str(answers)],
+        capture_output=True, text=True,
+    )
+
+
+def tree(path):
+    """Caminho relativo -> (conteúdo, bit de execução), sem `.git`."""
+    path = Path(path)
+    resultado = {}
+    for f in sorted(path.rglob("*")):
+        rel = f.relative_to(path)
+        if ".git" in rel.parts or not f.is_file():
+            continue
+        resultado[rel.as_posix()] = (f.read_bytes(), bool(f.stat().st_mode & 0o100))
+    return resultado
+
+
+def init_git(path):
+    """Inicia um repositório em `path` com um commit de tudo que já existe."""
+    git(path, "init", "-b", "main")
+    git(path, "config", "user.name", "Teste")
+    git(path, "config", "user.email", "teste@example.invalid")
+    git(path, "add", "-A")
+    git(path, "commit", "-m", "Projeto gerado")
