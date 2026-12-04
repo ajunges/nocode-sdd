@@ -21,7 +21,6 @@ Saída 0 sem texto: tudo confere. Saída 1: uma linha por problema no erro
 padrão, no formato `<mudança>: <problema>` (`projeto:` quando o problema não é
 de uma mudança). Saída 2: uso errado.
 """
-import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -32,13 +31,6 @@ import _lib as lib  # noqa: E402
 
 CHECK = "scripts/check"
 VERIFY = "scripts/checks/verify"
-_ARCHIVED = re.compile(r"^\d{4}-\d{2}-\d{2}-(.+)$")
-
-
-def change_id_of(folder):
-    """Id da mudança, sem a data do nome da pasta arquivada."""
-    match = _ARCHIVED.match(folder.name) if folder.parent.name == "archive" else None
-    return match.group(1) if match else folder.name
 
 
 def main(args):
@@ -66,10 +58,8 @@ def main(args):
                 problems.append(f"projeto: {CHECK} não chama {VERIFY}.")
 
     records = {}  # id da mudança -> registros, ou None se ilegível
-    folders = {}
     for folder in lib.all_change_dirs(root):
-        change_id = change_id_of(folder)
-        folders[change_id] = folder
+        change_id = lib.change_id_of(folder)
         try:
             records[change_id] = lib.load_records(folder)
         except lib.ApprovalsError:

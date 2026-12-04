@@ -68,6 +68,13 @@ def change_dir(root, change_id):
     return None
 
 
+def change_id_of(folder):
+    """Id da mudança a partir da pasta: changes/<id> ou changes/archive/<data>-<id>."""
+    folder = Path(folder)
+    match = _ARCHIVE_PREFIX.match(folder.name) if folder.parent.name == "archive" else None
+    return match.group(1) if match else folder.name
+
+
 def _subdirs(folder):
     if not folder.is_dir():
         return []
@@ -210,12 +217,7 @@ def recorded_path(root, change_dir, recorded):
     qualquer outro caminho é relativo à raiz da cópia.
     """
     change_dir = Path(change_dir)
-    if change_dir.parent.name == "archive":
-        match = _ARCHIVE_PREFIX.match(change_dir.name)
-        change_id = match.group(1) if match else change_dir.name
-    else:
-        change_id = change_dir.name
-    prefix = f"changes/{change_id}/"
+    prefix = f"changes/{change_id_of(change_dir)}/"
     if recorded.startswith(prefix):
         return change_dir / recorded[len(prefix):]
     return Path(root) / recorded
@@ -267,8 +269,7 @@ def frozen_test_files(root, exclude=None):
     """
     frozen = set()
     for folder in all_change_dirs(root):
-        match = _ARCHIVE_PREFIX.match(folder.name) if folder.parent.name == "archive" else None
-        if (match.group(1) if match else folder.name) == exclude:
+        if change_id_of(folder) == exclude:
             continue
         record = valid_record(load_records(folder), "congelamento")
         if record:
