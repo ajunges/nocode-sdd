@@ -1,0 +1,149 @@
+"""Apoio dos testes do kit: projetos git descartáveis e execução dos scripts."""
+import json
+import os
+import shutil
+import tempfile
+import subprocess
+import sys
+from pathlib import Path
+from xml.sax.saxutils import quoteattr
+
+ROOT = Path(__file__).resolve().parent.parent
+KIT = ROOT / "plugins" / "nocode-sdd" / "kit"
+
+# Os testes importam `_lib` direto da pasta do kit; sem isto, o Python
+# deixaria um __pycache__ dentro do plugin.
+sys.dont_write_bytecode = True
+
+
+def git(project, *args):
+    return subprocess.run(
+        ["git", "-C", str(project), *args],
+        check=True, capture_output=True, text=True,
+    )
+
+
+def _copy_files(source, target):
+    target.mkdir(parents=True, exist_ok=True)
+    for f in sorted(source.iterdir()):
+        if f.is_file():
+            shutil.copy2(f, target / f.name)
+
+
+def make_project(tmp, branch="main"):
+    """Cria um repositório com o kit instalado, tudo num commit, na branch pedida."""
+    project = Path(tmp).resolve() / "project"
+    project.mkdir(parents=True)
+    git(project, "init", "-b", "main")
+    git(project, "config", "user.name", "Teste")
+    git(project, "config", "user.email", "teste@example.invalid")
+    (project / "README.md").write_text("# Projeto de teste\n", encoding="utf-8")
+    _copy_files(KIT / "checks", project / "scripts" / "checks")
+    if (KIT / "commands").is_dir():
+        _copy_files(KIT / "commands", project / "scripts")
+    git(project, "add", "-A")
+    git(project, "commit", "-m", "Projeto de teste")
+    if branch != "main":
+        git(project, "checkout", "-b", branch)
+    return project
+
+
+def add_worktree(project, branch):
+    """Cria a cópia isolada em .claude/worktrees/<nome>, a partir da main."""
+    name = branch.removeprefix("change/")
+    path = Path(project) / ".claude" / "worktrees" / name
+    git(project, "worktree", "add", "-b", branch, str(path), "main")
+    return path
+
+
+def add_change(project, change_id="0001-exemplo", criteria=("AC-0001-01", "AC-0001-02")):
+    """Cria design.md e acceptance.md da mudança, faz o commit e devolve a pasta."""
+    folder = Path(project) / "changes" / change_id
+    folder.mkdir(parents=True)
+    (folder / "design.md").write_text(f"# Design {change_id}\n", encoding="utf-8")
+    linhas = [f"# Aceite {change_id}", ""] + [f"- {c}: critério" for c in criteria]
+    (folder / "acceptance.md").write_text("\n".join(linhas) + "\n", encoding="utf-8")
+    git(project, "add", "-A")
+    git(project, "commit", "-m", f"Adiciona a mudança {change_id}")
+    return folder
+
+
+def run(project, script, *args, cwd=None, env=None):
+    """Roda scripts/checks/<script>; sem GITHUB_HEAD_REF herdado do ambiente."""
+    child_env = {**os.environ, **(env or {})}
+    if not (env and "GITHUB_HEAD_REF" in env):
+        child_env.pop("GITHUB_HEAD_REF", None)
+    return subprocess.run(
+        [str(Path(project) / "scripts" / "checks" / script), *args],
+        cwd=cwd or project, env=child_env, capture_output=True, text=True,
+    )
+
+
+def write_junit(project, results, root_tag="testsuites"):
+    """Grava reports/acceptance.xml; valores: passed, failed ou skipped."""
+    casos = []
+    for name, status in results.items():
+        corpo = {"passed": "", "failed": "<failure/>", "skipped": "<skipped/>"}[status]
+        casos.append(f"<testcase name={quoteattr(name)}>{corpo}</testcase>")
+    suite = f'<testsuite name="acceptance">{"".join(casos)}</testsuite>'
+    xml = suite if root_tag == "testsuite" else f"<{root_tag}>{suite}</{root_tag}>"
+    path = Path(project) / "reports" / "acceptance.xml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('<?xml version="1.0" encoding="utf-8"?>\n' + xml + "\n", encoding="utf-8")
+
+
+def run_guard(project, name, stdin, env=None):
+    """Roda `scripts/checks/guard <name>` com `stdin`; não levanta em saída diferente de 0.
+
+    Com `env`, ele SUBSTITUI o ambiente inteiro; se faltar HOME, aponta para uma
+    pasta vazia, para que ~/.local/bin e ~/.cargo/bin não tenham um uv.
+    """
+    child_env = None
+    home = None
+    if env is not None:
+        child_env = dict(env)
+        if "HOME" not in child_env:
+            home = tempfile.TemporaryDirectory()
+            child_env["HOME"] = home.name
+    else:
+        child_env = {k: v for k, v in os.environ.items() if k != "GITHUB_HEAD_REF"}
+    try:
+        return subprocess.run(
+            [str(Path(project) / "scripts" / "checks" / "guard"), name],
+            input=stdin, cwd=project, env=child_env, capture_output=True, text=True,
+        )
+    finally:
+        if home:
+            home.cleanup()
+
+
+def read_event(rel):
+    """JSON de um evento PreToolUse de `Read` para o caminho `rel`."""
+    return json.dumps({
+        "hook_event_name": "PreToolUse", "tool_name": "Read",
+        "tool_input": {"file_path": rel}, "permission_mode": "default",
+    })
+
+
+def pretool(project, tool, tool_input, mode="default", cwd=None):
+    """Roda `guard pretool` com o evento; devolve (decisão ou None, motivo).
+
+    Saída diferente de 0 levanta AssertionError: guard quebrado nunca pode
+    parecer uma negação.
+    """
+    cwd = Path(cwd) if cwd else Path(project)
+    event = json.dumps({
+        "hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input,
+        "permission_mode": mode, "cwd": str(cwd),
+    })
+    child_env = {k: v for k, v in os.environ.items() if k != "GITHUB_HEAD_REF"}
+    result = subprocess.run(
+        [str(Path(project) / "scripts" / "checks" / "guard"), "pretool"],
+        input=event, cwd=cwd, env=child_env, capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        raise AssertionError(f"guard saiu com {result.returncode}: {result.stderr}")
+    if not result.stdout.strip():
+        return None, ""
+    saida = json.loads(result.stdout)["hookSpecificOutput"]
+    return saida["permissionDecision"], saida["permissionDecisionReason"]

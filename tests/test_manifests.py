@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "nocode-sdd"
 MARKETPLACE_JSON = ROOT / ".claude-plugin" / "marketplace.json"
 PLUGIN_JSON = PLUGIN / ".claude-plugin" / "plugin.json"
+KIT = PLUGIN / "kit"
 
 # Limite a partir do qual o Claude Code corta skills reanexadas após compaction.
 SKILL_MAX_BYTES = 20000
@@ -117,6 +118,24 @@ class SkillsTest(unittest.TestCase):
         for skill in self.skills:
             with self.subTest(skill=skill.parent.name):
                 self.assertLess(skill.stat().st_size, SKILL_MAX_BYTES)
+
+
+class KitLicenseTest(unittest.TestCase):
+    def test_arquivos_copiados_do_kit_trazem_o_aviso_de_licenca(self):
+        # Só entram as pastas e arquivos que já existem; os demais chegam em tarefas posteriores.
+        copiados = [
+            f for d in ("checks", "commands") if (KIT / d).is_dir()
+            for f in (KIT / d).iterdir() if f.is_file()
+        ]
+        template = KIT / "templates" / "pr.yml"
+        if template.is_file():
+            copiados.append(template)
+        self.assertTrue(copiados)
+        for path in sorted(copiados):
+            with self.subTest(arquivo=path.name):
+                head = "\n".join(path.read_text(encoding="utf-8").splitlines()[:3])
+                self.assertIn("SPDX-License-Identifier: MIT", head)
+                self.assertIn("Copyright (c) 2026 André Junges", head)
 
 
 if __name__ == "__main__":
