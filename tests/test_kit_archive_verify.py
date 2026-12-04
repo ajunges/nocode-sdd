@@ -262,6 +262,22 @@ class VerifyEntregaTest(ArchiveVerifyBase):
             write_junit(p, {"test_ac_0001_01": "passed", "test_ac_0001_02": "skipped"})
             self.assertEqual(run(p, "verify", "--entrega").returncode, 1)
 
+    def test_verify_entrega_acusa_teste_de_aceite_fora_de_congelamento(self):
+        p, c = self.novo_projeto()
+        walk_to_gate2(p, c)
+        self.assertEqual(run(p, "archive").returncode, 0)
+        write_junit(p, VERDE)
+        r = run(p, "verify", "--entrega")
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        (p / "tests" / "acceptance" / "conftest.py").write_text("# força o verde\n")
+        r = run(p, "verify", "--entrega")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(
+            r.stderr.strip(),
+            "projeto: tests/acceptance/conftest.py não consta de nenhum congelamento. "
+            "Arquivo de teste de aceite só entra por uma mudança, antes do congelamento dela.")
+        self.assertEqual(run(p, "verify").returncode, 0)
+
     def test_verify_entrega_acusa_pasta_aberta_em_qualquer_branch(self):
         for branch in ("feature-x", "change/0003-Abc"):
             with self.subTest(branch=branch):
