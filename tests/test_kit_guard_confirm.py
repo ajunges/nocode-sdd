@@ -157,6 +157,22 @@ class ConfirmRuleTest(unittest.TestCase):
         for cmd in ("cd scripts/checks && ./approve $G", "cd scripts/checks && ./approve `x`"):
             self.assertEqual(pretool(p, "Bash", {"command": cmd}), ("deny", RODA_SOZINHO), cmd)
 
+    def test_approve_sem_estagio_visivel_e_negado_quando_resolve_para_o_script(self):
+        p = self.p
+        checks = p / "scripts" / "checks"
+        casos = [("./approve", checks), ("cd scripts/checks && ./approve", p),
+                 ("cd scripts/checks && xargs ./approve < args.txt", p),
+                 ("pushd scripts/checks; ./approve", p), ("../checks/approve", checks)]
+        for cmd, cwd in casos:
+            self.assertEqual(pretool(p, "Bash", {"command": cmd}, cwd=cwd),
+                             ("deny", RODA_SOZINHO), cmd)
+
+    def test_approve_solto_que_resolve_para_outro_arquivo_nao_decide(self):
+        p = self.p
+        (p / "src").mkdir()
+        (p / "src" / "approve").write_text("x\n")
+        self.assertIsNone(pretool(p, "Bash", {"command": "ls src/approve"})[0])
+
     def test_palavra_approve_solta_em_outro_comando_nao_decide(self):
         for cmd in ("curl -s localhost:3000/api/approve",
                     "git commit -m 'Tela de approve de pedidos'",

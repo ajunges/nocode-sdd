@@ -301,21 +301,45 @@ def _sensitive_file_decision(event: dict) -> tuple[str, str] | None:
     return None
 
 
-def _concerns_approve(command: str) -> bool:
+def _resolves_to_approve(pieces: list[str], cwd: Path) -> bool:
+    """Alguma peça, como caminho, é o script `checks/approve` que existe (a partir do `cwd`
+    ou de uma pasta para a qual o comando faz `cd`/`pushd`)."""
+    folders = [cwd]
+    for before, after in zip(pieces, pieces[1:]):
+        if before in ("cd", "pushd"):
+            folders.append(cwd / after)
+    for piece in pieces:
+        if piece.rsplit("/", 1)[-1].casefold() != "approve":
+            continue
+        for folder in folders:
+            try:
+                target = (folder / piece).resolve()
+            except (OSError, RuntimeError):
+                continue
+            if target.is_file() and tuple(part.casefold() for part in target.parts[-2:]) \
+                    == ("checks", "approve"):
+                return True
+    return False
+
+
+def _concerns_approve(command: str, cwd: Path) -> bool:
     """Detecta o `approve` mesmo disfarçado (aspas, barras repetidas, `./`, glob, `cd` antes)."""
-    text = re.sub(r"[\\'\"]", "", command)
-    text = re.sub(r"/+", "/", text)
-    while "/./" in text:
-        text = text.replace("/./", "/")
-    text = text.casefold()
+    plain = re.sub(r"[\\'\"]", "", command)
+    plain = re.sub(r"/+", "/", plain)
+    while "/./" in plain:
+        plain = plain.replace("/./", "/")
+    text = plain.casefold()
     if "checks/approve" in text:
         return True
     pieces = [piece for piece in re.split(r"[\s;|&()<>=]+", text) if piece]
     lasts = [piece.rsplit("/", 1)[-1] for piece in pieces]
     has_gate_word = re.search(r"\b(gate1|gate2|reabertura)\b", text)
-    # `approve` solto (`pytest -k approve`, `ls src/approve`) só conta junto de um
-    # gate ou de uma expansão (`$`, crase) que poderia esconder o gate.
-    if "approve" in lasts and (has_gate_word or "$" in command or "`" in command):
+    # `approve` solto (`pytest -k approve`, `ls src/approve`) só conta junto de um gate, de
+    # uma expansão (`$`, crase) ou quando, como caminho, é o script do kit que existe.
+    if "approve" in lasts and (
+            has_gate_word or "$" in command or "`" in command
+            or _resolves_to_approve([piece for piece in re.split(r"[\s;|&()<>=]+", plain) if piece], cwd)
+        ):
         return True
     return bool(has_gate_word) and any(
         any(c in piece for c in "*?[") and fnmatch.fnmatchcase("approve", last)
@@ -325,16 +349,17 @@ def _concerns_approve(command: str) -> bool:
 def _approve_decision(event: dict) -> tuple[str, str] | None:
     """Pede confirmação só para uma chamada única e limpa do `approve`; nega qualquer outra.
 
-    Limite conhecido: comando montado por variável, interpretador ou arquivo de
-    script não é detectado; o registro é detectivo.
+    Limite conhecido: comando montado por expansão de variável que esconde o script e
+    os argumentos, interpretador ou arquivo de script não é detectado; o registro é
+    detectivo.
     """
     command = str((event.get("tool_input") or {}).get("command") or "")
-    if not _concerns_approve(command):
+    cwd = Path(str(event.get("cwd") or ".")).resolve()
+    if not _concerns_approve(command, cwd):
         return None
     call = _APPROVE_CALL.fullmatch(command.strip())
     if not call or _APPROVE_UNSAFE.search(command):
         return "deny", APPROVE_ALONE_MESSAGE
-    cwd = Path(str(event.get("cwd") or ".")).resolve()
     root = lib.copy_root(cwd)
     if root is None and _inside_repository_folder(cwd):
         return "deny", GIT_DOWN_MESSAGE
