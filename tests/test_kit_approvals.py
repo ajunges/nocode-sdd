@@ -209,6 +209,42 @@ class ApproveTest(unittest.TestCase):
                 self.assertNotIn("Traceback", r.stderr)
                 self.assertIsNone(lib.valid_record(lib.load_records(c), "gate2"))
 
+    def test_gate2_recusa_criterio_com_um_teste_verde_e_um_vermelho(self):
+        p, c = self.p, self.c
+        approve_and_freeze(p, c)
+        write_junit(p, {"test_ac_0001_01": "passed", "test_ac_0001_01_outro": "failed",
+                        "test_ac_0001_02": "passed"})
+        (c / "report.md").write_text(RELATORIO_OK)
+        r = run(p, "approve", "gate2")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("AC-0001-01", r.stderr)
+        self.assertIsNone(lib.valid_record(self.registros(), "gate2"))
+
+    def test_gate2_recusa_quando_ja_aprovado(self):
+        p, c = self.p, self.c
+        walk_to_gate2(p, c)
+        antes = (c / "approvals.toml").read_text()
+        r = run(p, "approve", "gate2")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("reabertura", r.stderr)
+        self.assertEqual((c / "approvals.toml").read_text(), antes)
+
+    def test_segunda_reabertura_seguida_do_mesmo_estagio_e_recusada(self):
+        p, c = self.p, self.c
+        approve_and_freeze(p, c)
+        self.assertEqual(run(p, "approve", "reabertura", "gate1", "--motivo", "a").returncode, 0)
+        antes = (c / "approvals.toml").read_text()
+        r = run(p, "approve", "reabertura", "gate1", "--motivo", "b")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual((c / "approvals.toml").read_text(), antes)
+
+    def test_congelamento_nao_volta_depois_de_reabrir_e_aprovar_o_gate1(self):
+        p, c = self.p, self.c
+        approve_and_freeze(p, c)
+        self.assertEqual(run(p, "approve", "reabertura", "gate1", "--motivo", "a").returncode, 0)
+        self.assertEqual(run(p, "approve", "gate1").returncode, 0)
+        self.assertIsNone(lib.valid_record(self.registros(), "congelamento"))
+
     def test_gate2_recusa_xml_ilegivel(self):
         p, c = self.p, self.c
         approve_and_freeze(p, c)
@@ -349,6 +385,11 @@ class RecordsLibTest(unittest.TestCase):
             f'[[registro]]\ntipo = "gate1"\nem = {em}\n',
             f'[[registro]]\ntipo = "gate1"\nem = {em}\n[registro.arquivos]\na = 1\n',
             f'[[registro]]\ntipo = "reabertura"\nem = {em}\n[registro.arquivos]\n',
+            f'[[registro]]\ntipo = "reabertura"\nem = {em}\nanula = "gate1"\n[registro.arquivos]\n',
+            f'[[registro]]\ntipo = "reabertura"\nem = {em}\nanula = "gate1"\nmotivo = 1\n[registro.arquivos]\n',
+            f'[[registro]]\ntipo = "congelamento"\nem = {em}\n[registro.arquivos]\n',
+            f'[[registro]]\ntipo = "congelamento"\nem = {em}\ncriterios = []\n[registro.arquivos]\n',
+            f'[[registro]]\ntipo = "congelamento"\nem = {em}\ncriterios = [1]\n[registro.arquivos]\n',
         ]
         for texto in textos:
             with self.subTest(texto):
@@ -358,7 +399,7 @@ class RecordsLibTest(unittest.TestCase):
 
     def test_valid_record(self):
         lib.append_record(self.c, "gate1", {"a": "1"})
-        lib.append_record(self.c, "congelamento", {"b": "2"}, criterios=[])
+        lib.append_record(self.c, "congelamento", {"b": "2"}, criterios=["AC-0001-01"])
         lib.append_record(self.c, "gate2", {"c": "3"})
         recs = lib.load_records(self.c)
         self.assertEqual(lib.valid_record(recs, "gate2")["arquivos"], {"c": "3"})
@@ -367,7 +408,7 @@ class RecordsLibTest(unittest.TestCase):
         self.assertIsNotNone(lib.valid_record(recs, "gate1"))
         self.assertIsNone(lib.valid_record(recs, "congelamento"))
         self.assertIsNone(lib.valid_record(recs, "gate2"))
-        lib.append_record(self.c, "congelamento", {"b": "9"}, criterios=[])
+        lib.append_record(self.c, "congelamento", {"b": "9"}, criterios=["AC-0001-01"])
         recs = lib.load_records(self.c)
         self.assertEqual(lib.valid_record(recs, "congelamento")["arquivos"], {"b": "9"})
         self.assertIsNone(lib.valid_record(recs, "gate2"))

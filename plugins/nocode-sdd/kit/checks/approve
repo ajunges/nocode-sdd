@@ -101,6 +101,11 @@ def check_gate2(root, folder, records, number):
     problems = []
     gate1 = lib.valid_record(records, "gate1")
     frozen = lib.valid_record(records, "congelamento")
+    if lib.valid_record(records, "gate2"):
+        problems.append(
+            "O gate 2 já está aprovado. Para aprovar de novo, "
+            "primeiro registre a reabertura (approve reabertura gate2 --motivo \"...\")."
+        )
     if not gate1:
         problems.append("O gate 1 não está aprovado (approve gate1).")
     if not frozen:

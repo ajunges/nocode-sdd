@@ -115,9 +115,13 @@ def _check_record(record):
         raise ApprovalsError(f"registro {kind} sem a tabela arquivos (caminho = hash)")
     if kind == "reabertura" and record.get("anula") not in STAGES:
         raise ApprovalsError("registro de reabertura sem estágio válido em anula")
+    if kind == "reabertura" and not isinstance(record.get("motivo"), str):
+        raise ApprovalsError("registro de reabertura sem motivo")
     criteria = record.get("criterios", [])
     if not isinstance(criteria, list) or not all(isinstance(c, str) for c in criteria):
         raise ApprovalsError(f"registro {kind} com criterios inválido")
+    if kind == "congelamento" and not criteria:
+        raise ApprovalsError("registro de congelamento sem a lista de criterios")
 
 
 def load_records(change_dir):
