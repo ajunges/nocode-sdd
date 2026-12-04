@@ -315,8 +315,9 @@ def test_guard_que_quebra_bloqueia(self):
   - `approve gate1`, `approve gate2`, `approve reabertura <gate1|congelamento|gate2> --motivo "<texto>"`.
   - A mudança é a da branch da cópia em que o comando roda. Saída 0: gravou. Saída 1: pré-condição não atendida, com o motivo no erro padrão e nada gravado. Saída 2: uso errado.
   - `gate1` exige: branch `change/<id>`; pasta da mudança; `design.md` e `acceptance.md`; nenhum `[PRECISA ESCLARECER` nos dois; ao menos um critério; nenhum gate 1 válido. Grava os hashes dos dois arquivos.
-  - `gate2` exige: gate 1 e congelamento válidos, sem arquivo alterado em nenhum dos dois; `report.md` com a linha exata `Impedimentos: nenhum`; `reports/acceptance.xml` com ao menos um teste por critério congelado, todos aprovados. Grava o hash de `report.md`.
+  - `gate2` exige: nenhum gate 2 válido; gate 1 e congelamento válidos, sem arquivo alterado em nenhum dos dois; `report.md` com a linha exata `Impedimentos: nenhum`; `reports/acceptance.xml` com ao menos um teste por critério congelado, todos aprovados. Grava o hash de `report.md`.
   - `reabertura` exige um registro válido do estágio citado e `--motivo`. Grava `anula` e `motivo`.
+  - Nenhum subcomando opera em mudança já arquivada, e o `freeze` também não: mudança entregue só muda por uma mudança nova (decidido na revisão da branch).
 
 - [ ] **Passo 1: escrever os testes que falham.** Cada teste parte de `p = make_project(tmp, branch="change/0001-exemplo")` e `c = add_change(p)`:
 
@@ -455,7 +456,7 @@ def test_arquivos_de_mudanca_anterior_nao_entram_no_congelamento(self):
 - Produz `scripts/checks/archive`, sem argumentos: exige gate 1, congelamento e gate 2 válidos, sem arquivo alterado, e destino inexistente. Move com `git mv` para `changes/archive/<AAAA-MM-DD>-<id>/` (data local) e imprime o caminho novo. Não faz commit.
 - Produz `scripts/checks/verify [--entrega]`:
   - Sempre: `scripts/check` existe e cita `scripts/checks/verify`; em cada pasta de mudança, aberta ou arquivada, o registro abre e nenhum registro válido tem arquivo alterado. Sem mudança nenhuma, passa.
-  - Com `--entrega`: se a branch é `change/<id>`, essa mudança está arquivada e tem gate 2 válido; o relatório existe sempre que houver congelamento válido; todo critério de todo congelamento válido tem teste, todos `passed`.
+  - Com `--entrega`: nenhuma pasta de mudança está aberta em `changes/`, em qualquer branch (decidido na revisão da branch: sem isso, um pull request de branch com nome fora do padrão passaria sem nenhum gate); se a branch é `change/<id>`, essa mudança, arquivada, tem gate 2 válido; o relatório existe sempre que houver congelamento válido; todo critério de todo congelamento válido tem teste, todos `passed`.
   - Saída 0 sem texto quando tudo confere. Saída 1 com uma linha por problema, no formato `<mudança>: <problema>`.
 
 - [ ] **Passo 1: escrever os testes que falham:**
