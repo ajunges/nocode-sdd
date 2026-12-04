@@ -16,7 +16,7 @@ hoje). O destino precisa estar vazio. O script gera tudo numa pasta temporária
 ao lado do destino e só então move; se algo falhar antes, o destino fica como
 estava. A saída é um caminho relativo por linha, em ordem alfabética.
 
-Saída: 0 gerou; 1 destino com conteúdo; 2 respostas inválidas.
+Saída: 0 gerou; 1 destino com conteúdo; 2 respostas inválidas; 3 falha ao gerar.
 """
 import argparse
 import datetime
@@ -78,6 +78,8 @@ def load_answers(path):
         if not isinstance(value, str) or not value.strip():
             raise Refusal(f"Resposta '{key}' faltando ou vazia: informe um texto.", 2)
         answers[key] = value.strip()
+    if "\n" in answers["nome"] or "\r" in answers["nome"]:
+        raise Refusal("Resposta 'nome' inválida: use uma só linha.", 2)
     if answers["entrega"] != "github":
         raise Refusal("Resposta 'entrega' inválida: nesta fase só existe \"github\".", 2)
     date = data.get("data")
@@ -140,6 +142,10 @@ def main(argv):
                 shutil.move(str(entry), str(dest / entry.name))
         finally:
             shutil.rmtree(temp, ignore_errors=True)
+    except OSError as error:
+        print(f"Não foi possível gerar o projeto: {error}. Nada foi criado em {args.dest}.",
+              file=sys.stderr)
+        return 3
     except Refusal as refusal:
         print(refusal, file=sys.stderr)
         return refusal.code

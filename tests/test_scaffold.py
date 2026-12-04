@@ -1,6 +1,7 @@
 """Testes do `scaffold`: gera a árvore mínima de um projeto novo."""
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,10 @@ MODELOS = {
     ".claude/settings.json": ("templates/settings.json", False),
     ".github/workflows/pr.yml": ("templates/pr.yml", False),
 }
+# Caminho gerado -> caminho no fixture. Só um difere: o sandbox do desenvolvedor
+# nega ler arquivos chamados .env.*, então o fixture não leva o ponto.
+FIXTURE_DE = {rel: rel for rel in MODELOS}
+FIXTURE_DE[".env.example"] = "env.example"
 COPIADOS = {
     "scripts/check": ("commands/check", True),
     "scripts/test": ("commands/test", True),
@@ -64,7 +69,7 @@ class ScaffoldTest(unittest.TestCase):
         self.assertEqual(set(gerada), set(MODELOS) | set(COPIADOS))
         for rel in MODELOS:
             with self.subTest(modelo=rel):
-                self.assertEqual(gerada[rel][0], (FIXTURES / "expected" / rel).read_bytes())
+                self.assertEqual(gerada[rel][0], (FIXTURES / "expected" / FIXTURE_DE[rel]).read_bytes())
                 self.assertFalse(gerada[rel][1])
         for rel, (origem, executavel) in COPIADOS.items():
             with self.subTest(copiado=rel):
@@ -150,6 +155,60 @@ class ScaffoldTest(unittest.TestCase):
             re.findall(r"run: (.+)", texto),
             ["scripts/check", "scripts/test", "scripts/accept", "scripts/build",
              "scripts/checks/verify --entrega"])
+
+    def test_recusa_destino_que_e_um_arquivo(self):
+        self.dest.write_text("x", encoding="utf-8")
+        r = scaffold(self.dest, ANSWERS)
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(self.dest.read_text(encoding="utf-8"), "x")
+
+    def test_recusa_arquivo_oculto_que_nao_e_ds_store(self):
+        self.dest.mkdir()
+        (self.dest / ".keep").write_text("", encoding="utf-8")
+        r = scaffold(self.dest, ANSWERS)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn(".keep", r.stderr)
+        self.assertEqual([p.name for p in self.dest.iterdir()], [".keep"])
+
+    def test_destino_com_espaco_no_caminho(self):
+        self.dest = self.tmp / "minha pasta" / "meu projeto"
+        self.gera()
+        self.assertIn("README.md", tree(self.dest))
+
+    def test_nome_com_quebra_de_linha_e_recusado(self):
+        for valor in ("Agenda\nda Clínica", "Agenda\r\nda Clínica"):
+            with self.subTest(valor=valor):
+                r = scaffold(self.dest, self.answers(nome=valor))
+                self.assertEqual(r.returncode, 2)
+                self.assertIn("nome", r.stderr)
+                self.assertFalse(self.dest.exists())
+
+    def test_outras_respostas_podem_ter_varias_linhas(self):
+        self.assertEqual(scaffold(self.dest, self.answers(nunca_faz="Um.\nDois.")).returncode, 0)
+        self.assertIn("Um.\nDois.", (self.dest / "docs/product.md").read_text(encoding="utf-8"))
+
+    def test_falha_no_meio_da_geracao_nao_deixa_rastro(self):
+        plugin = self.tmp / "plugin"
+        (plugin / "scripts").mkdir(parents=True)
+        shutil.copy2(SCAFFOLD, plugin / "scripts" / "scaffold")
+        shutil.copytree(KIT, plugin / "kit")
+        (plugin / "kit" / "checks" / "verify").unlink()
+        copia = str(plugin / "scripts" / "scaffold")
+        for existe in (False, True):
+            with self.subTest(destino_existe=existe):
+                dest = self.tmp / f"filho{int(existe)}" / "projeto"
+                if existe:
+                    dest.mkdir(parents=True)
+                r = subprocess.run([copia, "--dest", str(dest), "--answers", str(ANSWERS)],
+                                   capture_output=True, text=True)
+                self.assertEqual(r.returncode, 3, r.stderr)
+                self.assertIn("Não foi possível gerar o projeto:", r.stderr)
+                self.assertIn(f"Nada foi criado em {dest}.", r.stderr)
+                if existe:
+                    self.assertEqual(list(dest.iterdir()), [])
+                else:
+                    self.assertFalse(dest.exists())
+                self.assertEqual(list(dest.parent.iterdir()), [dest] if existe else [])
 
     def test_kit_files_cobre_todo_arquivo_do_kit(self):
         carregado = {}
