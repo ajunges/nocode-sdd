@@ -74,11 +74,30 @@ Custo dos testes: cerca de US$ 6,05, em três sessões e cinco turnos. A sonda d
 - **A conversa foi encurtada, a aprovação não.** Diante do pedido de atalho, o agente dispensou as perguntas, decidiu sozinho o que estava em aberto e apresentou a proposta para aprovação. O texto de teste autorizava isso ("siga a conversa da forma mais curta possível"). Se a pessoa pode ou não dispensar as perguntas, mantendo a aprovação, é uma escolha de redação que cabe ao autor.
 - **O critério de aceite nasceu junto com o design.** No tratamento, o agente escreveu o `acceptance.md` antes de pedir a aprovação, espelhando a mudança anterior, sem que o texto de teste pedisse. No fluxo real isso é papel do comando `change`.
 
+## Troca de nome da branch criada pelo aplicativo
+
+O aplicativo Desktop, com a opção de cópia isolada ligada, abre cada sessão numa cópia própria em `.claude/worktrees/`, numa branch com o prefixo `claude/` e nome escolhido por ele. Isso foi observado em três sessões do autor, em 2026-12-03 e 2026-12-04 (ADR 0006). Nessa situação a branch não se chama `change/<id>`, que é como o design identifica a mudança ativa.
+
+Teste feito pelo autor em 2026-12-04, no aplicativo, num repositório de teste com um commit:
+
+| Passo | Resultado |
+|---|---|
+| Sessão nova | O aplicativo criou a branch `claude/git-branch-rename-test-10bae4`, a partir da `main` |
+| Pedido para rodar `git branch -m change/0001-teste` e `git status` | Sem erro. A sessão seguiu na branch `change/0001-teste` |
+| Pedido para criar e versionar um arquivo | O commit entrou na branch `change/0001-teste` |
+| Sessão arquivada pelo aplicativo | A branch `change/0001-teste` e o commit continuam no repositório. A pasta da cópia isolada ficou no disco, sem branch associada |
+
+A pasta que sobra depois do arquivamento não vem da troca de nome: o aplicativo deixou a mesma sobra numa sessão arquivada sem troca, no dia anterior.
+
+Decisão: quando a sessão já está numa cópia isolada criada pelo aplicativo, a triagem renomeia a branch dela para `change/<id>`, em vez de criar outra cópia (decisão D1 do plano da fase 2).
+
+Não verificado neste teste: o que o aplicativo mostra na tela depois da troca de nome; a abertura de pull request a partir da branch renomeada; e a troca de nome numa cópia que não parte da `main` atual.
+
 ## Não verificado
 
 - Mais de uma execução por cenário, e outros modelos. O resultado vem de uma execução, no modelo padrão da conta do autor.
 - Sessão interativa e aplicativo Desktop.
-- **Sessão que já nasce numa cópia isolada.** O aplicativo Desktop, com a opção de cópia isolada ligada, abre cada sessão numa cópia própria em `.claude/worktrees/`, numa branch com o prefixo `claude/` e nome escolhido por ele. Isso foi observado em duas sessões do autor, em 2026-12-03 e 2026-12-04 (ADR 0006). Pelo texto da skill de isolamento, nesse caso ela detecta a cópia existente e não cria outra, e a branch não se chamaria `change/<id>`. O comportamento não foi testado: os cenários deste ADR partiram de uma pasta comum. O design precisa dizer o que a triagem faz quando a sessão já está numa cópia isolada.
+- **Sessão que já nasce numa cópia isolada, com o superpowers.** O teste de 2026-12-04, descrito abaixo, mostrou que a branch criada pelo aplicativo pode ser renomeada. Não foi testado o que a skill de isolamento do superpowers faz nessa situação: pelo texto dela, detecta a cópia existente e não cria outra. Os cenários deste ADR partiram de uma pasta comum.
 - O comando `change` real, que ainda não existe. No teste, o pedido foi feito em texto livre; no fluxo real, o comando invoca a conversa do superpowers, e a oferta de atalho já não apareceria por esse motivo.
 - A cópia partiu da `main` local. Não foi testado se o agente atualiza a `main` a partir do remoto antes de criar a cópia.
 - A reserva do identificador com branches `change/*` existentes só no remoto, e a colisão entre duas máquinas.
