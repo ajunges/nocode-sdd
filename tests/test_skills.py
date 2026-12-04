@@ -111,6 +111,47 @@ class SkillsTest(unittest.TestCase):
         self.assertNotRegex(texto, r"MCP")
         self.assertNotRegex(texto, r"/(Users|home)/")
 
+    def secoes_do_change(self):
+        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        partes = re.split(r"^## (\d+)\. ", texto, flags=re.MULTILINE)
+        return {int(n): corpo for n, corpo in zip(partes[1::2], partes[2::2])}
+
+    def test_change_percorre_os_passos_na_ordem(self):
+        secoes = self.secoes_do_change()
+        self.assertEqual(sorted(secoes), list(range(1, 11)))
+        esperado = {3: ["superpowers:brainstorming"], 4: ["acceptance.md"],
+                    5: ["scripts/checks/approve gate1"], 6: ["superpowers:writing-plans"],
+                    7: ["superpowers:subagent-driven-development", "scripts/checks/freeze"],
+                    8: ["nocode-sdd:reviewer"], 9: ["scripts/checks/approve gate2"],
+                    10: ["scripts/checks/archive", "gh pr create", "gh pr merge", "git pull --ff-only"]}
+        for passo, marcos in esperado.items():
+            posicoes = []
+            for marco in marcos:
+                self.assertIn(marco, secoes[passo], f"passo {passo}: {marco}")
+                posicoes.append(secoes[passo].index(marco))
+            self.assertEqual(posicoes, sorted(posicoes), f"passo {passo}")
+        self.assertLess(secoes[10].index("gh pr create"), secoes[10].index("gh pr checks --watch"))
+        self.assertLess(secoes[10].index("gh pr checks --watch"), secoes[10].index("gh pr merge"))
+
+    def test_change_faz_a_triagem_no_passo_2(self):
+        passo2 = self.secoes_do_change()[2]
+        for marcador in ("git fetch origin", "origin/main", "0001-fundacao", "git branch -m change/",
+                         "superpowers:using-git-worktrees"):
+            self.assertIn(marcador, passo2)
+
+    def test_change_ensina_a_reabertura_e_nunca_manda_editar_approvals(self):
+        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("scripts/checks/approve reabertura", texto)
+        for linha in texto.splitlines():
+            if "approvals.toml" in linha:
+                self.assertTrue("nunca" in linha.lower() or "leia" in linha.lower(), linha)
+
+    def test_change_traz_o_frontmatter_do_plano(self):
+        campos = frontmatter(SKILLS / "change" / "SKILL.md")
+        self.assertEqual(campos["name"], "change")
+        self.assertEqual(campos["argument-hint"], '"[o que você quer mudar]"')
+        self.assertNotIn("disable-model-invocation", campos)
+
 
 if __name__ == "__main__":
     unittest.main()
