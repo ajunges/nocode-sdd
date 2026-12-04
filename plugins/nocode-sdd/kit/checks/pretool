@@ -20,6 +20,11 @@ import json
 import re
 import shlex
 import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _lib as lib  # noqa: E402
 
 SECRET_NAMES = (".env", ".env.*", "*.pem", "*.key")
 SECRET_EXCEPTIONS = (".env.example", ".env.sample", ".env.template")
@@ -91,7 +96,90 @@ def secret_rule(event: dict) -> tuple[str, str] | None:
     return None
 
 
-RULES = (secret_rule,)
+APPROVALS_ONLY_MESSAGE = "O registro de aprovações só é gravado pelos comandos do kit."
+ARCHIVED_MESSAGE = "Mudança arquivada não é alterada."
+GATE1_LOCKED_MESSAGE = "Aprovado no gate 1. Para alterar, a pessoa precisa reabrir a aprovação."
+FROZEN_MESSAGE = "Teste de aceite congelado. Para alterar, a pessoa precisa reabrir a aprovação."
+OTHER_CHANGE_MESSAGE = (
+    "Teste de aceite de uma mudança já entregue. "
+    "Alterar um comportamento já aceito ainda não é possível nesta versão."
+)
+NO_GATE1_MESSAGE = (
+    "Testes de aceite só são escritos depois de os critérios serem aprovados no gate 1."
+)
+ALREADY_FROZEN_MESSAGE = (
+    "O aceite desta mudança já foi congelado. "
+    "Para acrescentar testes, a pessoa precisa reabrir a aprovação."
+)
+UNREADABLE_MESSAGE = (
+    "O registro de aprovações desta mudança está ilegível. "
+    "A pessoa precisa restaurá-lo pelo git."
+)
+
+_EDIT_TOOLS = ("Edit", "Write", "NotebookEdit")
+
+
+def _relative_parts(event: dict) -> tuple[Path, tuple[str, ...]] | None:
+    """Raiz da cópia a que o arquivo pertence e o caminho do arquivo nela, em partes."""
+    path = Path(str((event.get("tool_input") or {}).get(_FILE_TOOLS[event["tool_name"]]) or ""))
+    if not path.parts:
+        return None
+    if not path.is_absolute():
+        path = Path(str(event.get("cwd") or ".")) / path
+    path = path.resolve()
+    root = lib.copy_root(path)
+    if root is None or not path.is_relative_to(root):
+        return None
+    return root, path.relative_to(root).parts
+
+
+def _changes_decision(root: Path, parts: tuple[str, ...]) -> tuple[str, str] | None:
+    if parts[-1] == lib.APPROVALS and len(parts) >= 3:
+        return "deny", APPROVALS_ONLY_MESSAGE
+    if parts[1] == "archive":
+        return ("deny", ARCHIVED_MESSAGE) if len(parts) >= 3 else None
+    if len(parts) == 3 and parts[2] in ("design.md", "acceptance.md"):
+        if lib.valid_record(lib.load_records(root / "changes" / parts[1]), "gate1"):
+            return "deny", GATE1_LOCKED_MESSAGE
+    return None
+
+
+def _acceptance_decision(root: Path, parts: tuple[str, ...]) -> tuple[str, str] | None:
+    name = "/".join(parts)
+    active = lib.active_change(root)
+    folder = lib.change_dir(root, active) if active else None
+    records = lib.load_records(folder) if folder else []
+    freeze = lib.valid_record(records, "congelamento")
+    if freeze and name in freeze["arquivos"]:
+        return "deny", FROZEN_MESSAGE
+    if name in lib.frozen_test_files(root, exclude=active):
+        return "deny", OTHER_CHANGE_MESSAGE
+    if not lib.valid_record(records, "gate1"):
+        return "deny", NO_GATE1_MESSAGE
+    if freeze:
+        return "deny", ALREADY_FROZEN_MESSAGE
+    return None
+
+
+def frozen_rule(event: dict) -> tuple[str, str] | None:
+    """Nega edição de arquivo aprovado ou congelado, pela cópia a que o arquivo pertence."""
+    if event.get("tool_name") not in _EDIT_TOOLS:
+        return None
+    located = _relative_parts(event)
+    if located is None:
+        return None
+    root, parts = located
+    try:
+        if parts[0] == "changes" and len(parts) >= 2:
+            return _changes_decision(root, parts)
+        if parts[:2] == ("tests", "acceptance") and len(parts) >= 3:
+            return _acceptance_decision(root, parts)
+    except lib.ApprovalsError:
+        return "deny", UNREADABLE_MESSAGE
+    return None
+
+
+RULES = (secret_rule, frozen_rule)
 
 
 def decide(event: dict) -> tuple[str, str] | None:
