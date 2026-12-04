@@ -40,7 +40,10 @@ class SkillsTest(unittest.TestCase):
         texto = (AGENTS_DIR / "reviewer.md").read_text(encoding="utf-8")
         titulos = ["## O que mudou para quem usa", "## Critérios de aceite", "## Arquivos sensíveis alterados",
                    "## Riscos", "## O que não foi testado"]
-        posicoes = [texto.find(titulo) for titulo in titulos]
+        posicoes = []
+        for titulo in titulos:
+            achado = re.search(rf"^{re.escape(titulo)}$", texto, flags=re.MULTILINE)
+            posicoes.append(achado.start() if achado else -1)
         self.assertNotIn(-1, posicoes)
         self.assertEqual(posicoes, sorted(posicoes))
 
@@ -49,6 +52,32 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("scripts/accept", texto)
         self.assertIn("scripts/checks/verify", texto)
         self.assertNotIn("approve gate2", texto)
+
+    def secoes_do_reviewer(self):
+        texto = (AGENTS_DIR / "reviewer.md").read_text(encoding="utf-8")
+        partes = re.split(r"^## (O que você [a-zê ]+)\n", texto, flags=re.MULTILINE)
+        return {titulo: corpo for titulo, corpo in zip(partes[1::2], partes[2::2])}
+
+    def test_reviewer_so_cita_approve_freeze_e_archive_na_secao_do_que_nunca_faz(self):
+        secoes = self.secoes_do_reviewer()
+        self.assertEqual(len(secoes), 6)
+        for titulo, corpo in secoes.items():
+            for comando in ("approve", "freeze", "archive"):
+                if titulo != "O que você nunca faz":
+                    self.assertNotIn(f"scripts/checks/{comando}", corpo, titulo)
+        self.assertIn("scripts/checks/approve", secoes["O que você nunca faz"])
+
+    def test_reviewer_limita_a_linha_de_impedimentos_a_ultima_linha(self):
+        escreve = self.secoes_do_reviewer()["O que você escreve"]
+        self.assertIn("última linha", escreve)
+        self.assertIn("uma única vez", escreve)
+        self.assertIn("releia", escreve)
+
+    def test_reviewer_diz_o_que_fazer_quando_accept_ou_verify_falham(self):
+        roda = self.secoes_do_reviewer()["O que você roda"]
+        self.assertIn("continue", roda)
+        self.assertIn("não atendido", roda)
+        self.assertIn("origin/main", self.secoes_do_reviewer()["O que você lê"])
 
     def secoes_do_setup(self):
         texto = (SKILLS / "setup" / "SKILL.md").read_text(encoding="utf-8")

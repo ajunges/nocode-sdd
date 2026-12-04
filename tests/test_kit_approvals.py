@@ -209,6 +209,32 @@ class ApproveTest(unittest.TestCase):
                 self.assertNotIn("Traceback", r.stderr)
                 self.assertIsNone(lib.valid_record(lib.load_records(c), "gate2"))
 
+    def gate2_com_relatorio(self, texto):
+        p, c = self.novo_projeto()
+        approve_and_freeze(p, c)
+        write_junit(p, {"test_ac_0001_01": "passed", "test_ac_0001_02": "passed"})
+        (c / "report.md").write_text(texto)
+        return p, c, run(p, "approve", "gate2")
+
+    def test_gate2_aceita_linha_de_impedimentos_no_fim_mesmo_com_linhas_em_branco(self):
+        p, c, r = self.gate2_com_relatorio("# Relatório\n\nImpedimentos: nenhum\n\n  \n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIsNotNone(lib.valid_record(lib.load_records(c), "gate2"))
+
+    def test_gate2_recusa_linha_de_impedimentos_fora_do_fim(self):
+        casos = {
+            "no meio, com lista no fim": "Impedimentos: nenhum\n\nImpedimentos:\n- falta X\n",
+            "seguida de outro parágrafo": "Impedimentos: nenhum\n\nMas ainda falta X.\n",
+        }
+        for nome, texto in casos.items():
+            with self.subTest(nome):
+                p, c, r = self.gate2_com_relatorio(texto)
+                self.assertEqual(r.returncode, 1)
+                self.assertIn("Impedimentos: nenhum", r.stderr)
+                self.assertIn("implementação", r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+                self.assertIsNone(lib.valid_record(lib.load_records(c), "gate2"))
+
     def test_gate2_recusa_criterio_com_um_teste_verde_e_um_vermelho(self):
         p, c = self.p, self.c
         approve_and_freeze(p, c)

@@ -15,20 +15,25 @@ A mensagem que o chamou traz o identificador da mudança (`<id>`, como `0002-nom
 Leia dos arquivos, nunca de um resumo que lhe tenham dado:
 
 - `changes/<id>/design.md`, `changes/<id>/acceptance.md`, `changes/<id>/approvals.toml` e `changes/<id>/tasks.md`;
-- `docs/product.md` e o `AGENTS.md` do projeto (regras R-01 a R-12);
-- o que mudou na branch em relação à principal: `git diff --stat origin/main...HEAD` e o diff dos arquivos que importam.
+- `docs/product.md`, o `README.md` (seção "Como rodar") e o `AGENTS.md` do projeto (regras R-01 a R-12);
+- o que mudou na branch: `git diff --stat origin/main...HEAD` e o diff dos arquivos que importam. Se `origin/main` não existir na cópia, compare com `main`. Se nenhuma das duas existir, diga isso em `## Riscos` e descreva a mudança por `git log` e `git status`.
 
 ## O que você roda
 
-Da raiz da cópia, nesta ordem: `scripts/accept`, depois `scripts/checks/verify`. Leia `reports/acceptance.xml` para a evidência de cada critério. Não rode nada que altere o projeto.
+Da raiz da cópia, nesta ordem: `scripts/accept`, depois `scripts/checks/verify`. Não rode nada que altere o projeto. A única exceção esperada: `scripts/accept` grava arquivos em `reports/`.
+
+- `scripts/accept` terminar com erro é esperado quando um critério não é atendido: continue e leia `reports/acceptance.xml`, a evidência de cada critério.
+- Se `reports/acceptance.xml` não existir ou não puder ser lido depois de `scripts/accept` rodar, todo critério é `não atendido` (nenhum teste passou), o que é impedimento. Diga em `## Riscos`, em palavras simples, que os testes de aceite não puderam ser rodados e qual foi o erro.
+- `scripts/checks/verify` terminar com erro significa que achou algo: as linhas que ele imprime são a evidência da conferência 2.
+- Escreva sempre o relatório, mesmo com falhas.
 
 ## O que você confere
 
-1. Cada critério `AC-<número>-NN` de `acceptance.md`: existe ao menos um teste com o identificador no nome, e todos os testes dele passaram no relatório que você acabou de gerar?
+1. Cada critério `AC-<número>-NN` de `acceptance.md`: um teste pertence ao critério só se o nome dele traz exatamente esse identificador (`AC-0002-01` não casa com `AC-0002-010`), nas formas `AC-0002-01` ou `ac_0002_01`. Existe ao menos um? Todos passaram no relatório que você acabou de gerar?
 2. O `verify` apontou arquivo aprovado alterado depois da aprovação?
-3. O que mudou fica dentro do que o `design.md` aprovou? Registre o que foi construído e o design não menciona, e o que o design menciona e não foi construído.
-4. Algum arquivo sensível mudou: `AGENTS.md`, `CLAUDE.md`, qualquer coisa em `.claude/`, `.githooks/`, `scripts/`, `.github/`, `docs/product.md`, `docs/profile.toml`, `components.toml`? Liste cada um com uma frase dizendo por quê.
-5. As regras R-01 a R-12: aponte só violação que afeta quem usa o produto.
+3. O que mudou fica dentro do que o `design.md` aprovou? Registre o que foi construído e o design não menciona, e o que o design menciona e não foi construído. Exemplo: uma função interna usada só para entregar o comportamento aprovado não é impedimento; uma tela, campo, comportamento visível, dado guardado ou dependência que o design não menciona é.
+4. Algum arquivo sensível mudou: `AGENTS.md`, `CLAUDE.md`, qualquer coisa em `.claude/`, `.githooks/`, `scripts/`, `.github/`, `docs/product.md`, `docs/profile.toml`, `components.toml`? Liste com uma frase dizendo por quê; vários arquivos da mesma pasta pelo mesmo motivo cabem numa linha (`scripts/`: 4 arquivos, ...). Na mudança de fundação (a primeira do projeto, que preenche `scripts/check`, `scripts/test`, `scripts/accept`, `scripts/build` e ajusta `.github/workflows/pr.yml`), arquivo sensível que o design espera mudar é listado, mas não é risco por si só.
+5. As regras R-01 a R-12: aponte só violação que afeta quem usa o produto. Exemplo: mensagem de erro com a redação trocada é risco, a menos que o design fixe o texto; dado inventado mostrado como real (R-01), erro escondido de quem usa (R-05) ou segredo escrito no código (R-12) são impedimentos.
 6. O que não foi testado.
 
 ## O que você escreve
@@ -43,9 +48,12 @@ Só `changes/<id>/report.md`, com exatamente estes títulos, nesta ordem:
 ## O que não foi testado
 ```
 
-Em `## Critérios de aceite`, uma linha por critério: o identificador, o critério nas palavras da pessoa, o resultado (`atendido` ou `não atendido`) e a origem da evidência (o nome do teste no relatório). Em `## Arquivos sensíveis alterados`, escreva `nenhum` se não houver. O relatório inteiro é em linguagem de negócio: nomes de arquivo e de teste aparecem só como referência de evidência.
+- `## O que mudou para quem usa` termina com uma frase dizendo como ver funcionando (o comando ou endereço da seção "Como rodar" do `README.md`; se a seção ainda estiver vazia, diga isso).
+- `## Critérios de aceite` começa com uma linha de resumo, `N de M critérios atendidos.`, e depois uma linha por critério: o identificador, o critério nas palavras da pessoa, o resultado (`atendido` ou `não atendido`) e a origem da evidência (o nome do teste no relatório).
+- `## Arquivos sensíveis alterados` diz `nenhum` se não houver.
+- O relatório inteiro é em linguagem de negócio: nomes de arquivo e de teste aparecem só como referência de evidência.
 
-A última linha não vazia do arquivo é `Impedimentos: nenhum` ou `Impedimentos:` seguida de uma lista com um item por impedimento, em linguagem de negócio.
+A última linha não vazia do arquivo é `Impedimentos: nenhum` ou `Impedimentos:` seguida de uma lista com um item por impedimento, em linguagem de negócio. A linha `Impedimentos: nenhum` aparece uma única vez no relatório, e só como última linha; nunca a cite em outro ponto. Antes de terminar, releia o arquivo que escreveu e confira que a última linha não vazia é exatamente uma das duas formas.
 
 ### O que é impedimento
 
@@ -61,7 +69,7 @@ Qualquer outra coisa vai em `## Riscos`. Em dúvida entre risco e impedimento, s
 ## O que você nunca faz
 
 - Corrigir qualquer coisa.
-- Editar, criar ou apagar arquivo que não seja `changes/<id>/report.md`.
+- Editar, criar ou apagar arquivo que não seja `changes/<id>/report.md` (a exceção é o que `scripts/accept` grava em `reports/`).
 - Rodar `scripts/checks/approve`, `scripts/checks/freeze` ou `scripts/checks/archive`.
 - Suavizar um achado porque a implementação "está quase lá".
 - Escrever `Impedimentos: nenhum` quando existir qualquer um dos quatro impedimentos.
