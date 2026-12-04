@@ -1,0 +1,146 @@
+#!/usr/bin/env -S uv run --script
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 André Junges
+# /// script
+# requires-python = "==3.14.*"
+# dependencies = []
+# ///
+"""Congela o aceite: registra em changes/<id>/approvals.toml que cada critério
+tem um teste de aceite que falha, antes de qualquer implementação.
+
+Uso:
+    freeze
+
+Lê o relatório dos testes de aceite (reports/acceptance.xml). A mudança é a da
+branch da cópia em que o comando roda. Saída 0: gravou. Saída 1: alguma
+pré-condição não foi atendida; o motivo vai para o erro padrão, uma linha por
+problema, e nada é gravado. Saída 2: uso errado.
+"""
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _lib as lib  # noqa: E402
+
+ACCEPTANCE_DIR = "tests/acceptance"
+
+
+def fail(problems):
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    return 1
+
+
+def acceptance_files(root, change_id):
+    """Testes de aceite que o git enxerga, sem os já congelados por outra mudança."""
+    result = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others",
+         "--exclude-standard", "--", ACCEPTANCE_DIR],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        raise OSError("não consegui listar os arquivos de tests/acceptance com o git")
+    names = {name for name in result.stdout.split("\0") if name}
+    names -= lib.frozen_test_files(root, exclude=change_id)
+    return sorted(name for name in names if (root / name).is_file())
+
+
+def check_criteria(results, criteria, previous):
+    """Uma linha por critério com problema."""
+    problems = []
+    for criterion in criteria:
+        states = results.get(criterion, [])
+        if not states:
+            problems.append(f"{criterion}: não tem nenhum teste no relatório.")
+        elif criterion not in previous and any(s != "failed" for s in states):
+            problems.append(
+                f"{criterion}: o teste não falhou (passou ou foi pulado). "
+                "O teste de aceite precisa ser visto falhando antes de implementar."
+            )
+    return problems
+
+
+def main(args):
+    if args:
+        print("O comando freeze não recebe argumentos.\nUso: freeze", file=sys.stderr)
+        return 2
+
+    root = lib.copy_root(Path.cwd())
+    change_id = lib.active_change(root) if root else None
+    if not change_id:
+        return fail(["Não estou numa branch de mudança (change/<id>). Entre na cópia da mudança e tente de novo."])
+    folder = lib.change_dir(root, change_id)
+    if not folder:
+        return fail([f"Não encontrei a pasta da mudança {change_id} (changes/{change_id})."])
+    try:
+        records = lib.load_records(folder)
+        files = acceptance_files(root, change_id)
+    except (lib.ApprovalsError, OSError) as error:
+        return fail([f"{error}. Nada foi gravado; peça ajuda para consertar o problema."])
+
+    problems = []
+    gate1 = lib.valid_record(records, "gate1")
+    if not gate1:
+        problems.append("O gate 1 não está aprovado (approve gate1).")
+    else:
+        changed = lib.changed_files(root, folder, gate1)
+        if changed:
+            problems.append(
+                f"Mudou depois do gate 1: {', '.join(changed)}. "
+                "Reabra o gate 1 (approve reabertura gate1 ...) para refazer a aprovação."
+            )
+    if lib.valid_record(records, "congelamento"):
+        problems.append(
+            "Os critérios já estão congelados. Para congelar de novo, "
+            "primeiro registre a reabertura (approve reabertura congelamento --motivo \"...\")."
+        )
+    tasks = folder / "tasks.md"
+    if not tasks.is_file():
+        problems.append("Falta o tasks.md na pasta da mudança.")
+    elif not lib.first_task_is_freeze(tasks):
+        problems.append("A primeira tarefa do tasks.md precisa ser o congelamento do aceite.")
+    if not files:
+        problems.append(f"Não há nenhum arquivo de teste de aceite novo em {ACCEPTANCE_DIR}.")
+
+    acceptance = folder / "acceptance.md"
+    criteria = lib.criteria_ids(acceptance, change_id[:4]) if acceptance.is_file() else []
+    if acceptance.is_file() and not criteria:
+        problems.append(f"O acceptance.md não tem nenhum critério de aceite (AC-{change_id[:4]}-01, ...).")
+
+    report = root / lib.REPORT
+    results = None
+    if not report.is_file():
+        problems.append(f"Falta o relatório dos testes de aceite ({lib.REPORT}): rode scripts/accept.")
+    else:
+        newest = max(((root / name).stat().st_mtime for name in files), default=0)
+        if report.stat().st_mtime < newest:
+            problems.append(
+                f"O relatório dos testes de aceite ({lib.REPORT}) é mais antigo que os testes: "
+                "rode scripts/accept de novo."
+            )
+        else:
+            try:
+                results = lib.junit_results(report)
+            except (ET.ParseError, OSError) as error:
+                problems.append(f"Não consegui ler o relatório dos testes de aceite ({lib.REPORT}): {error}.")
+    if results is not None:
+        # D17: critério de um congelamento anulado por reabertura só precisa ter teste.
+        previous = {c for r in records if r["tipo"] == "congelamento" for c in r.get("criterios", [])}
+        problems += check_criteria(results, criteria, previous)
+    if problems:
+        return fail(problems)
+
+    recorded = {name: lib.sha256_of(root / name) for name in [acceptance.relative_to(root).as_posix(), *files]}
+    try:
+        lib.append_record(folder, "congelamento", recorded, criterios=criteria)
+    except (lib.ApprovalsError, OSError) as error:
+        return fail([f"Não consegui gravar o congelamento: {error}"])
+    print(f"Congelamento registrado em changes/{change_id}/approvals.toml.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

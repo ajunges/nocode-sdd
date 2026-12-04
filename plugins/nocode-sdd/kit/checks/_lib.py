@@ -257,3 +257,31 @@ def junit_results(report):
         for number, seq in _JUNIT_CRITERION.findall(text):
             results.setdefault(f"AC-{number}-{seq}", []).append(state)
     return results
+
+
+def frozen_test_files(root, exclude=None):
+    """Caminhos de tests/acceptance/ citados em congelamento válido de qualquer mudança.
+
+    Considera mudanças abertas e arquivadas; `exclude` é o id de uma mudança a ignorar.
+    Levanta ApprovalsError se o registro de alguma mudança não é legível.
+    """
+    frozen = set()
+    for folder in all_change_dirs(root):
+        match = _ARCHIVE_PREFIX.match(folder.name) if folder.parent.name == "archive" else None
+        if (match.group(1) if match else folder.name) == exclude:
+            continue
+        record = valid_record(load_records(folder), "congelamento")
+        if record:
+            frozen |= {name for name in record["arquivos"] if name.startswith("tests/acceptance/")}
+    return frozen
+
+
+_FIRST_TASK = re.compile(r"^#{2,4}\s+(Task|Tarefa)\s+1\b")
+
+
+def first_task_is_freeze(tasks_md):
+    """A primeira tarefa do plano (Task 1 ou Tarefa 1) menciona "congelamento"."""
+    for line in Path(tasks_md).read_text(encoding="utf-8", errors="replace").splitlines():
+        if _FIRST_TASK.match(line):
+            return "congelamento" in line.lower()
+    return False
