@@ -145,10 +145,13 @@ def pretool(project, tool, tool_input, mode="default", cwd=None):
     parecer uma negação.
     """
     cwd = Path(cwd) if cwd else Path(project)
-    event = json.dumps({
+    event = {
         "hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input,
         "permission_mode": mode, "cwd": str(cwd),
-    })
+    }
+    if mode is None:
+        del event["permission_mode"]
+    event = json.dumps(event)
     child_env = {k: v for k, v in os.environ.items() if k != "GITHUB_HEAD_REF"}
     result = subprocess.run(
         [str(Path(project) / "scripts" / "checks" / "guard"), "pretool"],

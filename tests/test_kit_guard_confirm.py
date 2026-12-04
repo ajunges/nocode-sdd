@@ -112,6 +112,34 @@ class ConfirmRuleTest(unittest.TestCase):
         for modo in ("default", "acceptEdits", "auto", "plan"):
             self.assertEqual(pretool(p, "Edit", {"file_path": str(p / "AGENTS.md")}, mode=modo)[0], "ask", modo)
 
+    def test_modo_ausente_ou_desconhecido_nega_em_vez_de_pedir(self):
+        p = self.p
+        for modo in ("weird", "", None):
+            decisao, motivo = pretool(p, "Bash", {"command": "scripts/checks/approve gate1"}, mode=modo)
+            self.assertEqual(decisao, "deny", repr(modo))
+            self.assertIn(SEM_AVISO, motivo)
+
+    def test_formas_disfarcadas_do_approve_sao_negadas(self):
+        p = self.p
+        casos = [(cmd, p) for cmd in (
+            "scripts/checks//approve gate1", "scripts/checks/appr\\ove gate1",
+            'scripts/checks/"approve" gate1', "scripts/checks/appro''ve gate1",
+            "scripts/checks/a*e gate1", "scripts/checks/approv? gate1",
+            "cd scripts/checks && ./approve gate1", "/tmp/x/approve gate1",
+            'scripts/checks/approve reabertura gate1 --motivo ""',
+            "scripts/checks/approve reabertura gate1 --motivo ''")]
+        casos.append(("./approve gate1", p / "scripts" / "checks"))
+        for cmd, cwd in casos:
+            decisao, motivo = pretool(p, "Bash", {"command": cmd}, cwd=cwd)
+            self.assertEqual(decisao, "deny", cmd)
+            self.assertIn(RODA_SOZINHO, motivo, cmd)
+
+    def test_comandos_que_nao_tocam_o_approve_nao_decidem(self):
+        for cmd in ("ls scripts/checks/*", "ls scripts/checks", "gh pr review --approve",
+                    'git commit -m "aprova a mudança"', "scripts/checks/freeze",
+                    "cat changes/0001-exemplo/approvals.toml"):
+            self.assertIsNone(pretool(self.p, "Bash", {"command": cmd})[0], cmd)
+
     def test_negar_vem_antes_de_pedir(self):
         self.assertEqual(pretool(self.p, "Edit", {"file_path": str(self.p / ".claude/.env")})[0], "deny")
 

@@ -214,11 +214,12 @@ NO_PROMPT_MESSAGE = (
 SENSITIVE = ("AGENTS.md", "CLAUDE.md", ".claude/**", ".githooks/**", "scripts/**", ".github/**",
              "docs/product.md", "docs/profile.toml", "components.toml")
 SENSITIVE_EXCEPTION = ".claude/worktrees/**"
-NO_PROMPT_MODES = ("bypassPermissions", "dontAsk")
+# Só nestes modos o pedido de confirmação chega à pessoa; qualquer outro (ou nenhum) nega.
+PROMPT_MODES = ("default", "acceptEdits", "auto", "plan")
 
 _APPROVE_CALL = re.compile(
     r"(?:\./)?scripts/checks/approve "
-    r"(gate1|gate2|reabertura (?:gate1|congelamento|gate2) --motivo \S.*)"
+    r"(gate1|gate2|reabertura (?:gate1|congelamento|gate2) --motivo [\s'\"]*[^\s'\"].*)"
 )
 _APPROVE_UNSAFE = re.compile(r"[;|&<>$`\r\n]")
 
@@ -242,9 +243,33 @@ def _sensitive_file_decision(event: dict) -> tuple[str, str] | None:
     return None
 
 
+def _concerns_approve(command: str) -> bool:
+    """Detecta o `approve` mesmo disfarçado (aspas, barras repetidas, `./`, glob, `cd` antes)."""
+    text = re.sub(r"[\\'\"]", "", command)
+    text = re.sub(r"/+", "/", text)
+    while "/./" in text:
+        text = text.replace("/./", "/")
+    text = text.casefold()
+    if "checks/approve" in text:
+        return True
+    pieces = [piece for piece in re.split(r"[\s;|&()<>=]+", text) if piece]
+    lasts = [piece.rsplit("/", 1)[-1] for piece in pieces]
+    if "approve" in lasts:
+        return True
+    has_gate_word = re.search(r"\b(gate1|gate2|reabertura)\b", text)
+    return bool(has_gate_word) and any(
+        any(c in piece for c in "*?[") and fnmatch.fnmatchcase("approve", last)
+        for piece, last in zip(pieces, lasts))
+
+
 def _approve_decision(event: dict) -> tuple[str, str] | None:
+    """Pede confirmação só para uma chamada única e limpa do `approve`; nega qualquer outra.
+
+    Limite conhecido: comando montado por variável, interpretador ou arquivo de
+    script não é detectado; o registro é detectivo.
+    """
     command = str((event.get("tool_input") or {}).get("command") or "")
-    if "checks/approve" not in command.casefold():
+    if not _concerns_approve(command):
         return None
     call = _APPROVE_CALL.fullmatch(command.strip())
     if call and not _APPROVE_UNSAFE.search(command):
@@ -272,8 +297,8 @@ def decide(event: dict) -> tuple[str, str] | None:
     for rule in RULES:
         decision = rule(event)
         if decision:
-            # Nos modos sem aviso o pedido nunca chegaria à pessoa: nega. Negação fica como está.
-            if decision[0] == "ask" and event.get("permission_mode") in NO_PROMPT_MODES:
+            # Fora dos modos que mostram o aviso o pedido nunca chegaria à pessoa: nega. Negação fica como está.
+            if decision[0] == "ask" and event.get("permission_mode") not in PROMPT_MODES:
                 return "deny", NO_PROMPT_MESSAGE
             return decision
     return None
