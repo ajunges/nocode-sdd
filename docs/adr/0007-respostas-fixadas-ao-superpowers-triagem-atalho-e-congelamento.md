@@ -78,7 +78,7 @@ Custo dos testes: cerca de US$ 6,05, em três sessões e cinco turnos. A sonda d
 
 - Mais de uma execução por cenário, e outros modelos. O resultado vem de uma execução, no modelo padrão da conta do autor.
 - Sessão interativa e aplicativo Desktop.
-- **Sessão que já nasce numa cópia isolada.** O aplicativo pode abrir cada sessão numa cópia isolada própria, com nome de branch escolhido por ele. Nesse caso a skill de isolamento detecta a cópia existente e não cria outra, e a branch não se chamaria `change/<id>`. O teste partiu de uma pasta comum.
+- **Sessão que já nasce numa cópia isolada.** O aplicativo Desktop, com a opção de cópia isolada ligada, abre cada sessão numa cópia própria em `.claude/worktrees/`, numa branch com o prefixo `claude/` e nome escolhido por ele. Isso foi observado em duas sessões do autor, em 2026-12-03 e 2026-12-04 (ADR 0006). Pelo texto da skill de isolamento, nesse caso ela detecta a cópia existente e não cria outra, e a branch não se chamaria `change/<id>`. O comportamento não foi testado: os cenários deste ADR partiram de uma pasta comum. O design precisa dizer o que a triagem faz quando a sessão já está numa cópia isolada.
 - O comando `change` real, que ainda não existe. No teste, o pedido foi feito em texto livre; no fluxo real, o comando invoca a conversa do superpowers, e a oferta de atalho já não apareceria por esse motivo.
 - A cópia partiu da `main` local. Não foi testado se o agente atualiza a `main` a partir do remoto antes de criar a cópia.
 - A reserva do identificador com branches `change/*` existentes só no remoto, e a colisão entre duas máquinas.

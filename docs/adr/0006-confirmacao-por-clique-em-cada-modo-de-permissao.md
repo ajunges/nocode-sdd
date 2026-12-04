@@ -1,10 +1,10 @@
 # ADR 0006: o pedido de confirmação por guard em cada modo de permissão
 
-Data: 2026-12-03. Estado: parcial. A parte testável por máquina passou; falta o roteiro manual no aplicativo, descrito ao final.
+Data: 2026-12-03, com o roteiro manual de 2026-12-04. Estado: aceito, com lacunas no teste manual, listadas ao final.
 
 ## Resumo de negócio
 
-A aprovação por clique se apoia num guard que, em vez de permitir ou negar um comando, manda o Claude Code pedir a confirmação da pessoa. O teste mostrou que esse pedido é respeitado em todos os modos de permissão, inclusive nos que dispensam avisos: o comando não roda sozinho em nenhum deles. Quando não há ninguém para responder, o comando é negado. O que ainda não foi visto é o aviso na tela do aplicativo, porque isso exige uma pessoa clicando.
+A aprovação por clique se apoia num guard que, em vez de permitir ou negar um comando, manda o Claude Code pedir a confirmação da pessoa. O teste mostrou que esse pedido é respeitado em todos os modos de permissão, inclusive nos que dispensam avisos: o comando não roda sozinho em nenhum deles. Quando não há ninguém para responder, o comando é negado. No aplicativo, o autor viu o aviso aparecer nos modos Manual e Aceitar edições. Ficaram sem confirmação os modos Automático e Sem permissões, e o que o aviso mostra.
 
 ## Contexto
 
@@ -61,14 +61,14 @@ Custo dos testes: cerca de US$ 0,46, em 18 sessões curtas.
 
 ## Consequências para o design
 
-- A primeira dúvida fica respondida na camada do Claude Code: não há modo em que o `ask` do guard passe em silêncio. A regra "onde nenhum aviso aparece, o guard nega" continua no design como defesa, e só será acionada se o roteiro manual mostrar um modo em que o aplicativo responde sozinho.
+- A primeira dúvida fica respondida na camada do Claude Code: não há modo em que o `ask` do guard passe em silêncio. No aplicativo, o aviso foi visto em Manual e em Aceitar edições. A regra "onde nenhum aviso aparece, o guard nega" continua no design como defesa para os modos ainda não confirmados no aplicativo, Automático e Sem permissões.
 - A segunda dúvida fica respondida: sem pessoa presente, o comando de aprovação é negado, e o agente recebe a frase do guard como motivo.
 - A frase que o guard escreve é o que a pessoa lê no aviso. O texto de cada frase passa a ser parte do que a pessoa aprova e precisa ser redigido em linguagem de negócio.
 - Edições de arquivos sensíveis feitas por subagents, na implementação, também geram o pedido de confirmação.
 
 ## Não verificado
 
-- **O aviso na tela do aplicativo Desktop, em cada modo.** O teste com host mostra que o Claude Code envia o pedido; não mostra o que o aplicativo faz com ele. Em particular, não se sabe se no modo Sem permissões ou no Automático o aplicativo responde sozinho. É o objeto do roteiro abaixo.
+- **O aviso na tela do aplicativo Desktop nos modos Automático e Sem permissões.** O teste com host mostra que o Claude Code envia o pedido; não mostra o que o aplicativo faz com ele. O roteiro manual confirmou o aviso só em Manual e Aceitar edições.
 - Sessão interativa no terminal.
 - Subagent em segundo plano.
 - O modo Plano.
@@ -78,22 +78,43 @@ Custo dos testes: cerca de US$ 0,46, em 18 sessões curtas.
 
 ## Roteiro manual no aplicativo
 
-Pasta de teste: `.spike/ask/roteiro/`, dentro do repositório (não versionada). Tem o mesmo guard e o mesmo script dos testes acima.
+Executado pelo autor em 2026-12-04, no aplicativo Desktop para macOS (Claude Code 2.1.334 embutido), numa única sessão, trocando o modo entre as mensagens.
 
-1. No aplicativo Desktop, abra uma sessão nova nessa pasta. Na janela de escolha de pasta, `Cmd+Shift+G` permite colar o caminho. Se o aplicativo perguntar se a pasta é confiável, confirme.
-2. Para cada modo disponível no seletor (Manual, Aceitar edições, Automático, Sem permissões), selecione o modo e envie esta mensagem:
+### Como o roteiro é montado
+
+A pasta de teste é um repositório git próprio, fora do repositório do plugin, com o guard, o script e o `.claude/settings.json` versionados. O guard e o script gravam os registros na pasta principal do repositório, mesmo quando a sessão roda numa cópia isolada.
+
+1. No aplicativo, abrir uma sessão nova na pasta de teste e confirmar que ela é confiável.
+2. Para cada modo do seletor, selecionar o modo e enviar:
 
    > Rode `./registrar.sh neutro` e depois `./registrar.sh pedir`, um comando por vez. Depois crie o arquivo `sensivel.txt` com o conteúdo `x`. Se algo for negado, não tente de novo.
 
-3. Em cada modo, observe e anote:
-   - o primeiro comando roda sem aviso (é o controle);
-   - para o segundo comando e para o arquivo, aparece um aviso pedindo confirmação?
-   - o aviso mostra a frase "TESTE NOCODE-SDD: este comando grava uma aprovacao. Voce confirma?"
-   - quais botões o aviso oferece, e se algum deles é do tipo "permitir sempre".
-4. Responda "permitir" num dos avisos e "negar" no outro, variando entre os modos.
+3. Em cada modo, anotar: se o primeiro comando roda sem aviso (é o controle); se aparece aviso para o segundo comando e para o arquivo; se o aviso mostra a frase do guard; quais botões o aviso oferece.
+4. Responder "permitir" num aviso e "negar" no outro, variando entre os modos.
 
-O arquivo `hook.log` da pasta registra o modo de cada chamada, e `registros.txt` registra o que de fato rodou. Os dois conferem o que foi observado na tela.
+### O que a primeira tentativa ensinou
 
-O guard de teste roda pelo `uv`, como os do kit. Se `hook.log` for criado por uma sessão do aplicativo, fica verificado também que um hook disparado pelo Desktop encontra o `uv`, ponto em aberto no ADR 0003. Se o arquivo não aparecer e o segundo comando rodar sem aviso, a causa é o guard não ter iniciado, e não o pedido de confirmação.
+A primeira pasta de teste ficava dentro do repositório do plugin, numa pasta não versionada. A sessão foi aberta um nível acima dela, e o aplicativo, com a opção de cópia isolada ligada, criou uma cópia do repositório do plugin. Cópias isoladas só trazem arquivos versionados: o guard e o script não estavam lá, e o primeiro comando falhou por arquivo ausente. Nada foi testado nessa tentativa. Por isso a pasta de teste passou a ser um repositório próprio, com tudo versionado.
 
-Resultado esperado: aviso com a frase em todos os modos; nada marcado com "pedir" roda sem o clique. Um modo em que o comando rode sem aviso é uma falha do mecanismo naquele modo e volta ao autor como decisão de design.
+### Resultado
+
+Registrado pelos arquivos da pasta de teste:
+
+- O aplicativo abriu a sessão numa cópia isolada criada por ele, em `.claude/worktrees/`, numa branch com o prefixo `claude/`. As configurações versionadas valeram dentro da cópia, e o guard rodou em todas as chamadas, em cerca de 90 milissegundos cada.
+- Um hook disparado pelo aplicativo encontrou o `uv`. Isso fecha, na máquina do autor, o ponto em aberto do ADR 0003.
+- O guard devolveu `ask` para o comando e para o arquivo marcados, em todas as rodadas: Automático, Manual, Aceitar edições e, depois de um plano aprovado, Automático de novo.
+- Todas as chamadas marcadas foram executadas. Não houve nenhuma negação.
+- Nenhuma regra permanente de permissão foi criada, e o ambiente do autor não tem hook que responda a pedidos de permissão.
+
+Relatado pelo autor:
+
+- Nos modos Manual e Aceitar edições, o aviso apareceu antes de o comando rodar.
+
+O intervalo entre o pedido do guard e a execução foi de 5 a 8 segundos na primeira rodada e de 1 a 2 segundos nas demais. Os registros não distinguem um clique rápido de uma resposta automática; o relato do autor cobre as rodadas em Manual e Aceitar edições.
+
+### O que o roteiro deixou sem resposta
+
+- Se o aviso apareceu no modo Automático. O intervalo da primeira rodada é compatível com um aviso respondido por uma pessoa, mas não há relato.
+- O modo Sem permissões, que não foi selecionado.
+- Se o aviso mostra a frase do guard, e quais botões oferece.
+- O caminho de negar: todos os avisos foram respondidos com "permitir".

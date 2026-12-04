@@ -90,7 +90,7 @@ O mesmo vale para arquivos sensíveis fora dos gates: a tentativa de editar o pe
 
 Base: a documentação de hooks do Claude Code (consultada em 2026-12-03) descreve um guard que, em vez de permitir ou negar, pede confirmação à pessoa. Testado em 2026-12-03 (ADR 0006):
 
-- em todos os modos de permissão, o Claude Code repassa o pedido a quem pode responder e não executa o comando sem a resposta. Falta ver o aviso na tela do aplicativo em cada modo, pelo roteiro manual do ADR 0006. Se em algum modo nenhum aviso aparecer, o guard nega em vez de pedir;
+- em todos os modos de permissão, o Claude Code repassa o pedido a quem pode responder e não executa o comando sem a resposta. No aplicativo, o aviso foi visto nos modos Manual e Aceitar edições; faltam o Automático e o Sem permissões. Se em algum modo nenhum aviso aparecer, o guard nega em vez de pedir;
 - em execução sem pessoa presente, o comando é negado, que é o comportamento desejado.
 
 Limite conhecido: a proteção vale nas ferramentas que têm esse tipo de confirmação. Em outra ferramenta, o registro continua sendo gravado, mas sem o clique.

@@ -10,6 +10,6 @@ Documento de design do NoCode SDD, dividido em seções. Cada seção é discuti
 | [04](04-arvore-e-kit.md) | Árvore do projeto gerado e kit de verificação | Decidido: documento de produto no lugar da constitution, comandos preenchidos na mudança de fundação, relatório de aceite em JUnit XML |
 | [05](05-setup.md) | Setup | Decidido: GitHub opcional, com modo local; mudança de fundação depois do setup |
 
-Revisão independente em 2026-12-03: apontou oito contradições e cinco lacunas, todas tratadas nesta versão. As verificações pedidas antes da implementação da fase 2 foram feitas em 2026-12-03 e estão nos ADRs 0006, 0007 e 0008. Fica pendente o roteiro manual do ADR 0006.
+Revisão independente em 2026-12-03: apontou oito contradições e cinco lacunas, todas tratadas nesta versão. As verificações pedidas antes da implementação da fase 2 foram feitas em 2026-12-03 e estão nos ADRs 0006, 0007 e 0008. O roteiro manual do ADR 0006 foi executado em 2026-12-04 e deixou sem confirmação os modos Automático e Sem permissões. Ficou também uma pergunta nova para o design: o que a triagem faz quando o aplicativo já abriu a sessão numa cópia isolada (ADR 0007).
 
 Convenção: o que foi decidido pelo autor aparece como texto normal. O que é proposta ainda não confirmada vem marcado com **Proposta**. O que depende de decisão vem marcado com **Pendente**.
