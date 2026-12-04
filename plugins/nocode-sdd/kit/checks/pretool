@@ -115,22 +115,50 @@ UNREADABLE_MESSAGE = (
     "O registro de aprovações desta mudança está ilegível. "
     "A pessoa precisa restaurá-lo pelo git."
 )
+GIT_DOWN_MESSAGE = (
+    "O git deste computador não está respondendo, e sem ele o guard não sabe o que proteger. "
+    "Peça à pessoa para conferir a instalação do git (no macOS: xcode-select --install)."
+)
 
 _EDIT_TOOLS = ("Edit", "Write", "NotebookEdit")
 
 
-def _locate(event: dict) -> tuple[Path, Path] | None:
-    """Raiz da cópia a que o arquivo pertence e o caminho do arquivo relativo a ela."""
+def _event_path(event: dict) -> Path | None:
+    """Caminho absoluto do arquivo do evento; None se o evento não traz caminho."""
     path = Path(str((event.get("tool_input") or {}).get(_FILE_TOOLS[event["tool_name"]]) or ""))
     if not path.parts:
         return None
     if not path.is_absolute():
         path = Path(str(event.get("cwd") or ".")) / path
-    path = path.resolve()
+    return path.resolve()
+
+
+def _locate(event: dict) -> tuple[Path, Path] | None:
+    """Raiz da cópia a que o arquivo pertence e o caminho do arquivo relativo a ela."""
+    path = _event_path(event)
+    if path is None:
+        return None
     root = lib.copy_root(path)
     if root is None or not path.is_relative_to(root):
         return None
     return root, path.relative_to(root)
+
+
+def _inside_repository_folder(path: Path) -> bool:
+    """Há um `.git` (pasta ou arquivo) em `path` ou em alguma pasta acima dele.
+
+    Usado quando `copy_root` não achou a cópia: se mesmo assim há um `.git`, foi o
+    próprio `git` que falhou, e o caminho não está fora de repositório.
+    """
+    return any((folder / ".git").exists() for folder in (path, *path.parents))
+
+
+def _git_down(event: dict) -> tuple[str, str] | None:
+    """Nega quando o `git` falhou num caminho que está dentro de um repositório."""
+    path = _event_path(event)
+    if path is not None and lib.copy_root(path) is None and _inside_repository_folder(path):
+        return "deny", GIT_DOWN_MESSAGE
+    return None
 
 
 def _relative_parts(event: dict) -> tuple[Path, tuple[str, ...]] | None:
@@ -177,7 +205,7 @@ def frozen_rule(event: dict) -> tuple[str, str] | None:
         return None
     located = _relative_parts(event)
     if located is None:
-        return None
+        return _git_down(event)
     root, parts = located
     try:
         if parts[0] == "changes" and len(parts) >= 2:
@@ -199,12 +227,20 @@ APPROVE_MESSAGES = {
              "Você confirma?",
     "gate2": "Aprovar o gate 2 da mudança {}: a demonstração e o relatório de verificação. "
              "Você confirma?",
-    "reabertura": "Reabrir uma aprovação da mudança {}: o que foi aprovado deixa de valer "
-                  "até nova aprovação. Você confirma?",
 }
+REOPEN_MESSAGE = (
+    "Reabrir {} da mudança {}: o que foi aprovado deixa de valer até nova aprovação. "
+    "Você confirma?"
+)
+REOPEN_STAGES = {"gate1": "o gate 1", "congelamento": "o congelamento do aceite",
+                 "gate2": "o gate 2"}
 APPROVE_ALONE_MESSAGE = (
-    "O comando de aprovação roda sozinho, a partir da pasta da mudança: "
-    "scripts/checks/approve gate1."
+    "O comando de aprovação roda sozinho, sem outros comandos na mesma linha e sem os "
+    "caracteres ; | & < > $ nem crase: scripts/checks/approve gate1."
+)
+APPROVE_PLACE_MESSAGE = (
+    "O comando de aprovação roda a partir da pasta da mudança: "
+    "a raiz da cópia do projeto em que a branch é change/<id>."
 )
 NO_PROMPT_MESSAGE = (
     "Esta ação precisa da sua confirmação, e o modo de permissão atual não mostra o aviso. "
@@ -234,7 +270,7 @@ def _matches(pattern: str, parts: tuple[str, ...]) -> bool:
 def _sensitive_file_decision(event: dict) -> tuple[str, str] | None:
     located = _locate(event)
     if located is None:
-        return None
+        return _git_down(event)
     parts = tuple(part.casefold() for part in located[1].parts)
     if _matches(SENSITIVE_EXCEPTION, parts):
         return None
@@ -254,9 +290,11 @@ def _concerns_approve(command: str) -> bool:
         return True
     pieces = [piece for piece in re.split(r"[\s;|&()<>=]+", text) if piece]
     lasts = [piece.rsplit("/", 1)[-1] for piece in pieces]
-    if "approve" in lasts:
-        return True
     has_gate_word = re.search(r"\b(gate1|gate2|reabertura)\b", text)
+    # `approve` solto (`pytest -k approve`, `ls src/approve`) só conta junto de um
+    # gate ou de uma expansão (`$`, crase) que poderia esconder o gate.
+    if "approve" in lasts and (has_gate_word or "$" in command or "`" in command):
+        return True
     return bool(has_gate_word) and any(
         any(c in piece for c in "*?[") and fnmatch.fnmatchcase("approve", last)
         for piece, last in zip(pieces, lasts))
@@ -272,13 +310,19 @@ def _approve_decision(event: dict) -> tuple[str, str] | None:
     if not _concerns_approve(command):
         return None
     call = _APPROVE_CALL.fullmatch(command.strip())
-    if call and not _APPROVE_UNSAFE.search(command):
-        cwd = Path(str(event.get("cwd") or ".")).resolve()
-        root = lib.copy_root(cwd)
-        change = lib.active_change(root) if root == cwd else None
-        if change:
-            return "ask", APPROVE_MESSAGES[call.group(1).split()[0]].format(change)
-    return "deny", APPROVE_ALONE_MESSAGE
+    if not call or _APPROVE_UNSAFE.search(command):
+        return "deny", APPROVE_ALONE_MESSAGE
+    cwd = Path(str(event.get("cwd") or ".")).resolve()
+    root = lib.copy_root(cwd)
+    if root is None and _inside_repository_folder(cwd):
+        return "deny", GIT_DOWN_MESSAGE
+    change = lib.active_change(root) if root == cwd else None
+    if not change:
+        return "deny", APPROVE_PLACE_MESSAGE
+    words = call.group(1).split()
+    if words[0] == "reabertura":
+        return "ask", REOPEN_MESSAGE.format(REOPEN_STAGES[words[1]], change)
+    return "ask", APPROVE_MESSAGES[words[0]].format(change)
 
 
 def confirm_rule(event: dict) -> tuple[str, str] | None:

@@ -1,4 +1,6 @@
 """Testes da regra de aceite congelado do `pretool`."""
+import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -21,6 +23,10 @@ SEM_GATE1 = "Testes de aceite só são escritos depois de os critérios serem ap
 JA_CONGELADO = (
     "O aceite desta mudança já foi congelado. "
     "Para acrescentar testes, a pessoa precisa reabrir a aprovação."
+)
+GIT_QUEBRADO = (
+    "O git deste computador não está respondendo, e sem ele o guard não sabe o que proteger. "
+    "Peça à pessoa para conferir a instalação do git (no macOS: xcode-select --install)."
 )
 SO_COMANDOS = "O registro de aprovações só é gravado pelos comandos do kit."
 ARQUIVADA = "Mudança arquivada não é alterada."
@@ -223,6 +229,51 @@ class FrozenRuleTest(unittest.TestCase):
 
     def test_pasta_comum_chamada_changes_nao_e_coberta(self):
         self.assertIsNone(pretool(self.p, "Write", arquivo(self.p / "src/Changes/design.md"))[0])
+
+
+class GitQuebradoTest(unittest.TestCase):
+    """Com o `git` falhando, o que depende da cópia nega; o resto segue como antes."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+        self.p = make_project(self.tmp, branch="change/0001-exemplo")
+        self.c = add_change(self.p)
+        falso = self.tmp / "falso"
+        falso.mkdir()
+        git_falso = falso / "git"
+        git_falso.write_text("#!/bin/sh\nexit 1\n")
+        git_falso.chmod(0o755)
+        # O `guard` põe a pasta do uv à frente no PATH; o uv entra por um link na pasta do
+        # `git` falso, senão o `git` de verdade (que costuma morar ao lado do uv) venceria.
+        (falso / "uv").symlink_to(shutil.which("uv"))
+        self.env = {"PATH": f"{falso}{os.pathsep}{os.environ['PATH']}",
+                    "NOCODE_SDD_UV": str(falso / "uv")}
+
+    def pretool(self, tool, tool_input, **kwargs):
+        return pretool(self.p, tool, tool_input, env=self.env, **kwargs)
+
+    def test_arquivos_protegidos_sao_negados_com_a_mensagem_do_git(self):
+        p, c = self.p, self.c
+        self.assertEqual(self.pretool("Write", arquivo(c / "approvals.toml")), ("deny", GIT_QUEBRADO))
+        self.assertEqual(self.pretool("Edit", arquivo(c / "design.md")), ("deny", GIT_QUEBRADO))
+        self.assertEqual(self.pretool("Edit", arquivo(p / "AGENTS.md")), ("deny", GIT_QUEBRADO))
+
+    def test_approve_com_git_quebrado_e_negado(self):
+        decisao = self.pretool("Bash", {"command": "scripts/checks/approve gate1"})
+        self.assertEqual(decisao, ("deny", GIT_QUEBRADO))
+
+    def test_arquivo_fora_de_repositorio_continua_sem_decisao(self):
+        fora = tempfile.TemporaryDirectory()
+        self.addCleanup(fora.cleanup)
+        alvo = Path(fora.name).resolve() / "nota.txt"
+        self.assertIsNone(self.pretool("Write", arquivo(alvo))[0])
+
+    def test_segredo_continua_com_a_propria_mensagem(self):
+        decisao, motivo = self.pretool("Read", arquivo(self.p / ".env"))
+        self.assertEqual(decisao, "deny")
+        self.assertIn("Arquivo de segredos", motivo)
 
 
 if __name__ == "__main__":

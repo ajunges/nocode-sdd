@@ -10,7 +10,14 @@ from kit_helpers import (  # noqa: E402
     add_change, add_worktree, make_project, pretool, run,
 )
 
-RODA_SOZINHO = "roda sozinho"
+RODA_SOZINHO = (
+    "O comando de aprovação roda sozinho, sem outros comandos na mesma linha e sem os "
+    "caracteres ; | & < > $ nem crase: scripts/checks/approve gate1."
+)
+LUGAR_ERRADO = (
+    "O comando de aprovação roda a partir da pasta da mudança: "
+    "a raiz da cópia do projeto em que a branch é change/<id>."
+)
 SEM_AVISO = "modo de permissão"
 
 
@@ -70,7 +77,20 @@ class ConfirmRuleTest(unittest.TestCase):
         decisao, motivo = pretool(
             p, "Bash", {"command": 'scripts/checks/approve reabertura gate1 --motivo "mudou o prazo"'})
         self.assertEqual(decisao, "ask")
-        self.assertIn("Reabrir uma aprovação da mudança 0001-exemplo", motivo)
+        self.assertIn("Reabrir o gate 1 da mudança 0001-exemplo", motivo)
+
+    def test_frase_da_reabertura_diz_o_estagio_e_nao_traz_o_motivo(self):
+        p = self.p
+        for estagio, texto in (("gate1", "o gate 1"), ("congelamento", "o congelamento do aceite"),
+                               ("gate2", "o gate 2")):
+            cmd = f'scripts/checks/approve reabertura {estagio} --motivo "segredo do agente"'
+            decisao, motivo = pretool(p, "Bash", {"command": cmd})
+            self.assertEqual(decisao, "ask", estagio)
+            self.assertEqual(
+                motivo,
+                f"Reabrir {texto} da mudança 0001-exemplo: o que foi aprovado deixa de valer "
+                "até nova aprovação. Você confirma?", estagio)
+            self.assertNotIn("segredo do agente", motivo)
 
     def test_approve_encadeado_ou_fora_da_forma_e_negado(self):
         p = self.p
@@ -82,19 +102,18 @@ class ConfirmRuleTest(unittest.TestCase):
                     f"{p}/scripts/checks/approve gate1",
                     './scripts/checks/approve reabertura gate1 --motivo "mudou; o prazo"'):
             decisao, motivo = pretool(p, "Bash", {"command": cmd})
-            self.assertEqual(decisao, "deny", cmd)
-            self.assertIn(RODA_SOZINHO, motivo)
+            self.assertEqual((decisao, motivo), ("deny", RODA_SOZINHO), cmd)
 
     def test_approve_de_subpasta_e_negado(self):
         p = self.p
         (p / "src").mkdir()
         decisao, motivo = pretool(p, "Bash", {"command": "scripts/checks/approve gate1"}, cwd=p / "src")
-        self.assertEqual(decisao, "deny")
-        self.assertIn(RODA_SOZINHO, motivo)
+        self.assertEqual((decisao, motivo), ("deny", LUGAR_ERRADO))
 
     def test_approve_na_main_e_negado(self):
         main = make_project(self.tmp2)
-        self.assertEqual(pretool(main, "Bash", {"command": "scripts/checks/approve gate1"})[0], "deny")
+        self.assertEqual(pretool(main, "Bash", {"command": "scripts/checks/approve gate1"}),
+                         ("deny", LUGAR_ERRADO))
 
     def test_freeze_archive_e_verify_nao_pedem(self):
         for cmd in ("scripts/checks/freeze", "scripts/checks/archive", "scripts/checks/verify --entrega"):
@@ -131,8 +150,18 @@ class ConfirmRuleTest(unittest.TestCase):
         casos.append(("./approve gate1", p / "scripts" / "checks"))
         for cmd, cwd in casos:
             decisao, motivo = pretool(p, "Bash", {"command": cmd}, cwd=cwd)
-            self.assertEqual(decisao, "deny", cmd)
-            self.assertIn(RODA_SOZINHO, motivo, cmd)
+            self.assertEqual((decisao, motivo), ("deny", RODA_SOZINHO), cmd)
+
+    def test_formas_com_variavel_ou_crase_no_approve_sao_negadas(self):
+        p = self.p
+        for cmd in ("cd scripts/checks && ./approve $G", "cd scripts/checks && ./approve `x`"):
+            self.assertEqual(pretool(p, "Bash", {"command": cmd}), ("deny", RODA_SOZINHO), cmd)
+
+    def test_palavra_approve_solta_em_outro_comando_nao_decide(self):
+        for cmd in ("curl -s localhost:3000/api/approve",
+                    "git commit -m 'Tela de approve de pedidos'",
+                    "pytest -k approve", "ls src/approve"):
+            self.assertIsNone(pretool(self.p, "Bash", {"command": cmd})[0], cmd)
 
     def test_comandos_que_nao_tocam_o_approve_nao_decidem(self):
         for cmd in ("ls scripts/checks/*", "ls scripts/checks", "gh pr review --approve",

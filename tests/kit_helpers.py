@@ -138,8 +138,10 @@ def read_event(rel):
     })
 
 
-def pretool(project, tool, tool_input, mode="default", cwd=None):
+def pretool(project, tool, tool_input, mode="default", cwd=None, env=None):
     """Roda `guard pretool` com o evento; devolve (decisão ou None, motivo).
+
+    `env` é somado ao ambiente herdado.
 
     Saída diferente de 0 levanta AssertionError: guard quebrado nunca pode
     parecer uma negação.
@@ -153,6 +155,7 @@ def pretool(project, tool, tool_input, mode="default", cwd=None):
         del event["permission_mode"]
     event = json.dumps(event)
     child_env = {k: v for k, v in os.environ.items() if k != "GITHUB_HEAD_REF"}
+    child_env.update(env or {})
     result = subprocess.run(
         [str(Path(project) / "scripts" / "checks" / "guard"), "pretool"],
         input=event, cwd=cwd, env=child_env, capture_output=True, text=True,
