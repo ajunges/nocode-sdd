@@ -16,12 +16,13 @@ registro válido faltou ou mudou. Com --entrega (CI do pull request), também:
 nenhuma pasta de mudança está aberta (todas arquivadas) e a mudança da branch
 tem gate 2 válido; existe o relatório dos testes de aceite quando há
 congelamento válido; todo critério congelado tem teste e todos os testes
-passaram.
+passaram; todo arquivo em tests/acceptance/ consta do congelamento de alguma mudança.
 
 Saída 0 sem texto: tudo confere. Saída 1: uma linha por problema no erro
 padrão, no formato `<mudança>: <problema>` (`projeto:` quando o problema não é
 de uma mudança). Saída 2: uso errado.
 """
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -121,6 +122,23 @@ def main(args):
                             problems.append(f"{change_id}: {criterion} não tem nenhum teste no relatório.")
                         elif any(s != "passed" for s in states):
                             problems.append(f"{change_id}: {criterion} tem teste que não passou.")
+
+        frozen_names = {
+            name for rec in frozen.values() for name in rec["arquivos"]
+            if name.startswith("tests/acceptance/")
+        }
+        listing = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+             "--", "tests/acceptance"], capture_output=True, text=True,
+        )
+        if listing.returncode != 0:
+            problems.append("projeto: não consegui listar os arquivos de tests/acceptance pelo git.")
+        else:
+            for name in sorted(set(listing.stdout.split("\0")) - {""} - frozen_names):
+                problems.append(
+                    f"projeto: {name} não consta de nenhum congelamento. "
+                    "Arquivo de teste de aceite só entra por uma mudança, antes do congelamento dela."
+                )
 
     if problems:
         for problem in problems:

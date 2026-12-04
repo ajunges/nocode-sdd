@@ -20,6 +20,11 @@ import json
 import re
 import shlex
 import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _lib as lib  # noqa: E402
 
 SECRET_NAMES = (".env", ".env.*", "*.pem", "*.key")
 SECRET_EXCEPTIONS = (".env.example", ".env.sample", ".env.template")
@@ -91,13 +96,301 @@ def secret_rule(event: dict) -> tuple[str, str] | None:
     return None
 
 
-RULES = (secret_rule,)
+APPROVALS_ONLY_MESSAGE = "O registro de aprovações só é gravado pelos comandos do kit."
+ARCHIVED_MESSAGE = (
+    "Mudança arquivada não é alterada. Para mudar esse comportamento, abra uma mudança nova."
+)
+GATE1_LOCKED_MESSAGE = (
+    "Aprovado no gate 1. Para alterar, a pessoa precisa reabrir a aprovação: "
+    'scripts/checks/approve reabertura gate1 --motivo "o motivo".'
+)
+FROZEN_MESSAGE = (
+    "Teste de aceite congelado. Para alterar, a pessoa precisa reabrir o congelamento: "
+    'scripts/checks/approve reabertura congelamento --motivo "o motivo".'
+)
+OTHER_CHANGE_MESSAGE = (
+    "Teste de aceite de uma mudança já entregue. "
+    "Alterar um comportamento já aceito ainda não é possível nesta versão."
+)
+NO_GATE1_MESSAGE = (
+    "Testes de aceite só são escritos depois de os critérios serem aprovados no gate 1."
+)
+ALREADY_FROZEN_MESSAGE = (
+    "O aceite desta mudança já foi congelado. "
+    "Para acrescentar testes, a pessoa precisa reabrir o congelamento: "
+    'scripts/checks/approve reabertura congelamento --motivo "o motivo".'
+)
+NOT_A_CHANGE_MESSAGE = (
+    "Testes de aceite pertencem a uma mudança: "
+    "só são escritos na cópia da mudança, depois do gate 1."
+)
+UNREADABLE_MESSAGE = (
+    "O registro de aprovações em {} está ilegível. A pessoa precisa restaurá-lo pelo git."
+)
+GIT_DOWN_MESSAGE = (
+    "O git deste computador não está respondendo, e sem ele o guard não sabe o que proteger. "
+    "Peça à pessoa para conferir a instalação do git (no macOS: xcode-select --install)."
+)
+
+_EDIT_TOOLS = ("Edit", "Write", "NotebookEdit")
+
+
+def _event_path(event: dict) -> Path | None:
+    """Caminho absoluto do arquivo do evento; None se o evento não traz caminho."""
+    path = Path(str((event.get("tool_input") or {}).get(_FILE_TOOLS[event["tool_name"]]) or ""))
+    if not path.parts:
+        return None
+    if not path.is_absolute():
+        path = Path(str(event.get("cwd") or ".")) / path
+    return path.resolve()
+
+
+def _locate(event: dict) -> tuple[Path, Path] | None:
+    """Raiz da cópia a que o arquivo pertence e o caminho do arquivo relativo a ela."""
+    path = _event_path(event)
+    if path is None:
+        return None
+    root = lib.copy_root(path)
+    if root is None or not path.is_relative_to(root):
+        return None
+    return root, path.relative_to(root)
+
+
+def _inside_repository_folder(path: Path) -> bool:
+    """Há um `.git` (pasta ou arquivo) em `path` ou em alguma pasta acima dele.
+
+    Usado quando `copy_root` não achou a cópia: se mesmo assim há um `.git`, foi o
+    próprio `git` que falhou, e o caminho não está fora de repositório.
+    """
+    return any((folder / ".git").exists() for folder in (path, *path.parents))
+
+
+def _git_down(event: dict) -> tuple[str, str] | None:
+    """Nega quando o `git` falhou num caminho que está dentro de um repositório."""
+    path = _event_path(event)
+    if path is not None and lib.copy_root(path) is None and _inside_repository_folder(path):
+        return "deny", GIT_DOWN_MESSAGE
+    return None
+
+
+def _relative_parts(event: dict) -> tuple[Path, tuple[str, ...]] | None:
+    """Raiz da cópia a que o arquivo pertence e o caminho do arquivo nela, em partes (`casefold`)."""
+    located = _locate(event)
+    if located is None:
+        return None
+    # Sem diferenciar maiúsculas: em sistemas de arquivos que não diferenciam
+    # (macOS, Windows), `Changes/` e `changes/` são a mesma pasta.
+    return located[0], tuple(part.casefold() for part in located[1].parts)
+
+
+def _changes_decision(root: Path, parts: tuple[str, ...]) -> tuple[str, str] | None:
+    if parts[-1] == lib.APPROVALS.casefold() and len(parts) >= 3:
+        return "deny", APPROVALS_ONLY_MESSAGE
+    if parts[1] == "archive":
+        return ("deny", ARCHIVED_MESSAGE) if len(parts) >= 3 else None
+    if len(parts) == 3 and parts[2] in ("design.md", "acceptance.md"):
+        if lib.valid_record(lib.load_records(root / "changes" / parts[1]), "gate1"):
+            return "deny", GATE1_LOCKED_MESSAGE
+    return None
+
+
+def _acceptance_decision(root: Path, parts: tuple[str, ...]) -> tuple[str, str] | None:
+    name = "/".join(parts)
+    active = lib.active_change(root)
+    folder = lib.change_dir(root, active) if active else None
+    records = lib.load_records(folder) if folder else []
+    freeze = lib.valid_record(records, "congelamento")
+    if freeze and name in {recorded.casefold() for recorded in freeze["arquivos"]}:
+        return "deny", FROZEN_MESSAGE
+    if name in {frozen.casefold() for frozen in lib.frozen_test_files(root, exclude=active)}:
+        return "deny", OTHER_CHANGE_MESSAGE
+    if not lib.valid_record(records, "gate1"):
+        return "deny", NO_GATE1_MESSAGE if active else NOT_A_CHANGE_MESSAGE
+    if freeze:
+        return "deny", ALREADY_FROZEN_MESSAGE
+    return None
+
+
+def _unreadable_record(root: Path) -> str:
+    """Caminho (relativo à cópia) do registro ilegível; tenta a pasta de cada mudança."""
+    for folder in lib.all_change_dirs(root):
+        try:
+            lib.load_records(folder)
+        except lib.ApprovalsError:
+            return (folder / lib.APPROVALS).relative_to(root).as_posix()
+    return lib.APPROVALS
+
+
+def frozen_rule(event: dict) -> tuple[str, str] | None:
+    """Nega edição de arquivo aprovado ou congelado, pela cópia a que o arquivo pertence."""
+    if event.get("tool_name") not in _EDIT_TOOLS:
+        return None
+    located = _relative_parts(event)
+    if located is None:
+        return _git_down(event)
+    root, parts = located
+    try:
+        if parts[0] == "changes" and len(parts) >= 2:
+            return _changes_decision(root, parts)
+        if parts[:2] == ("tests", "acceptance") and len(parts) >= 3:
+            return _acceptance_decision(root, parts)
+    except lib.ApprovalsError:
+        return "deny", UNREADABLE_MESSAGE.format(_unreadable_record(root))
+    return None
+
+
+# Textos provisórios, a substituir pelos do autor. `{}` é o caminho ou o id da mudança.
+SENSITIVE_MESSAGE = (
+    "O agente quer alterar {}, que faz parte das regras e verificações do projeto. "
+    "Você confirma?"
+)
+APPROVE_MESSAGES = {
+    "gate1": "Aprovar o gate 1 da mudança {}: o comportamento esperado e os critérios de aceite. "
+             "Você confirma?",
+    "gate2": "Aprovar o gate 2 da mudança {}: a demonstração e o relatório de verificação. "
+             "Você confirma?",
+}
+REOPEN_MESSAGE = (
+    "Reabrir {} da mudança {}: o que foi aprovado deixa de valer até nova aprovação. "
+    "Você confirma?"
+)
+REOPEN_STAGES = {"gate1": "o gate 1", "congelamento": "o congelamento do aceite",
+                 "gate2": "o gate 2"}
+APPROVE_ALONE_MESSAGE = (
+    "O comando de aprovação roda sozinho, sem outros comandos na mesma linha e sem os "
+    "caracteres ; | & < > $ nem crase: scripts/checks/approve gate1."
+)
+APPROVE_PLACE_MESSAGE = (
+    "O comando de aprovação roda a partir da pasta da mudança: "
+    "a raiz da cópia do projeto em que a branch é change/<id>."
+)
+NO_PROMPT_MESSAGE = (
+    "Esta ação precisa da sua confirmação, e o modo de permissão atual não mostra o aviso. "
+    "Troque para Manual, Aceitar edições ou Automático e repita."
+)
+
+SENSITIVE = ("AGENTS.md", "CLAUDE.md", ".claude/**", ".githooks/**", "scripts/**", ".github/**",
+             "docs/product.md", "docs/profile.toml", "components.toml")
+SENSITIVE_EXCEPTION = ".claude/worktrees/**"
+# Só nestes modos o pedido de confirmação chega à pessoa; qualquer outro (ou nenhum) nega.
+PROMPT_MODES = ("default", "acceptEdits", "auto", "plan")
+
+_APPROVE_CALL = re.compile(
+    r"(?:\./)?scripts/checks/approve "
+    r"(gate1|gate2|reabertura (?:gate1|congelamento|gate2) --motivo [\s'\"]*[^\s'\"].*)"
+)
+_APPROVE_UNSAFE = re.compile(r"[;|&<>$`\r\n]")
+
+
+def _matches(pattern: str, parts: tuple[str, ...]) -> bool:
+    names = tuple(pattern.casefold().removesuffix("/**").split("/"))
+    if pattern.endswith("/**"):
+        return len(parts) > len(names) and parts[:len(names)] == names
+    return parts == names
+
+
+def _sensitive_file_decision(event: dict) -> tuple[str, str] | None:
+    located = _locate(event)
+    if located is None:
+        return _git_down(event)
+    parts = tuple(part.casefold() for part in located[1].parts)
+    if _matches(SENSITIVE_EXCEPTION, parts):
+        return None
+    if any(_matches(pattern, parts) for pattern in SENSITIVE):
+        return "ask", SENSITIVE_MESSAGE.format(located[1].as_posix())
+    return None
+
+
+def _resolves_to_approve(pieces: list[str], cwd: Path) -> bool:
+    """Alguma peça, como caminho, é o script `checks/approve` que existe (a partir do `cwd`
+    ou de uma pasta para a qual o comando faz `cd`/`pushd`)."""
+    folders = [cwd]
+    for before, after in zip(pieces, pieces[1:]):
+        if before in ("cd", "pushd"):
+            folders.append(cwd / after)
+    for piece in pieces:
+        if piece.rsplit("/", 1)[-1].casefold() != "approve":
+            continue
+        for folder in folders:
+            try:
+                target = (folder / piece).resolve()
+            except (OSError, RuntimeError):
+                continue
+            if target.is_file() and tuple(part.casefold() for part in target.parts[-2:]) \
+                    == ("checks", "approve"):
+                return True
+    return False
+
+
+def _concerns_approve(command: str, cwd: Path) -> bool:
+    """Detecta o `approve` mesmo disfarçado (aspas, barras repetidas, `./`, glob, `cd` antes)."""
+    plain = re.sub(r"[\\'\"]", "", command)
+    plain = re.sub(r"/+", "/", plain)
+    while "/./" in plain:
+        plain = plain.replace("/./", "/")
+    text = plain.casefold()
+    if "checks/approve" in text:
+        return True
+    pieces = [piece for piece in re.split(r"[\s;|&()<>=]+", text) if piece]
+    lasts = [piece.rsplit("/", 1)[-1] for piece in pieces]
+    has_gate_word = re.search(r"\b(gate1|gate2|reabertura)\b", text)
+    # `approve` solto (`pytest -k approve`, `ls src/approve`) só conta junto de um gate, de
+    # uma expansão (`$`, crase) ou quando, como caminho, é o script do kit que existe.
+    if "approve" in lasts and (
+            has_gate_word or "$" in command or "`" in command
+            or _resolves_to_approve([piece for piece in re.split(r"[\s;|&()<>=]+", plain) if piece], cwd)
+        ):
+        return True
+    return bool(has_gate_word) and any(
+        any(c in piece for c in "*?[") and fnmatch.fnmatchcase("approve", last)
+        for piece, last in zip(pieces, lasts))
+
+
+def _approve_decision(event: dict) -> tuple[str, str] | None:
+    """Pede confirmação só para uma chamada única e limpa do `approve`; nega qualquer outra.
+
+    Limite conhecido: comando montado por expansão de variável que esconde o script e
+    os argumentos, interpretador ou arquivo de script não é detectado; o registro é
+    detectivo.
+    """
+    command = str((event.get("tool_input") or {}).get("command") or "")
+    cwd = Path(str(event.get("cwd") or ".")).resolve()
+    if not _concerns_approve(command, cwd):
+        return None
+    call = _APPROVE_CALL.fullmatch(command.strip())
+    if not call or _APPROVE_UNSAFE.search(command):
+        return "deny", APPROVE_ALONE_MESSAGE
+    root = lib.copy_root(cwd)
+    if root is None and _inside_repository_folder(cwd):
+        return "deny", GIT_DOWN_MESSAGE
+    change = lib.active_change(root) if root == cwd else None
+    if not change:
+        return "deny", APPROVE_PLACE_MESSAGE
+    words = call.group(1).split()
+    if words[0] == "reabertura":
+        return "ask", REOPEN_MESSAGE.format(REOPEN_STAGES[words[1]], change)
+    return "ask", APPROVE_MESSAGES[words[0]].format(change)
+
+
+def confirm_rule(event: dict) -> tuple[str, str] | None:
+    """Pede a confirmação da pessoa: arquivo de regras e verificações, e o comando `approve`."""
+    if event.get("tool_name") in _EDIT_TOOLS:
+        return _sensitive_file_decision(event)
+    if event.get("tool_name") == "Bash":
+        return _approve_decision(event)
+    return None
+
+
+RULES = (secret_rule, frozen_rule, confirm_rule)
 
 
 def decide(event: dict) -> tuple[str, str] | None:
     for rule in RULES:
         decision = rule(event)
         if decision:
+            # Fora dos modos que mostram o aviso o pedido nunca chegaria à pessoa: nega. Negação fica como está.
+            if decision[0] == "ask" and event.get("permission_mode") not in PROMPT_MODES:
+                return "deny", NO_PROMPT_MESSAGE
             return decision
     return None
 

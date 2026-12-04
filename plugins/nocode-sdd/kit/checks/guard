@@ -30,9 +30,11 @@ achar_uv() {
   done
 }
 
-if [ ! -f "$dir/$name" ]; then
-  falha "O conjunto de guards do projeto está incompleto: não existe scripts/checks/$name. Restaure a pasta scripts/checks/ a partir do git (git checkout -- scripts/checks) e abra uma sessão nova."
-fi
+for arquivo in "$name" _lib.py; do
+  if [ ! -f "$dir/$arquivo" ]; then
+    falha "O conjunto de guards do projeto está incompleto: não existe scripts/checks/$arquivo. Restaure a pasta scripts/checks/ a partir do git (git checkout -- scripts/checks) e abra uma sessão nova."
+  fi
+done
 
 uv=$(achar_uv)
 if [ -z "$uv" ]; then

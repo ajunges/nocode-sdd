@@ -1,0 +1,204 @@
+"""Testes da regra de confirmação da pessoa do `pretool` (arquivos sensíveis e `approve`)."""
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kit_helpers import (  # noqa: E402
+    add_change, add_worktree, make_project, pretool, run,
+)
+
+RODA_SOZINHO = (
+    "O comando de aprovação roda sozinho, sem outros comandos na mesma linha e sem os "
+    "caracteres ; | & < > $ nem crase: scripts/checks/approve gate1."
+)
+LUGAR_ERRADO = (
+    "O comando de aprovação roda a partir da pasta da mudança: "
+    "a raiz da cópia do projeto em que a branch é change/<id>."
+)
+SEM_AVISO = "modo de permissão"
+
+
+class ConfirmRuleTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+        self.p = make_project(self.tmp, branch="change/0001-exemplo")
+        self.c = add_change(self.p)
+        tmp2 = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp2.cleanup)
+        self.tmp2 = Path(tmp2.name).resolve()
+        tmp3 = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp3.cleanup)
+        self.fora = Path(tmp3.name).resolve()
+
+    def test_arquivos_sensiveis_pedem_confirmacao(self):
+        p = self.p
+        for rel in ("AGENTS.md", "CLAUDE.md", ".claude/settings.json", "scripts/check",
+                    "scripts/checks/pretool", ".githooks/pre-commit",
+                    ".github/workflows/pr.yml", "docs/product.md", "docs/profile.toml",
+                    "components.toml"):
+            decisao, motivo = pretool(p, "Edit", {"file_path": str(p / rel)})
+            self.assertEqual(decisao, "ask", rel)
+            self.assertIn(rel, motivo)
+
+    def test_notebook_e_write_tambem_pedem(self):
+        p = self.p
+        self.assertEqual(pretool(p, "NotebookEdit", {"notebook_path": str(p / "AGENTS.md")})[0], "ask")
+        self.assertEqual(pretool(p, "Write", {"file_path": str(p / "scripts" / "novo")})[0], "ask")
+
+    def test_maiusculas_diferentes_tambem_pedem(self):
+        p = self.p
+        for rel in ("agents.md", ".Claude/settings.json", "Scripts/check"):
+            decisao, motivo = pretool(p, "Edit", {"file_path": str(p / rel)})
+            self.assertEqual(decisao, "ask", rel)
+            self.assertIn(rel, motivo)
+
+    def test_leitura_nao_pede(self):
+        self.assertIsNone(pretool(self.p, "Read", {"file_path": str(self.p / "AGENTS.md")})[0])
+
+    def test_pasta_das_copias_isoladas_nao_e_sensivel(self):
+        p = self.p
+        wt = add_worktree(p, "change/0002-x")
+        self.assertIsNone(pretool(p, "Write", {"file_path": str(wt / "src/app.py")})[0])
+        self.assertEqual(pretool(p, "Edit", {"file_path": str(wt / "AGENTS.md")})[0], "ask")
+
+    def test_approve_pede_confirmacao_com_a_frase_do_gate(self):
+        p = self.p
+        decisao, motivo = pretool(p, "Bash", {"command": "scripts/checks/approve gate1"})
+        self.assertEqual(decisao, "ask")
+        self.assertIn("gate 1 da mudança 0001-exemplo", motivo)
+        decisao, motivo = pretool(p, "Bash", {"command": "./scripts/checks/approve gate2"})
+        self.assertEqual(decisao, "ask")
+        self.assertIn("gate 2 da mudança 0001-exemplo", motivo)
+        decisao, motivo = pretool(
+            p, "Bash", {"command": 'scripts/checks/approve reabertura gate1 --motivo "mudou o prazo"'})
+        self.assertEqual(decisao, "ask")
+        self.assertIn("Reabrir o gate 1 da mudança 0001-exemplo", motivo)
+
+    def test_frase_da_reabertura_diz_o_estagio_e_nao_traz_o_motivo(self):
+        p = self.p
+        for estagio, texto in (("gate1", "o gate 1"), ("congelamento", "o congelamento do aceite"),
+                               ("gate2", "o gate 2")):
+            cmd = f'scripts/checks/approve reabertura {estagio} --motivo "segredo do agente"'
+            decisao, motivo = pretool(p, "Bash", {"command": cmd})
+            self.assertEqual(decisao, "ask", estagio)
+            self.assertEqual(
+                motivo,
+                f"Reabrir {texto} da mudança 0001-exemplo: o que foi aprovado deixa de valer "
+                "até nova aprovação. Você confirma?", estagio)
+            self.assertNotIn("segredo do agente", motivo)
+
+    def test_approve_encadeado_ou_fora_da_forma_e_negado(self):
+        p = self.p
+        for cmd in ("cd ../outra && scripts/checks/approve gate1",
+                    "scripts/checks/approve gate1; scripts/checks/approve gate2",
+                    "scripts/checks/approve reabertura gate1 --motivo x && scripts/checks/approve gate1",
+                    "ls scripts/checks/approve", "sh scripts/checks/approve gate1",
+                    "scripts/checks/approve",
+                    f"{p}/scripts/checks/approve gate1",
+                    './scripts/checks/approve reabertura gate1 --motivo "mudou; o prazo"'):
+            decisao, motivo = pretool(p, "Bash", {"command": cmd})
+            self.assertEqual((decisao, motivo), ("deny", RODA_SOZINHO), cmd)
+
+    def test_approve_de_subpasta_e_negado(self):
+        p = self.p
+        (p / "src").mkdir()
+        decisao, motivo = pretool(p, "Bash", {"command": "scripts/checks/approve gate1"}, cwd=p / "src")
+        self.assertEqual((decisao, motivo), ("deny", LUGAR_ERRADO))
+
+    def test_approve_na_main_e_negado(self):
+        main = make_project(self.tmp2)
+        self.assertEqual(pretool(main, "Bash", {"command": "scripts/checks/approve gate1"}),
+                         ("deny", LUGAR_ERRADO))
+
+    def test_freeze_archive_e_verify_nao_pedem(self):
+        for cmd in ("scripts/checks/freeze", "scripts/checks/archive", "scripts/checks/verify --entrega"):
+            self.assertIsNone(pretool(self.p, "Bash", {"command": cmd})[0], cmd)
+
+    def test_comando_que_so_fala_de_aprovar_nao_decide(self):
+        self.assertIsNone(pretool(self.p, "Bash", {"command": "echo aprovar"})[0])
+
+    def test_modos_sem_aviso_negam_em_vez_de_pedir(self):
+        p = self.p
+        for modo in ("bypassPermissions", "dontAsk"):
+            decisao, motivo = pretool(p, "Bash", {"command": "scripts/checks/approve gate1"}, mode=modo)
+            self.assertEqual(decisao, "deny", modo)
+            self.assertIn(SEM_AVISO, motivo)
+        for modo in ("default", "acceptEdits", "auto", "plan"):
+            self.assertEqual(pretool(p, "Edit", {"file_path": str(p / "AGENTS.md")}, mode=modo)[0], "ask", modo)
+
+    def test_modo_ausente_ou_desconhecido_nega_em_vez_de_pedir(self):
+        p = self.p
+        for modo in ("weird", "", None):
+            decisao, motivo = pretool(p, "Bash", {"command": "scripts/checks/approve gate1"}, mode=modo)
+            self.assertEqual(decisao, "deny", repr(modo))
+            self.assertIn(SEM_AVISO, motivo)
+
+    def test_formas_disfarcadas_do_approve_sao_negadas(self):
+        p = self.p
+        casos = [(cmd, p) for cmd in (
+            "scripts/checks//approve gate1", "scripts/checks/appr\\ove gate1",
+            'scripts/checks/"approve" gate1', "scripts/checks/appro''ve gate1",
+            "scripts/checks/a*e gate1", "scripts/checks/approv? gate1",
+            "cd scripts/checks && ./approve gate1", "/tmp/x/approve gate1",
+            'scripts/checks/approve reabertura gate1 --motivo ""',
+            "scripts/checks/approve reabertura gate1 --motivo ''")]
+        casos.append(("./approve gate1", p / "scripts" / "checks"))
+        for cmd, cwd in casos:
+            decisao, motivo = pretool(p, "Bash", {"command": cmd}, cwd=cwd)
+            self.assertEqual((decisao, motivo), ("deny", RODA_SOZINHO), cmd)
+
+    def test_formas_com_variavel_ou_crase_no_approve_sao_negadas(self):
+        p = self.p
+        for cmd in ("cd scripts/checks && ./approve $G", "cd scripts/checks && ./approve `x`"):
+            self.assertEqual(pretool(p, "Bash", {"command": cmd}), ("deny", RODA_SOZINHO), cmd)
+
+    def test_approve_sem_estagio_visivel_e_negado_quando_resolve_para_o_script(self):
+        p = self.p
+        checks = p / "scripts" / "checks"
+        casos = [("./approve", checks), ("cd scripts/checks && ./approve", p),
+                 ("cd scripts/checks && xargs ./approve < args.txt", p),
+                 ("pushd scripts/checks; ./approve", p), ("../checks/approve", checks)]
+        for cmd, cwd in casos:
+            self.assertEqual(pretool(p, "Bash", {"command": cmd}, cwd=cwd),
+                             ("deny", RODA_SOZINHO), cmd)
+
+    def test_approve_solto_que_resolve_para_outro_arquivo_nao_decide(self):
+        p = self.p
+        (p / "src").mkdir()
+        (p / "src" / "approve").write_text("x\n")
+        self.assertIsNone(pretool(p, "Bash", {"command": "ls src/approve"})[0])
+
+    def test_palavra_approve_solta_em_outro_comando_nao_decide(self):
+        for cmd in ("curl -s localhost:3000/api/approve",
+                    "git commit -m 'Tela de approve de pedidos'",
+                    "pytest -k approve", "ls src/approve"):
+            self.assertIsNone(pretool(self.p, "Bash", {"command": cmd})[0], cmd)
+
+    def test_comandos_que_nao_tocam_o_approve_nao_decidem(self):
+        for cmd in ("ls scripts/checks/*", "ls scripts/checks", "gh pr review --approve",
+                    'git commit -m "aprova a mudança"', "scripts/checks/freeze",
+                    "cat changes/0001-exemplo/approvals.toml"):
+            self.assertIsNone(pretool(self.p, "Bash", {"command": cmd})[0], cmd)
+
+    def test_negar_vem_antes_de_pedir(self):
+        self.assertEqual(pretool(self.p, "Edit", {"file_path": str(self.p / ".claude/.env")})[0], "deny")
+
+    def test_negacao_de_aceite_mantem_a_propria_mensagem_nos_modos_sem_aviso(self):
+        p = self.p
+        self.assertEqual(run(p, "approve", "gate1").returncode, 0)
+        decisao, motivo = pretool(p, "Edit", {"file_path": str(self.c / "design.md")},
+                                  mode="bypassPermissions")
+        self.assertEqual(decisao, "deny")
+        self.assertNotIn(SEM_AVISO, motivo)
+
+    def test_arquivo_fora_de_repositorio_nao_e_sensivel(self):
+        self.assertIsNone(pretool(self.p, "Write", {"file_path": str(self.fora / "AGENTS.md")})[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

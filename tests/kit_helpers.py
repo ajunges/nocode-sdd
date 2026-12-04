@@ -138,18 +138,24 @@ def read_event(rel):
     })
 
 
-def pretool(project, tool, tool_input, mode="default", cwd=None):
+def pretool(project, tool, tool_input, mode="default", cwd=None, env=None):
     """Roda `guard pretool` com o evento; devolve (decisão ou None, motivo).
+
+    `env` é somado ao ambiente herdado.
 
     Saída diferente de 0 levanta AssertionError: guard quebrado nunca pode
     parecer uma negação.
     """
     cwd = Path(cwd) if cwd else Path(project)
-    event = json.dumps({
+    event = {
         "hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input,
         "permission_mode": mode, "cwd": str(cwd),
-    })
+    }
+    if mode is None:
+        del event["permission_mode"]
+    event = json.dumps(event)
     child_env = {k: v for k, v in os.environ.items() if k != "GITHUB_HEAD_REF"}
+    child_env.update(env or {})
     result = subprocess.run(
         [str(Path(project) / "scripts" / "checks" / "guard"), "pretool"],
         input=event, cwd=cwd, env=child_env, capture_output=True, text=True,
@@ -196,3 +202,17 @@ def walk_to_gate2(project, change_dir):
     resultado = run(project, "approve", "gate2")
     if resultado.returncode != 0:
         raise AssertionError(f"approve gate2 falhou: {resultado.stderr}")
+
+
+def stop_hook(project, cwd=None, stop_hook_active=False, env=None):
+    """Roda `guard stop` com um evento Stop; `env` é somado ao ambiente herdado."""
+    cwd = Path(cwd) if cwd else Path(project)
+    event = json.dumps({
+        "hook_event_name": "Stop", "cwd": str(cwd), "stop_hook_active": stop_hook_active,
+    })
+    child_env = {k: v for k, v in os.environ.items() if k != "GITHUB_HEAD_REF"}
+    child_env.update(env or {})
+    return subprocess.run(
+        [str(Path(project) / "scripts" / "checks" / "guard"), "stop"],
+        input=event, cwd=cwd, env=child_env, capture_output=True, text=True,
+    )
