@@ -14,6 +14,8 @@ KIT = ROOT / "plugins" / "nocode-sdd" / "kit"
 # Os testes importam `_lib` direto da pasta do kit; sem isto, o Python
 # deixaria um __pycache__ dentro do plugin.
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(KIT / "checks"))
+import _lib as lib  # noqa: E402
 
 
 def git(project, *args):
@@ -30,6 +32,14 @@ def _copy_files(source, target):
             shutil.copy2(f, target / f.name)
 
 
+def write_check(project, body):
+    """Sobrescreve scripts/check com um script `sh` (executável) com esse corpo."""
+    path = Path(project) / "scripts" / "check"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+    path.chmod(0o755)
+
+
 def make_project(tmp, branch="main"):
     """Cria um repositório com o kit instalado, tudo num commit, na branch pedida."""
     project = Path(tmp).resolve() / "project"
@@ -41,6 +51,9 @@ def make_project(tmp, branch="main"):
     _copy_files(KIT / "checks", project / "scripts" / "checks")
     if (KIT / "commands").is_dir():
         _copy_files(KIT / "commands", project / "scripts")
+    else:
+        # Enquanto kit/commands/ não existe, um scripts/check mínimo.
+        write_check(project, "scripts/checks/verify")
     git(project, "add", "-A")
     git(project, "commit", "-m", "Projeto de teste")
     if branch != "main":
@@ -147,3 +160,39 @@ def pretool(project, tool, tool_input, mode="default", cwd=None):
         return None, ""
     saida = json.loads(result.stdout)["hookSpecificOutput"]
     return saida["permissionDecision"], saida["permissionDecisionReason"]
+
+
+def approve_and_freeze(project, change_dir):
+    """Aprova o gate 1 e grava o congelamento, como o `freeze` fará.
+
+    Cria e faz o commit de tests/acceptance/test_ac_<número>.py; o congelamento
+    guarda os hashes de acceptance.md e desse arquivo, com todos os critérios.
+    """
+    project, change_dir = Path(project), Path(change_dir)
+    resultado = run(project, "approve", "gate1")
+    if resultado.returncode != 0:
+        raise AssertionError(f"approve gate1 falhou: {resultado.stderr}")
+    number = change_dir.name[:4]
+    teste = project / "tests" / "acceptance" / f"test_ac_{number}.py"
+    teste.parent.mkdir(parents=True, exist_ok=True)
+    teste.write_text("# teste de aceite de exemplo\n", encoding="utf-8")
+    git(project, "add", str(teste))
+    git(project, "commit", "-m", f"Adiciona o teste de aceite {number}")
+    acceptance = change_dir / "acceptance.md"
+    lib.append_record(
+        change_dir, "congelamento",
+        {p.relative_to(project).as_posix(): lib.sha256_of(p) for p in (acceptance, teste)},
+        criterios=lib.criteria_ids(acceptance, number),
+    )
+
+
+def walk_to_gate2(project, change_dir):
+    """Percorre tudo até o gate 2: congelamento, relatório verde, report.md e `approve gate2`."""
+    project, change_dir = Path(project), Path(change_dir)
+    approve_and_freeze(project, change_dir)
+    criterios = lib.criteria_ids(change_dir / "acceptance.md", change_dir.name[:4])
+    write_junit(project, {c.lower().replace("-", "_"): "passed" for c in criterios})
+    (change_dir / "report.md").write_text("# Relatório\n\nImpedimentos: nenhum\n", encoding="utf-8")
+    resultado = run(project, "approve", "gate2")
+    if resultado.returncode != 0:
+        raise AssertionError(f"approve gate2 falhou: {resultado.stderr}")

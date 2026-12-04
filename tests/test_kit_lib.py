@@ -60,6 +60,11 @@ class KitLibTest(unittest.TestCase):
         self.assertIsNone(lib.change_dir(self.p, "0009-nao-existe"))
         self.assertEqual(lib.all_change_dirs(self.p), [aberta, arquivada])
 
+    def test_id_da_mudanca_a_partir_da_pasta(self):
+        self.assertEqual(lib.change_id_of(self.p / "changes" / "0002-x"), "0002-x")
+        arquivada = self.p / "changes" / "archive" / "2026-12-04-0001-a"
+        self.assertEqual(lib.change_id_of(arquivada), "0001-a")
+
     def test_sha256_de_arquivo(self):
         f = self.p / "a.txt"
         f.write_bytes(b"abc")
