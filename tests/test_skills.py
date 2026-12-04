@@ -29,6 +29,27 @@ class SkillsTest(unittest.TestCase):
             for plugin in re.findall(r"\b([a-z][a-z0-9-]+):[a-z][a-z0-9-]+\b", texto):
                 self.assertIn(plugin, ("superpowers", "nocode-sdd"), path.name)
 
+    def test_reviewer_declara_ferramentas_e_o_formato_do_relatorio(self):
+        path = AGENTS_DIR / "reviewer.md"
+        campos = frontmatter(path)
+        self.assertEqual(campos["name"], "reviewer")
+        self.assertEqual(campos["tools"], "Read, Grep, Glob, Bash, Write")
+        self.assertIn("Impedimentos: nenhum", path.read_text(encoding="utf-8"))
+
+    def test_reviewer_traz_as_secoes_do_relatorio_na_ordem(self):
+        texto = (AGENTS_DIR / "reviewer.md").read_text(encoding="utf-8")
+        titulos = ["## O que mudou para quem usa", "## Critérios de aceite", "## Arquivos sensíveis alterados",
+                   "## Riscos", "## O que não foi testado"]
+        posicoes = [texto.find(titulo) for titulo in titulos]
+        self.assertNotIn(-1, posicoes)
+        self.assertEqual(posicoes, sorted(posicoes))
+
+    def test_reviewer_roda_accept_e_verify_e_nunca_aprova(self):
+        texto = (AGENTS_DIR / "reviewer.md").read_text(encoding="utf-8")
+        self.assertIn("scripts/accept", texto)
+        self.assertIn("scripts/checks/verify", texto)
+        self.assertNotIn("approve gate2", texto)
+
     def secoes_do_setup(self):
         texto = (SKILLS / "setup" / "SKILL.md").read_text(encoding="utf-8")
         partes = re.split(r"^## (\d+)\. ", texto, flags=re.MULTILINE)
