@@ -12,4 +12,6 @@ Documento de design do NoCode SDD, dividido em seções. Cada seção é discuti
 
 Revisão independente em 2026-12-03: apontou oito contradições e cinco lacunas, todas tratadas nesta versão. As verificações pedidas antes da implementação da fase 2 foram feitas em 2026-12-03 e estão nos ADRs 0006, 0007 e 0008. O roteiro manual do ADR 0006 foi executado em 2026-12-04 e confirmou o aviso nos modos Manual, Aceitar edições e Automático; o modo Sem permissões não foi testado no aplicativo. Ficou também uma pergunta nova para o design: o que a triagem faz quando o aplicativo já abriu a sessão numa cópia isolada (ADR 0007).
 
+Plano de implementação da fase 2: [plano-fase-2.md](plano-fase-2.md). Traz as escolhas que o design não cobre, cada uma com a alternativa e o custo, e aguarda a aprovação do autor.
+
 Convenção: o que foi decidido pelo autor aparece como texto normal. O que é proposta ainda não confirmada vem marcado com **Proposta**. O que depende de decisão vem marcado com **Pendente**.
