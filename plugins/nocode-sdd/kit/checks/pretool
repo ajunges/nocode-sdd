@@ -1,0 +1,96 @@
+#!/usr/bin/env -S uv run --script
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 André Junges
+# /// script
+# requires-python = "==3.14.*"
+# dependencies = []
+# ///
+"""Guard de PreToolUse: lê o evento do hook e nega (ou pede confirmação) quando
+alguma regra se aplica.
+
+Cada regra é uma função `regra(event) -> (decisão, motivo) | None`, com decisão
+"deny" ou "ask". `RULES` define a ordem: vale a primeira que decidir. Sem decisão,
+não imprime nada.
+"""
+import fnmatch
+import json
+import re
+import shlex
+import sys
+
+SECRET_NAMES = (".env", ".env.*", "*.pem", "*.key")
+SECRET_EXCEPTIONS = (".env.example", ".env.sample", ".env.template")
+
+READ_MESSAGE = (
+    "Arquivo de segredos: o agente não lê. "
+    "Se algum valor for necessário, a pessoa informa só o que precisa."
+)
+TERMINAL_MESSAGE = (
+    "O comando cita um arquivo de segredos. "
+    "Peça à pessoa que rode o comando ela mesma."
+)
+
+_FILE_TOOLS = {"Read": "file_path", "Edit": "file_path", "Write": "file_path",
+               "NotebookEdit": "notebook_path"}
+_SHELL_SEPARATORS = re.compile(r"[;|&()<>`$]")
+
+
+def is_secret(name: str) -> bool:
+    """Diz se o nome de arquivo é de segredos (vale o último componente do caminho)."""
+    name = name.strip().strip("'\"").replace("\\", "/").rsplit("/", 1)[-1]
+    if name in SECRET_EXCEPTIONS:
+        return False
+    return any(fnmatch.fnmatchcase(name, pattern) for pattern in SECRET_NAMES)
+
+
+def _command_cites_secret(command: str) -> bool:
+    text = _SHELL_SEPARATORS.sub(" ", command)
+    try:
+        pieces = shlex.split(text)
+    except ValueError:
+        pieces = text.split()
+    return any(is_secret(part.split("=")[-1]) for part in pieces)
+
+
+def secret_rule(event: dict) -> tuple[str, str] | None:
+    tool = event.get("tool_name")
+    tool_input = event.get("tool_input") or {}
+    if tool in _FILE_TOOLS:
+        if is_secret(str(tool_input.get(_FILE_TOOLS[tool]) or "")):
+            return "deny", READ_MESSAGE
+    elif tool == "Grep":
+        glob = str(tool_input.get("glob") or "")
+        if is_secret(str(tool_input.get("path") or "")) or is_secret(glob) \
+                or is_secret(glob.rstrip("*")):
+            return "deny", READ_MESSAGE
+    elif tool == "Bash":
+        if _command_cites_secret(str(tool_input.get("command") or "")):
+            return "deny", TERMINAL_MESSAGE
+    return None
+
+
+RULES = (secret_rule,)
+
+
+def decide(event: dict) -> tuple[str, str] | None:
+    for rule in RULES:
+        decision = rule(event)
+        if decision:
+            return decision
+    return None
+
+
+def main() -> int:
+    event = json.load(sys.stdin)
+    decision = decide(event)
+    if decision:
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": decision[0],
+            "permissionDecisionReason": decision[1],
+        }}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

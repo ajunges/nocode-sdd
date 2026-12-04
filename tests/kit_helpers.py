@@ -1,6 +1,8 @@
 """Apoio dos testes do kit: projetos git descartáveis e execução dos scripts."""
+import json
 import os
 import shutil
+import tempfile
 import subprocess
 import sys
 from pathlib import Path
@@ -88,3 +90,60 @@ def write_junit(project, results, root_tag="testsuites"):
     path = Path(project) / "reports" / "acceptance.xml"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text('<?xml version="1.0" encoding="utf-8"?>\n' + xml + "\n", encoding="utf-8")
+
+
+def run_guard(project, name, stdin, env=None):
+    """Roda `scripts/checks/guard <name>` com `stdin`; não levanta em saída diferente de 0.
+
+    Com `env`, ele SUBSTITUI o ambiente inteiro; se faltar HOME, aponta para uma
+    pasta vazia, para que ~/.local/bin e ~/.cargo/bin não tenham um uv.
+    """
+    child_env = None
+    home = None
+    if env is not None:
+        child_env = dict(env)
+        if "HOME" not in child_env:
+            home = tempfile.TemporaryDirectory()
+            child_env["HOME"] = home.name
+    else:
+        child_env = {k: v for k, v in os.environ.items() if k != "GITHUB_HEAD_REF"}
+    try:
+        return subprocess.run(
+            [str(Path(project) / "scripts" / "checks" / "guard"), name],
+            input=stdin, cwd=project, env=child_env, capture_output=True, text=True,
+        )
+    finally:
+        if home:
+            home.cleanup()
+
+
+def read_event(rel):
+    """JSON de um evento PreToolUse de `Read` para o caminho `rel`."""
+    return json.dumps({
+        "hook_event_name": "PreToolUse", "tool_name": "Read",
+        "tool_input": {"file_path": rel}, "permission_mode": "default",
+    })
+
+
+def pretool(project, tool, tool_input, mode="default", cwd=None):
+    """Roda `guard pretool` com o evento; devolve (decisão ou None, motivo).
+
+    Saída diferente de 0 levanta AssertionError: guard quebrado nunca pode
+    parecer uma negação.
+    """
+    cwd = Path(cwd) if cwd else Path(project)
+    event = json.dumps({
+        "hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input,
+        "permission_mode": mode, "cwd": str(cwd),
+    })
+    child_env = {k: v for k, v in os.environ.items() if k != "GITHUB_HEAD_REF"}
+    result = subprocess.run(
+        [str(Path(project) / "scripts" / "checks" / "guard"), "pretool"],
+        input=event, cwd=cwd, env=child_env, capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        raise AssertionError(f"guard saiu com {result.returncode}: {result.stderr}")
+    if not result.stdout.strip():
+        return None, ""
+    saida = json.loads(result.stdout)["hookSpecificOutput"]
+    return saida["permissionDecision"], saida["permissionDecisionReason"]
