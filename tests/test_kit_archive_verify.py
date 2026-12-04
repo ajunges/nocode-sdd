@@ -104,9 +104,56 @@ class ArchiveTest(ArchiveVerifyBase):
         self.assertIn("destino já existe", r.stderr)
         self.assertTrue(c.exists())
 
+    def test_archive_move_pasta_cujos_arquivos_nunca_foram_commitados(self):
+        p, c = self.novo_projeto()
+        walk_to_gate2(p, c)
+        git(p, "rm", "-r", "--cached", "-q", "changes")
+        git(p, "commit", "-m", "Tira a pasta da mudança do git")
+        self.assertEqual(git(p, "ls-files", "changes").stdout, "")
+        r = run(p, "archive")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((self.destino(p) / "approvals.toml").is_file())
+        self.assertFalse(c.exists())
+        indice = git(p, "diff", "--cached", "--name-only").stdout
+        for nome in ("design.md", "acceptance.md", "approvals.toml", "report.md"):
+            self.assertIn(f"{self.destino(p).relative_to(p).as_posix()}/{nome}", indice)
+
     def test_archive_recusa_argumento(self):
         p, c = self.novo_projeto()
         self.assertEqual(run(p, "archive", "x").returncode, 2)
+
+
+class MudancaArquivadaTest(ArchiveVerifyBase):
+    """approve e freeze recusam operar sobre uma mudança já arquivada."""
+
+    def projeto_arquivado(self):
+        p, c = self.novo_projeto()
+        walk_to_gate2(p, c)
+        self.assertEqual(run(p, "archive").returncode, 0)
+        return p, self.destino(p) / "approvals.toml"
+
+    def assertRecusaArquivada(self, p, registro, antes, *args):
+        r = run(p, *args)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("já foi arquivada", r.stderr)
+        self.assertIn("nova mudança", r.stderr)
+        self.assertEqual(registro.read_bytes(), antes)
+
+    def test_approve_recusa_mudanca_arquivada(self):
+        p, registro = self.projeto_arquivado()
+        antes = registro.read_bytes()
+        for args in (
+            ("approve", "gate1"), ("approve", "gate2"),
+            ("approve", "reabertura", "gate1", "--motivo", "x"),
+            ("approve", "reabertura", "gate2", "--motivo", "x"),
+        ):
+            with self.subTest(args=args):
+                self.assertRecusaArquivada(p, registro, antes, *args)
+        self.assertEqual(git(p, "ls-files", "changes/0001-exemplo").stdout, "")
+
+    def test_freeze_recusa_mudanca_arquivada(self):
+        p, registro = self.projeto_arquivado()
+        self.assertRecusaArquivada(p, registro, registro.read_bytes(), "freeze")
 
 
 class VerifyTest(ArchiveVerifyBase):
@@ -126,7 +173,9 @@ class VerifyTest(ArchiveVerifyBase):
         r = run(p, "verify")
         self.assertEqual(r.returncode, 1)
         self.assertIn("0001-exemplo: tests/acceptance/test_ac_0001.py", r.stderr)
-        self.assertIn("congelamento", r.stderr)
+        self.assertIn(
+            "mudou depois de aprovado (congelamento). Restaure o arquivo pelo git "
+            "ou peça à pessoa que reabra a aprovação.", r.stderr)
 
     def test_verify_acusa_arquivo_removido(self):
         p, c = self.novo_projeto()
@@ -152,18 +201,22 @@ class VerifyTest(ArchiveVerifyBase):
         write_check(p, "exit 0")
         r = run(p, "verify")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("projeto: scripts/check não chama", r.stderr)
+        self.assertIn(
+            "projeto: scripts/check não chama scripts/checks/verify. "
+            "Restaure scripts/check pelo git.", r.stderr)
         (p / "scripts" / "check").unlink()
         r = run(p, "verify")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("projeto: scripts/check não existe", r.stderr)
+        self.assertIn("projeto: scripts/check não existe. Restaure-o pelo git.", r.stderr)
 
     def test_verify_registro_ilegivel(self):
         p, c = self.novo_projeto()
         (c / "approvals.toml").write_text("[[registro")
         r = run(p, "verify")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("0001-exemplo: registro de aprovações ilegível", r.stderr)
+        self.assertIn(
+            "0001-exemplo: o registro de aprovações está ilegível. "
+            "Restaure changes/0001-exemplo/approvals.toml pelo git.", r.stderr)
         self.assertNotIn("Traceback", r.stderr)
 
     def test_verify_recusa_argumento_desconhecido(self):
@@ -179,7 +232,7 @@ class VerifyEntregaTest(ArchiveVerifyBase):
         with self.subTest("mudança da branch ainda não arquivada"):
             r = run(p, "verify", "--entrega")
             self.assertEqual(r.returncode, 1)
-            self.assertIn("0001-exemplo: a mudança não está arquivada", r.stderr)
+            self.assertIn("0001-exemplo: a mudança ainda não foi arquivada", r.stderr)
         self.assertEqual(run(p, "archive").returncode, 0)
         with self.subTest("arquivada sem critério verde no relatório"):
             write_junit(p, {"test_ac_0001_01": "passed", "test_ac_0001_02": "failed"})
@@ -209,6 +262,18 @@ class VerifyEntregaTest(ArchiveVerifyBase):
             write_junit(p, {"test_ac_0001_01": "passed", "test_ac_0001_02": "skipped"})
             self.assertEqual(run(p, "verify", "--entrega").returncode, 1)
 
+    def test_verify_entrega_acusa_pasta_aberta_em_qualquer_branch(self):
+        for branch in ("feature-x", "change/0003-Abc"):
+            with self.subTest(branch=branch):
+                p, _ = self.novo_projeto(branch=branch, com_mudanca=False)
+                add_change(p, "0003-abc")
+                r = run(p, "verify", "--entrega")
+                self.assertEqual(r.returncode, 1)
+                self.assertIn(
+                    "0003-abc: a mudança ainda não foi arquivada; "
+                    "antes da entrega, rode scripts/checks/archive.", r.stderr)
+                self.assertEqual(run(p, "verify").returncode, 0)
+
     def test_verify_entrega_exige_gate2_da_mudanca_ativa(self):
         p, c = self.novo_projeto()
         approve_and_freeze(p, c)
@@ -229,7 +294,7 @@ class VerifyEntregaTest(ArchiveVerifyBase):
         env = {"GITHUB_HEAD_REF": "change/0001-exemplo"}
         r = run(p, "verify", "--entrega", env=env)
         self.assertEqual(r.returncode, 1)
-        self.assertIn("0001-exemplo: a mudança não está arquivada", r.stderr)
+        self.assertIn("0001-exemplo: a mudança ainda não foi arquivada", r.stderr)
         self.assertEqual(run(p, "archive", env=env).returncode, 0)
         r = run(p, "verify", "--entrega", env=env)
         self.assertEqual((r.returncode, r.stderr), (0, ""))

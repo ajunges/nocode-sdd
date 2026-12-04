@@ -75,6 +75,11 @@ def main(args):
     folder = lib.change_dir(root, change_id)
     if not folder:
         return fail([f"Não encontrei a pasta da mudança {change_id} (changes/{change_id})."])
+    if folder.parent.name == "archive":
+        return fail([
+            f"A mudança {change_id} já foi arquivada e entregue. "
+            "Para mudar o comportamento, abra uma nova mudança."
+        ])
     try:
         records = lib.load_records(folder)
         files = acceptance_files(root, change_id)

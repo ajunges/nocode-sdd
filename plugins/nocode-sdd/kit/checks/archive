@@ -13,7 +13,7 @@ Uso:
     archive
 
 Exige gate 1, congelamento e gate 2 válidos e nenhum arquivo aprovado alterado.
-Move com `git mv` e põe a pasta nova no índice; não faz commit. A data é a local.
+Põe a pasta no índice e a move com `git mv`; não faz commit. A data é a local.
 Saída 0: moveu (imprime o caminho novo). Saída 1: alguma pré-condição não foi
 atendida; o motivo vai para o erro padrão, uma linha por problema, e nada é
 movido. Saída 2: uso errado.
@@ -78,11 +78,22 @@ def main(args):
         return fail(problems)
 
     relative = destination.relative_to(root).as_posix()
+    source = f"changes/{change_id}"
+    # git mv só move o que o git rastreia: põe antes no índice o que nunca foi commitado.
+    added = subprocess.run(
+        ["git", "-C", str(root), "add", "--", source], capture_output=True, text=True,
+    )
+    if added.returncode != 0:
+        return fail([f"O git não conseguiu preparar a mudança para arquivar: {added.stderr.strip()}"])
+    created = not destination.parent.exists()
     destination.parent.mkdir(parents=True, exist_ok=True)
-    for command in (["mv", "--", f"changes/{change_id}", relative], ["add", "--", relative]):
-        result = subprocess.run(["git", "-C", str(root), *command], capture_output=True, text=True)
-        if result.returncode != 0:
-            return fail([f"O git não conseguiu arquivar a mudança: {result.stderr.strip()}"])
+    moved = subprocess.run(
+        ["git", "-C", str(root), "mv", "--", source, relative], capture_output=True, text=True,
+    )
+    if moved.returncode != 0:
+        if created and not any(destination.parent.iterdir()):
+            destination.parent.rmdir()
+        return fail([f"O git não conseguiu arquivar a mudança: {moved.stderr.strip()}"])
     print(relative)
     return 0
 
