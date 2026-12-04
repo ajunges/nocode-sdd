@@ -72,6 +72,7 @@ class GuardSecretsTest(unittest.TestCase):
         self.assertIn("uv", r.stderr)
 
     def test_sem_uv_o_encerramento_so_avisa(self):
+        (self.p / "scripts" / "checks" / "stop").write_text("", encoding="utf-8")
         r = run_guard(self.p, "stop", "{}", env=SEM_UV)
         self.assertEqual(r.returncode, 0)
         self.assertIn("uv", json.loads(r.stdout)["systemMessage"])
@@ -79,6 +80,41 @@ class GuardSecretsTest(unittest.TestCase):
     def test_guard_que_quebra_bloqueia(self):
         r = run_guard(self.p, "pretool", "isto não é json")
         self.assertEqual(r.returncode, 2)
+
+    def test_formas_que_nomeiam_segredo_sem_citar_o_nome_exato_sao_negadas(self):
+        for cmd in ("cat .env*", "cat .e*", "cat .en?", "cat {.env,x}", "cat ${X}.env",
+                    """python3 -c "print(open('.env').read())\"""", "cat .ENV",
+                    "cat **/.e*", "cat .[e]nv"):
+            self.assertEqual(pretool(self.p, "Bash", {"command": cmd})[0], "deny", cmd)
+
+    def test_formas_comuns_com_env_no_nome_passam(self):
+        for cmd in ("echo process.env.FOO", "echo environment", "cat .env.example",
+                    "echo import.meta.env", "ls *.py", "ls .git*", "ls .github/*",
+                    "cat .ENV.EXAMPLE"):
+            self.assertIsNone(pretool(self.p, "Bash", {"command": cmd})[0], cmd)
+
+    def test_glob_do_grep_que_casaria_segredo_e_negado(self):
+        for glob in (".e*", ".en?", "**/.e*", ".ENV*"):
+            self.assertEqual(pretool(self.p, "Grep", {"pattern": "K", "glob": glob})[0], "deny", glob)
+        for glob in (".git*", ".github/*"):
+            self.assertIsNone(pretool(self.p, "Grep", {"pattern": "K", "glob": glob})[0], glob)
+
+    def test_nome_de_segredo_ignora_maiusculas(self):
+        for nome in (".ENV", ".Env.local", "CHAVE.PEM"):
+            self.assertEqual(pretool(self.p, "Read", {"file_path": str(self.p / nome)})[0], "deny", nome)
+        self.assertIsNone(pretool(self.p, "Read", {"file_path": str(self.p / ".ENV.EXAMPLE")})[0])
+
+    def test_encerramento_sem_script_so_avisa(self):
+        r = run_guard(self.p, "stop", "{}")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("systemMessage", json.loads(r.stdout))
+
+    def test_pretool_sem_o_script_bloqueia_com_orientacao(self):
+        (self.p / "scripts" / "checks" / "pretool").unlink()
+        r = run_guard(self.p, "pretool", read_event(".env"))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("incompleto", r.stderr)
+        self.assertIn("git", r.stderr)
 
 
 if __name__ == "__main__":
