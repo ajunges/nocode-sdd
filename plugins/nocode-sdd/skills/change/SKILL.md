@@ -25,7 +25,7 @@ Se faltar qualquer um: diga que o projeto não foi preparado com `/nocode-sdd:se
 
 ## 2. Triagem
 
-**Retomada.** Antes de reservar qualquer coisa: se a sessão está numa branch `change/<id>` e `changes/<id>/` existe, a mudança já está em andamento. Não abra outra. Leia `changes/<id>/approvals.toml` e siga do passo que a tabela indica:
+**Retomada.** Antes de reservar qualquer coisa: se a sessão está numa branch `change/<id>` e a pasta da mudança existe, aberta (`changes/<id>/`) ou arquivada (`changes/archive/<data>-<id>/`), a mudança já está em andamento. Não abra outra. Leia o `approvals.toml` da pasta que existir. Os registros estão na ordem em que foram feitos; um estágio (gate 1, congelamento, gate 2, nesta ordem) é válido quando tem um registro que não é seguido por uma `reabertura` cujo `anula` cita esse estágio ou um anterior. Em dúvida, rode `scripts/checks/verify`, que diz se algum arquivo aprovado mudou depois da aprovação. Siga do passo que a tabela indica:
 
 | Situação | Passo |
 |---|---|
@@ -34,7 +34,7 @@ Se faltar qualquer um: diga que o projeto não foi preparado com `/nocode-sdd:se
 | Congelamento, sem `report.md` | 7 |
 | `report.md`, sem gate 2 | 8 se o relatório lista impedimentos; senão 9 |
 | Gate 2 | 10 |
-| Pasta já em `changes/archive/`, mudança ainda não mesclada | 10, do ponto em que parou (veja `git status`, `git log` e `gh pr list --head change/<id>`) |
+| Pasta em `changes/archive/`, mudança ainda não mesclada | 10, do ponto em que parou (veja `git status`, `git log` e `gh pr list --head change/<id>`) |
 
 Uma reabertura anula o estágio que cita e os posteriores: volte ao passo 3 (gate 1), ao 7 (congelamento) ou ao 9 (gate 2).
 
@@ -78,7 +78,7 @@ Se o comando recusar, diga o motivo em palavras simples e volte ao passo que o r
 
 ## 6. Plano
 
-Invoque `superpowers:writing-plans`. O plano vai para `changes/<id>/tasks.md`, e a primeira tarefa é o congelamento do aceite.
+Invoque `superpowers:writing-plans`. O plano vai para `changes/<id>/tasks.md`, e a primeira tarefa é o congelamento do aceite. Depois de uma reabertura do gate 1, o plano é refeito: `tasks.md` é substituído por um plano para o que foi aprovado de novo.
 
 ## 7. Implementação
 
@@ -92,7 +92,7 @@ Ao fim das tarefas não se abre pull request: o controle volta a este comando. R
 
 Despache o agent `nocode-sdd:reviewer`, em primeiro plano (espere o fim), com uma mensagem que traga o identificador da mudança e o caminho absoluto da raiz da cópia. Leia `changes/<id>/report.md`.
 
-Se a última linha não for `Impedimentos: nenhum`, diga à pessoa em uma frase o que ainda falta e volte ao passo 7. Se o impedimento for algo construído fora do que foi aprovado, ou qualquer coisa que exija mudar o que o gate 1 aprovou, explique à pessoa e, se ela quiser a mudança, faça a reabertura do gate 1 e volte ao passo 3.
+Se a última linha não for `Impedimentos: nenhum`, diga à pessoa em uma frase o que ainda falta e volte ao passo 7. Se o impedimento for algo construído fora do que foi aprovado, ou qualquer coisa que exija mudar o que o gate 1 aprovou, explique à pessoa e, se ela quiser a mudança, faça a reabertura do gate 1 e volte ao passo 3. Se o impedimento vem do próprio teste de aceite estar errado (não da implementação), é preciso mudar um teste congelado: explique à pessoa e, com a concordância dela, rode `scripts/checks/approve reabertura congelamento --motivo "<o motivo>"`, corrija o teste e rode `scripts/checks/freeze` de novo (passo 7).
 
 ## 9. Gate 2: a demonstração
 
@@ -113,7 +113,7 @@ Nesta ordem:
 2. `git add -A` e um commit em pt-BR.
 3. `git push -u origin change/<id>`.
 4. `gh pr create`, com título e descrição em linguagem de negócio.
-5. `gh pr checks --watch`.
+5. `gh pr checks --watch`. Se ele disser que ainda não há verificações, espere cerca de dez segundos e tente de novo, até seis vezes. Se continuar sem nenhuma, diga à pessoa que a verificação automática não começou e não mescle.
 6. Tudo verde: `gh pr merge --squash`. Algo vermelho: leia o que falhou, corrija dentro do que foi aprovado, envie e espere de novo. Nunca mescle com algo vermelho. Se a correção mudaria o que foi aprovado, volte à pessoa.
 7. Depois do merge: `git fetch origin` e, se a pasta principal do projeto estiver na `main` e sem alterações pendentes, `git pull --ff-only` nela, para a pessoa ver o resultado entregue na pasta do projeto.
 

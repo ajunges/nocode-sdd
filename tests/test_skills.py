@@ -152,6 +152,23 @@ class SkillsTest(unittest.TestCase):
         self.assertEqual(campos["argument-hint"], '"[o que você quer mudar]"')
         self.assertNotIn("disable-model-invocation", campos)
 
+    def test_change_retoma_mudanca_arquivada_e_diz_como_decidir_a_validade(self):
+        passo2 = self.secoes_do_change()[2]
+        self.assertIn("changes/archive", passo2)
+        self.assertIn("anula", passo2)
+        self.assertIn("scripts/checks/verify", passo2)
+
+    def test_change_repete_gh_pr_checks_enquanto_nao_ha_verificacoes(self):
+        passo10 = self.secoes_do_change()[10]
+        self.assertIn("dez segundos", passo10)
+        self.assertIn("seis vezes", passo10)
+
+    def test_change_trata_teste_de_aceite_errado_e_refaz_o_plano_na_reabertura(self):
+        secoes = self.secoes_do_change()
+        self.assertIn("approve reabertura congelamento", secoes[8])
+        self.assertIn("tasks.md", secoes[6])
+        self.assertIn("reabertura", secoes[6])
+
 
 if __name__ == "__main__":
     unittest.main()
