@@ -1,10 +1,10 @@
 # ADR 0006: o pedido de confirmação por guard em cada modo de permissão
 
-Data: 2026-12-03, com o roteiro manual de 2026-12-04. Estado: aceito, com lacunas no teste manual, listadas ao final.
+Data: 2026-12-03, com o roteiro manual de 2026-12-04. Estado: aceito. O que o teste manual não cobriu está listado ao final.
 
 ## Resumo de negócio
 
-A aprovação por clique se apoia num guard que, em vez de permitir ou negar um comando, manda o Claude Code pedir a confirmação da pessoa. O teste mostrou que esse pedido é respeitado em todos os modos de permissão, inclusive nos que dispensam avisos: o comando não roda sozinho em nenhum deles. Quando não há ninguém para responder, o comando é negado. No aplicativo, o autor viu o aviso aparecer nos modos Manual e Aceitar edições. Ficaram sem confirmação os modos Automático e Sem permissões, e o que o aviso mostra.
+A aprovação por clique se apoia num guard que, em vez de permitir ou negar um comando, manda o Claude Code pedir a confirmação da pessoa. O teste mostrou que esse pedido é respeitado em todos os modos de permissão, inclusive nos que dispensam avisos: o comando não roda sozinho em nenhum deles. Quando não há ninguém para responder, o comando é negado. No aplicativo, o autor viu o aviso aparecer nos modos Manual, Aceitar edições e Automático. Ficaram sem teste no aplicativo o modo Sem permissões e a resposta "negar".
 
 ## Contexto
 
@@ -61,14 +61,14 @@ Custo dos testes: cerca de US$ 0,46, em 18 sessões curtas.
 
 ## Consequências para o design
 
-- A primeira dúvida fica respondida na camada do Claude Code: não há modo em que o `ask` do guard passe em silêncio. No aplicativo, o aviso foi visto em Manual e em Aceitar edições. A regra "onde nenhum aviso aparece, o guard nega" continua no design como defesa para os modos ainda não confirmados no aplicativo, Automático e Sem permissões.
+- A primeira dúvida fica respondida na camada do Claude Code: não há modo em que o `ask` do guard passe em silêncio. No aplicativo, o aviso foi visto em Manual, em Aceitar edições e em Automático. A regra "onde nenhum aviso aparece, o guard nega" continua no design como defesa para o modo ainda não confirmado no aplicativo, o Sem permissões.
 - A segunda dúvida fica respondida: sem pessoa presente, o comando de aprovação é negado, e o agente recebe a frase do guard como motivo.
 - A frase que o guard escreve é o que a pessoa lê no aviso. O texto de cada frase passa a ser parte do que a pessoa aprova e precisa ser redigido em linguagem de negócio.
 - Edições de arquivos sensíveis feitas por subagents, na implementação, também geram o pedido de confirmação.
 
 ## Não verificado
 
-- **O aviso na tela do aplicativo Desktop nos modos Automático e Sem permissões.** O teste com host mostra que o Claude Code envia o pedido; não mostra o que o aplicativo faz com ele. O roteiro manual confirmou o aviso só em Manual e Aceitar edições.
+- **O aviso na tela do aplicativo Desktop no modo Sem permissões.** O teste com host mostra que o Claude Code envia o pedido; não mostra o que o aplicativo faz com ele. O roteiro manual confirmou o aviso em Manual, Aceitar edições e Automático.
 - Sessão interativa no terminal.
 - Subagent em segundo plano.
 - O modo Plano.
@@ -108,13 +108,13 @@ Registrado pelos arquivos da pasta de teste:
 
 Relatado pelo autor:
 
-- Nos modos Manual e Aceitar edições, o aviso apareceu antes de o comando rodar.
+- Nos modos Manual, Aceitar edições e Automático, o aviso apareceu antes de o comando rodar.
+- Todos os avisos foram respondidos com "permitir".
 
-O intervalo entre o pedido do guard e a execução foi de 5 a 8 segundos na primeira rodada e de 1 a 2 segundos nas demais. Os registros não distinguem um clique rápido de uma resposta automática; o relato do autor cobre as rodadas em Manual e Aceitar edições.
+O intervalo entre o pedido do guard e a execução foi de 5 a 8 segundos na primeira rodada e de 1 a 2 segundos nas demais. Os registros sozinhos não distinguem um clique rápido de uma resposta automática; é o relato do autor que estabelece que o aviso apareceu.
 
 ### O que o roteiro deixou sem resposta
 
-- Se o aviso apareceu no modo Automático. O intervalo da primeira rodada é compatível com um aviso respondido por uma pessoa, mas não há relato.
 - O modo Sem permissões, que não foi selecionado.
 - Se o aviso mostra a frase do guard, e quais botões oferece.
-- O caminho de negar: todos os avisos foram respondidos com "permitir".
+- O caminho de negar no aplicativo: todos os avisos foram respondidos com "permitir". Com o host de teste, negar impediu a execução.
