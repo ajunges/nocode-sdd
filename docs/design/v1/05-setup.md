@@ -48,7 +48,7 @@ O GitHub é opcional. O setup pergunta, e o projeto nasce num de dois modos, reg
 
 **Com GitHub.** A entrega de cada mudança é um pull request com CI. O CI roda em todo pull request e em todo envio à branch principal. Proteção configurada na branch principal: mudança só por pull request, CI verde obrigatório, sem exigir revisor humano. Com mais de uma pessoa, liga também a revisão por dono dos arquivos sensíveis.
 
-Onde o plano do GitHub não permitir a proteção, o setup avisa e registra a limitação no perfil. Falta verificar em quais planos isso ocorre; a indicação até aqui é que repositório privado em conta gratuita não tem essa proteção.
+Onde o plano do GitHub não permitir a proteção, o setup avisa e registra a limitação no perfil. Pela documentação do GitHub (ADR 0008), isso ocorre em repositório privado de conta gratuita, pessoal ou de organização; em repositório público a proteção existe em qualquer plano. Falta testar o que o GitHub responde quando a proteção é pedida num plano que não a permite.
 
 **Modo local.** Sem repositório remoto, não há pull request nem CI. O que os substitui:
 

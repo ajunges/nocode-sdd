@@ -33,7 +33,7 @@ Nesta máquina (macOS, uv 0.12.0, Python 3.14.6 já instalado): o script `check-
 
 ## Não verificado
 
-- Execução real de um hook pelo aplicativo Desktop. Há evidência indireta a favor: numa sessão aberta pelo Desktop no macOS, o aplicativo em si tem um `PATH` mínimo (`/usr/bin:/bin:/usr/sbin:/sbin`), mas o processo do Claude Code que ele inicia recebe o `PATH` completo do shell da pessoa, incluindo a pasta do Homebrew onde o `uv` fica. Hooks são filhos desse processo. Isso depende de o perfil do shell da pessoa expor o `uv`; se não expuser, os guards não iniciam, e é preciso decidir se isso bloqueia o trabalho ou só avisa.
+- Execução de um hook pelo aplicativo Desktop em outras máquinas. Na máquina do autor, em 2026-12-04, um guard de teste disparado por uma sessão do aplicativo encontrou o `uv` e rodou em cerca de 90 milissegundos (ADR 0006). A explicação provável: numa sessão aberta pelo Desktop no macOS, o aplicativo em si tem um `PATH` mínimo (`/usr/bin:/bin:/usr/sbin:/sbin`), mas o processo do Claude Code que ele inicia recebe o `PATH` completo do shell da pessoa, incluindo a pasta do Homebrew onde o `uv` fica. Hooks são filhos desse processo. Isso depende de o perfil do shell da pessoa expor o `uv`; se não expuser, os guards não iniciam, e é preciso decidir se isso bloqueia o trabalho ou só avisa.
 - Tempo da primeira execução numa máquina sem o Python 3.14, e o comportamento sem rede.
 - Windows.
 

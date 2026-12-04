@@ -128,7 +128,7 @@ Trechos curtos em que o seu conhecimento de negócio define o resultado. Eu prep
 - **Aprovação registrada é detectiva, não preventiva.** O agente usa as credenciais do dono. Barreira real só com segunda pessoa (CODEOWNERS).
 - **Versão do superpowers não é fixável pelo manifesto.** As tags dele não seguem o formato exigido; a checagem é feita pela skill.
 - **Dependência opinativa.** Cada versão nova do superpowers pode mudar caminhos ou perguntas; os spikes da fase 0 viram testes de regressão.
-- **`uv` como pré-requisito** de todo projeto gerado; o setup confere a presença. Falta verificar se os hooks disparados pelo aplicativo Desktop encontram o `uv` (ADR 0003).
+- **`uv` como pré-requisito** de todo projeto gerado; o setup confere a presença. Na máquina do autor, um hook disparado pelo aplicativo Desktop encontrou o `uv` (ADR 0006); em outras máquinas isso depende de o perfil do shell expor o `uv` (ADR 0003).
 - **Verificação de pacotes agnóstica de stack** significa vários gerenciadores. A v1 cobre um conjunto limitado e declarado.
 
 ## Backlog (fora da v1)
