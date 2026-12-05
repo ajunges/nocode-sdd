@@ -155,6 +155,24 @@ class MudancaArquivadaTest(ArchiveVerifyBase):
         p, registro = self.projeto_arquivado()
         self.assertRecusaArquivada(p, registro, registro.read_bytes(), "freeze")
 
+    def test_revert_do_arquivamento_permite_reabrir(self):
+        """Caminho da skill change quando o CI reprova o aceite depois de arquivar:
+        commit depois do gate 2, archive e commit, `git revert` desse commit, reabertura."""
+        p, c = self.novo_projeto()
+        walk_to_gate2(p, c)
+        git(p, "add", "changes/0001-exemplo")  # como o passo 9 da skill change
+        git(p, "commit", "-m", "Gate 2 aprovado")
+        self.assertEqual(run(p, "archive").returncode, 0)
+        git(p, "add", "-A")
+        git(p, "commit", "-m", "Arquiva a mudança")
+        git(p, "revert", "--no-edit", "HEAD")
+        self.assertTrue((c / "approvals.toml").is_file())
+        self.assertFalse(self.destino(p).exists())
+        r = run(p, "approve", "reabertura", "congelamento", "--motivo", "o teste falha no CI")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = run(p, "verify")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
 
 class VerifyTest(ArchiveVerifyBase):
     def test_verify_passa_sem_mudancas_e_com_mudanca_integra(self):

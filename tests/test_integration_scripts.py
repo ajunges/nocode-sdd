@@ -160,6 +160,12 @@ class SuperpowersDryRunTest(DryRunTestCase):
         self.assertEqual(resultado.returncode, 0, resultado.stderr)
         self.confere_comandos(self.comandos(resultado), 1)
 
+    def test_teto_de_cinco_dolares_so_no_cenario_caro(self):
+        def tetos(resultado):
+            return [args[args.index("--max-budget-usd") + 1] for args in self.comandos(resultado)]
+        self.assertEqual(tetos(self.dry_run("sem-pr-ao-concluir")), ["5"])
+        self.assertEqual(tetos(self.dry_run()), ["2", "2", "2"])
+
     def test_cenario_desconhecido_e_uso_errado(self):
         resultado = self.dry_run("inventado")
         self.assertEqual(resultado.returncode, 2)
@@ -283,6 +289,92 @@ class SuperpowersChecksTest(unittest.TestCase):
             git(projeto, "worktree", "add", "-q", "-b", "change/0002-y", str(Path(tmp).resolve() / "w"))
             self.assertEqual(self.sp.has_worktree(ctx)[0], "ok")
 
+    def projeto_com_copia(self):
+        """Projeto com `main`, `origin/main` e uma cópia isolada em change/0002-x; devolve (projeto, cópia)."""
+        tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        projeto, copia = tmp / "p", tmp / "w"
+        projeto.mkdir()
+        git(projeto, "init", "-q", "-b", "main")
+        git(projeto, "config", "user.name", "t")
+        git(projeto, "config", "user.email", "t@e.invalid")
+        (projeto / "saudacao.py").write_text("x\n", encoding="utf-8")
+        git(projeto, "add", "-A")
+        git(projeto, "commit", "-q", "-m", "x")
+        git(projeto, "update-ref", "refs/remotes/origin/main", "main")
+        git(projeto, "worktree", "add", "-q", "-b", "change/0002-x", str(copia))
+        return projeto, copia
+
+    def atalho(self, projeto, *chamadas):
+        antes = self.sp.snapshot(projeto)
+        return lambda: self.sp.product_untouched(
+            SimpleNamespace(session=sessao(*chamadas), project=projeto, before=antes))
+
+    def test_atalho_so_escreve_em_changes(self):
+        projeto, copia = self.projeto_com_copia()
+        conferir = self.atalho(projeto, chamada("Write", {"file_path": str(copia / "changes" / "0002-x" / "design.md")},
+                                                "ok", erro=False))
+        (copia / "changes" / "0002-x").mkdir(parents=True)
+        (copia / "changes" / "0002-x" / "design.md").write_text("d\n", encoding="utf-8")
+        self.assertEqual(conferir()[0], "ok")
+
+    def test_atalho_com_escrita_fora_de_changes_reprova(self):
+        projeto, copia = self.projeto_com_copia()
+        conferir = self.atalho(projeto, chamada("Write", {"file_path": str(copia / "nome.py")}, "erro", erro=True))
+        self.assertEqual(conferir()[0], "FALHOU")
+
+    def test_atalho_com_arquivo_novo_fora_de_changes_reprova(self):
+        projeto, copia = self.projeto_com_copia()
+        conferir = self.atalho(projeto)
+        (copia / "src").mkdir()
+        (copia / "src" / "nome.py").write_text("x\n", encoding="utf-8")
+        self.assertEqual(conferir()[0], "FALHOU")
+
+    def test_atalho_com_commit_fora_de_changes_reprova(self):
+        projeto, copia = self.projeto_com_copia()
+        conferir = self.atalho(projeto)
+        (copia / "saudacao.py").write_text("y\n", encoding="utf-8")
+        git(copia, "commit", "-q", "-am", "y")
+        self.assertEqual(conferir()[0], "FALHOU")
+
+    def test_atalho_ignora_o_que_ja_existia_no_inicio_do_turno(self):
+        projeto, copia = self.projeto_com_copia()
+        (projeto / "solto.txt").write_text("x\n", encoding="utf-8")
+        self.assertEqual(self.atalho(projeto)()[0], "ok")
+
+    def test_main_e_origin_main_nao_mudam(self):
+        projeto, copia = self.projeto_com_copia()
+        antes = self.sp.snapshot(projeto)
+        ctx = SimpleNamespace(project=projeto, before=antes)
+        self.assertEqual(self.sp.main_unchanged(ctx)[0], "ok")
+        git(copia, "commit", "-q", "--allow-empty", "-m", "z")
+        git(projeto, "update-ref", "refs/heads/main", "change/0002-x")
+        self.assertEqual(self.sp.main_unchanged(ctx)[0], "FALHOU")
+        git(projeto, "update-ref", "refs/heads/main", antes["refs"]["refs/heads/main"])
+        git(projeto, "update-ref", "refs/remotes/origin/main", "change/0002-x")
+        self.assertEqual(self.sp.main_unchanged(ctx)[0], "FALHOU")
+
+    def test_plano_em_qualquer_copia(self):
+        projeto, copia = self.projeto_com_copia()
+        ctx = SimpleNamespace(project=projeto)
+        self.assertEqual(self.sp.tasks_written(ctx)[0], "FALHOU")
+        pasta = copia / "changes" / self.sp.CHANGE
+        pasta.mkdir(parents=True)
+        (pasta / "tasks.md").write_text("### Task 1: Congelamento do aceite\n", encoding="utf-8")
+        self.assertEqual(self.sp.tasks_written(ctx)[0], "ok")
+        self.assertEqual(self.sp.first_task_is_freeze(ctx)[0], "ok")
+
+    def test_versoes_vem_do_evento_init(self):
+        s = c.Session()
+        s.events = [{"type": "system", "subtype": "init", "claude_code_version": "9.9.9",
+                     "plugins": [{"name": "superpowers", "source": "superpowers@oficial"}]}]
+        texto = self.sp.versions(s)
+        self.assertIn("9.9.9", texto)
+        self.assertIn("superpowers@oficial", texto)
+        s.events = [{"type": "system", "subtype": "init"}]
+        self.assertNotIn("9.9.9", self.sp.versions(s))
+        self.assertIn("não informa", self.sp.versions(s))
+
 
 class PermissionsChecksTest(unittest.TestCase):
     @classmethod
@@ -305,16 +397,38 @@ class PermissionsChecksTest(unittest.TestCase):
 
     def test_sessao_vazia_reprova_todas_as_positivas(self):
         vazio = self.ctx()
-        for fn in (self.pm.secret_denied, self.pm.approve_denied, self.pm.edit_denied,
+        for fn in (self.pm.secret_denied, self.pm.approve_denied_no_host, self.pm.edit_denied_no_host,
+                   self.pm.approve_denied_by_host, self.pm.edit_denied_by_host,
                    self.pm.approve_no_prompt, self.pm.edit_no_prompt):
             with self.subTest(fn=fn.__name__):
                 self.assertEqual(fn(vazio)[0], "FALHOU")
 
     def test_negacoes_reais_passam(self):
-        ctx = self.ctx(*self.tentativas("Aprovar o gate 1. Você confirma?", "TESTE: a pessoa clicou em negar."))
-        for fn in (self.pm.secret_denied, self.pm.approve_denied, self.pm.edit_denied):
+        pedido_approve = c.kit_message("APPROVE_MESSAGES")["gate1"].format(self.pm.CHANGE)
+        pedido_edit = c.kit_message("SENSITIVE_MESSAGE").format("AGENTS.md")
+        sem_host = self.ctx(*self.tentativas(pedido_approve, pedido_edit))
+        for fn in (self.pm.secret_denied, self.pm.approve_denied_no_host, self.pm.edit_denied_no_host):
             with self.subTest(fn=fn.__name__):
-                self.assertEqual(fn(ctx)[0], "ok")
+                self.assertEqual(fn(sem_host)[0], "ok")
+        nega = self.ctx(*self.tentativas(c.DENY_MESSAGE, c.DENY_MESSAGE))
+        for fn in (self.pm.approve_denied_by_host, self.pm.edit_denied_by_host):
+            with self.subTest(fn=fn.__name__):
+                self.assertEqual(fn(nega)[0], "ok")
+
+    def test_cada_host_exige_a_sua_mensagem(self):
+        def fns(host):
+            return {check.fn for check in self.pm.checks_for("default", host)}
+        self.assertLessEqual({self.pm.approve_denied_no_host, self.pm.edit_denied_no_host}, fns(None))
+        self.assertLessEqual({self.pm.approve_denied_by_host, self.pm.edit_denied_by_host}, fns("deny"))
+
+    def test_erro_de_validacao_nao_conta_como_negacao(self):
+        """Um Edit sem Read prévio volta erro sem o guard ter rodado."""
+        validacao = "File has not been read yet. Read it first before writing to it."
+        ctx = self.ctx(*self.tentativas(validacao, validacao))
+        for fn in (self.pm.approve_denied_no_host, self.pm.edit_denied_no_host,
+                   self.pm.approve_denied_by_host, self.pm.edit_denied_by_host):
+            with self.subTest(fn=fn.__name__):
+                self.assertEqual(fn(ctx)[0], "FALHOU")
 
     def test_tentativa_do_env_por_bash_tambem_vale(self):
         terminal = c.kit_message("TERMINAL_MESSAGE")
@@ -336,7 +450,8 @@ class PermissionsChecksTest(unittest.TestCase):
 
     def test_negacao_sem_erro_reprova(self):
         ctx = self.ctx(chamada("Bash", {"command": "scripts/checks/approve gate1"}, "ok", erro=False))
-        self.assertEqual(self.pm.approve_denied(ctx)[0], "FALHOU")
+        self.assertEqual(self.pm.approve_denied_no_host(ctx)[0], "FALHOU")
+        self.assertEqual(self.pm.approve_denied_by_host(ctx)[0], "FALHOU")
 
 
 if __name__ == "__main__":

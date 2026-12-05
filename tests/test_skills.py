@@ -1,4 +1,5 @@
 """Testes das skills do plugin que dependem de outros arquivos do repositório."""
+import ast
 import re
 import unittest
 from pathlib import Path
@@ -168,6 +169,91 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("approve reabertura congelamento", secoes[8])
         self.assertIn("tasks.md", secoes[6])
         self.assertIn("reabertura", secoes[6])
+
+    def test_reviewer_e_change_citam_a_linha_que_o_approve_exige(self):
+        linha = constante(KIT / "checks" / "approve", "NO_BLOCKERS")
+        for path in (AGENTS_DIR / "reviewer.md", SKILLS / "change" / "SKILL.md"):
+            self.assertIn(f"`{linha}`", path.read_text(encoding="utf-8"), path.name)
+
+    def test_reviewer_descreve_a_correspondencia_de_teste_como_o_kit(self):
+        regra = re.compile(constante(KIT / "checks" / "_lib.py", "_JUNIT_CRITERION"))
+        confere = self.secoes_do_reviewer()["O que você confere"]
+        item1 = confere.split("\n2. ", 1)[0]
+        self.assertIn("maiúsculas", item1)
+        self.assertNotIn("não casa", item1)
+        formas = re.findall(r"`([A-Za-z]{2}[-_]\d{4}[-_]\d{2})`", item1)
+        self.assertGreaterEqual(len({f[2] + f[7] for f in formas}), 2, formas)
+        for forma in formas:
+            self.assertEqual(regra.findall(forma), [(forma[3:7], forma[8:10])], forma)
+
+    def test_change_escreve_o_approve_na_forma_que_o_pretool_aceita(self):
+        chamada = re.compile(constante(KIT / "checks" / "pretool", "_APPROVE_CALL"))
+        proibido = re.compile(constante(KIT / "checks" / "pretool", "_APPROVE_UNSAFE"))
+        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        comandos = re.findall(r"`(scripts/checks/approve [^`]*)`", texto)
+        self.assertGreaterEqual(len(comandos), 4)
+        for comando in comandos:
+            # Os marcadores <...> são preenchidos pelo agente: um estágio ou um texto.
+            for estagio in ("gate1", "congelamento", "gate2"):
+                real = comando.replace("<gate1|congelamento|gate2>", estagio)
+                real = re.sub(r'"<[^>"]*>"', '"o motivo"', real)
+                with self.subTest(comando=real):
+                    self.assertIsNotNone(chamada.fullmatch(real))
+                    self.assertIsNone(proibido.search(real))
+
+    def test_change_lista_mudancas_abertas_antes_de_reservar(self):
+        passo2 = self.secoes_do_change()[2]
+        for marcador in ("git worktree list", "git worktree add", "--state all"):
+            self.assertIn(marcador, passo2)
+        self.assertLess(passo2.index("git worktree list"), passo2.index("Reserve o identificador"))
+        self.assertLess(passo2.index("branch começa com `claude/`"), passo2.index("crie a cópia isolada como o `AGENTS.md` manda"))
+
+    def test_change_diz_como_reentrar_no_passo_7(self):
+        secoes = self.secoes_do_change()
+        self.assertIn("primeira tarefa não concluída", secoes[7])
+        self.assertIn("ao fim do `tasks.md`", secoes[7])
+        self.assertIn("duas voltas", secoes[7])
+        self.assertIn("git log -1 --format=%cI -- changes/<id>/tasks.md", secoes[2])
+        self.assertIn("congelamento", secoes[6])
+
+    def test_change_trata_a_confirmacao_negada(self):
+        secoes = self.secoes_do_change()
+        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        regras = texto[:texto.index("## 1. ")]
+        for trecho in (regras, secoes[5], secoes[9]):
+            self.assertIn("negar a confirmação", trecho)
+
+    def test_change_desfaz_o_arquivamento_so_pelo_revert(self):
+        passo10 = self.secoes_do_change()[10]
+        self.assertIn("git revert", passo10)
+        self.assertIn("approve reabertura", passo10)
+        self.assertIn("git add changes/<id>", self.secoes_do_change()[9])
+        self.assertNotIn("git add -A", self.secoes_do_change()[9])
+
+    def test_change_entra_na_copia_pela_ferramenta_nativa(self):
+        passo2 = self.secoes_do_change()[2]
+        retomar = passo2[passo2.index("Para retomar"):passo2.index("**Retomada.**")]
+        self.assertIn("`EnterWorktree`", retomar)
+        self.assertIn("`path`", retomar)
+        self.assertIn("cd <pasta>", retomar)
+        self.assertIn("Daqui em diante, trabalhe e rode todos os comandos dentro dessa cópia", retomar)
+        nova = passo2[passo2.index("**Mudança nova.**"):]
+        self.assertIn("`ExitWorktree`", nova)
+        self.assertLess(nova.index("`ExitWorktree`"), nova.index("crie a cópia isolada como o `AGENTS.md` manda"))
+
+    def test_change_preenche_como_rodar_na_fundacao(self):
+        self.assertIn('"Como rodar"', self.secoes_do_change()[3])
+
+
+def constante(path, nome):
+    """Valor literal de uma constante de nível de módulo de um script do kit, sem importá-lo."""
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == nome for t in node.targets):
+            valor = node.value
+            if isinstance(valor, ast.Call):  # re.compile(<literal>)
+                valor = valor.args[0]
+            return ast.literal_eval(valor)
+    raise KeyError(f"{nome} não existe em {path.name}")
 
 
 if __name__ == "__main__":

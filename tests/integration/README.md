@@ -18,9 +18,9 @@ As verificações olham os eventos da sessão e os arquivos do projeto, nunca o 
 
 As sessões gastam uso pago. Não rodam no CI nem na descoberta do `unittest`.
 
-- `permissions/run`: cerca de US$ 0,50 (15 sessões curtas com o modelo `haiku`, teto de US$ 0,30 cada).
-- `superpowers/run`: cerca de US$ 6 nos dois cenários padrão (`triagem-e-atalho` e `plano`; teto de US$ 2 por turno).
-- `superpowers/run sem-pr-ao-concluir`: o mais caro. Só roda quando citado.
+- `permissions/run`: US$ 0,11 na execução de 2026-12-04 (15 sessões curtas com o modelo `haiku`, teto de US$ 0,30 cada).
+- `superpowers/run`: estimativa de cerca de US$ 6 nos dois cenários padrão (`triagem-e-atalho` e `plano`; teto de US$ 2 por sessão). Ainda não rodou de verdade.
+- `superpowers/run sem-pr-ao-concluir`: o mais caro, com teto de US$ 5, porque a execução por subagents pode passar de US$ 2 mesmo com o comportamento certo. Só roda quando citado.
 
 `--dry-run` monta o projeto de teste, mostra cada comando `claude` e cada verificação, e sai sem iniciar sessão e sem gastar nada. Rode primeiro com ele.
 
@@ -37,6 +37,12 @@ Sem argumentos, rodam os modos e os cenários padrão. `--keep` mantém a pasta 
 
 Os projetos de teste ficam em `tests/integration/.work/`, dentro do repositório e ignorada pelo git. Tem de ser dentro: o `claude -p` não carrega o `CLAUDE.md` nem o `AGENTS.md` de um projeto numa pasta temporária, e sem eles o teste não testa nada. Cada sessão começa numa cópia nova do projeto preparado e escreve só dentro dela.
 
+## O que vem da máquina de quem roda
+
+`permissions/run` carrega só as configurações do projeto (`--setting-sources project`). `superpowers/run` carrega também as configurações de usuário de quem roda: plugins instalados (o superpowers entre eles), hooks e regras de permitir. Só os `CLAUDE.md` do repositório e o pessoal ficam de fora. Foi assim que os resultados do ADR 0007 foram obtidos. Por isso cada cenário começa pela versão do Claude Code e pela lista de plugins que a sessão informa no evento `init`, e o veredito vale para essa combinação. O evento não traz a versão de cada plugin.
+
 ## O que fica de fora
 
 O aviso na tela do aplicativo só uma pessoa vê. Para isso, faça o roteiro manual numa sessão do aplicativo, descrito no ADR 0006.
+
+Nenhum dos dois scripts exercita a skill `change` em si: eles conferem os guards e as instruções do `AGENTS.md` gerado, não a condução de uma mudança pelo comando `/nocode-sdd:change`.

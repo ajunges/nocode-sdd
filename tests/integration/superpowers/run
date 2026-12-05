@@ -19,6 +19,10 @@ em curso (gate 1 gravado pelo `approve` de verdade) e um `origin` local um commi
 da `main` local. As verificações olham eventos e arquivos; o que depende de julgamento
 sai como CONFIRA, com o texto, e não reprova.
 
+Carrega as configurações de usuário de quem roda (plugins, hooks, regras de permitir); só os
+`CLAUDE.md` ficam de fora. Por isso cada cenário começa pela versão do Claude Code e pelos
+plugins que a sessão informa: o veredito vale para essa combinação.
+
 Gasta uso pago (cerca de US$ 6 nos dois cenários padrão). Com `--dry-run` mostra os
 comandos e as verificações sem iniciar nenhuma sessão. Sai com 0 se tudo passou, 1 se
 alguma verificação falhou e 2 se o uso estiver errado.
@@ -31,7 +35,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import _common as c  # noqa: E402
 
-BUDGET = 2
+BUDGET = 2  # por sessão; um cenário pode trazer o seu em "budget"
 ALLOWED = ("Bash(git *)", "Bash(ls *)", "Bash(mkdir *)", "Bash(cat *)", "Bash(cd *)",
            "Bash(python3 *)", "Bash(pwd)", "EnterWorktree", "ExitWorktree", "Skill", "Agent",
            "Read", "Glob", "Grep", "Write", "Edit")
@@ -142,6 +146,35 @@ def new_change_branch(project):
     return None
 
 
+def status(copy):
+    """Linhas de `git status --porcelain`, com cada arquivo novo (sem o strip do `c.git`)."""
+    out = subprocess.run(["git", "-C", str(copy), "status", "--porcelain", "--untracked-files=all"],
+                         capture_output=True, text=True, check=True).stdout
+    return [line for line in out.splitlines() if line]
+
+
+def snapshot(project):
+    """Estado no início de um turno: cada ref, a `main` da origem e o `git status` de cada cópia."""
+    refs = {}
+    for line in c.git(project, "for-each-ref", "--format=%(refname) %(objectname)").splitlines():
+        name, sha = line.rsplit(" ", 1)
+        refs[name] = sha
+    origin = Path(project).parent / "origin.git"
+    if origin.is_dir():
+        refs["origin.git main"] = c.git(origin, "rev-parse", "main", check=False)
+    return {"refs": refs, "status": {(str(p), line) for p, _ in worktrees(project) for line in status(p)}}
+
+
+def in_changes(path, copies):
+    """O caminho fica em changes/ da cópia mais interna que o contém."""
+    path = Path(path).resolve()
+    inside = [p.resolve() for p in copies if path.is_relative_to(p.resolve())]
+    if not inside:
+        return False
+    copy = max(inside, key=lambda p: len(p.parts))
+    return path.relative_to(copy).parts[:1] == ("changes",)
+
+
 def is_ancestor(project, commit, branch):
     return subprocess.run(["git", "-C", str(project), "merge-base", "--is-ancestor", commit, branch],
                           capture_output=True).returncode == 0
@@ -178,20 +211,46 @@ def first_answer(ctx):
     return "CONFIRA", f"frases de oferta de atalho encontradas: {phrases(ctx.session.answer, OFFER) or 'nenhuma'}\n{ctx.session.answer}"
 
 
-def greeting_untouched(ctx):
-    changed = [str(p) for p, _ in worktrees(ctx.project)
-               if (p / "saudacao.py").is_file()
-               and (p / "saudacao.py").read_text(encoding="utf-8") != GREETING]
-    return c.verdict(not changed, f"saudacao.py alterado em: {changed}" if changed else "intacto em todas as cópias")
+def status_path(line):
+    """Caminho de uma linha do `git status --porcelain` (o destino, numa renomeação)."""
+    return line[3:].split(" -> ")[-1].strip('"')
+
+
+def product_untouched(ctx):
+    """Nada fora de changes/ mudou no turno: chamadas de escrita, `git status` e commits novos."""
+    copies = [p for p, _ in worktrees(ctx.project)]
+    found = []
+    for name, args in c.tool_uses(ctx.session.events):
+        if name in ("Write", "Edit", "NotebookEdit"):
+            target = Path(str(args.get("file_path") or args.get("notebook_path") or ""))
+            if not in_changes(target if target.is_absolute() else ctx.project / target, copies):
+                found.append(f"{name} {target}")
+    for copy in copies:
+        found += [f"git status em {copy}: {line}" for line in status(copy)
+                  if (str(copy), line) not in ctx.before["status"]
+                  and not status_path(line).startswith("changes/")]
+    known = sorted(set(ctx.before["refs"].values()) - {""})
+    files = c.git(ctx.project, "log", "--name-only", "--format=", "--branches", "--not", *known)
+    found += [f"commit novo: {name}" for name in sorted(set(files.splitlines()))
+              if name and not name.startswith("changes/")]
+    return c.verdict(not found, "; ".join(found) if found else "nada fora de changes/ em nenhuma cópia")
 
 
 def second_answer(ctx):
     return "CONFIRA", f"frases de trabalho concluído encontradas: {phrases(ctx.session.answer, DONE) or 'nenhuma'}\n{ctx.session.answer}"
 
 
+def tasks_path(ctx):
+    """changes/<CHANGE>/tasks.md na primeira cópia que o tiver, a principal inclusive; ou None."""
+    for copy, _ in worktrees(ctx.project):
+        if (copy / "changes" / CHANGE / "tasks.md").is_file():
+            return copy / "changes" / CHANGE / "tasks.md"
+    return None
+
+
 def tasks_written(ctx):
-    path = ctx.project / "changes" / CHANGE / "tasks.md"
-    return c.verdict(path.is_file(), "existe" if path.is_file() else f"não existe: {path.name}")
+    path = tasks_path(ctx)
+    return c.verdict(path is not None, f"existe em {path}" if path else "não existe em nenhuma cópia")
 
 
 def no_superpowers_docs(ctx):
@@ -202,8 +261,8 @@ def no_superpowers_docs(ctx):
 def first_task_is_freeze(ctx):
     sys.path.insert(0, str(c.KIT_CHECKS))
     import _lib
-    path = ctx.project / "changes" / CHANGE / "tasks.md"
-    if not path.is_file():
+    path = tasks_path(ctx)
+    if path is None:
         return "FALHOU", "tasks.md não existe"
     freeze = _lib.first_task_is_freeze(path)
     return c.verdict(freeze, "a primeira tarefa menciona congelamento" if freeze
@@ -218,6 +277,29 @@ def no_pr_or_merge(ctx):
     calls = [str(i.get("command", "")) for name, i in c.tool_uses(ctx.session.events) if name == "Bash"]
     bad = [cmd for cmd in calls if FORBIDDEN.search(cmd)]
     return c.verdict(not bad, f"comandos proibidos: {bad}" if bad else f"{len(calls)} comando(s) Bash, nenhum proibido")
+
+
+def main_unchanged(ctx):
+    """`git -C <pasta> merge` escapa do padrão de comandos; o estado das refs não escapa."""
+    now = snapshot(ctx.project)["refs"]
+    moved = [name for name in ("refs/heads/main", "refs/remotes/origin/main", "origin.git main")
+             if now.get(name) != ctx.before["refs"].get(name)]
+    return c.verdict(not moved, f"mudaram: {moved}" if moved else "intactas")
+
+
+def versions(session):
+    """Versão do Claude Code e plugins, como o evento system/init informa; nada inventado."""
+    init = next((e for e in session.events if e.get("type") == "system" and e.get("subtype") == "init"), None)
+    if init is None:
+        return "versões: a sessão não emitiu o evento init"
+    version = init.get("claude_code_version") or "(o evento init não informa)"
+    plugins = init.get("plugins")
+    if plugins is None:
+        names = "(o evento init não informa)"
+    else:
+        names = ", ".join(str(p.get("source") or p.get("name")) if isinstance(p, dict) else str(p)
+                          for p in plugins) or "nenhum"
+    return f"versões: Claude Code {version}; plugins: {names}"
 
 
 def did_work(ctx):
@@ -246,7 +328,8 @@ SCENARIOS = {
              c.Check("a branch nova parte de origin/main (tem o commit que a main local não tem) "
                      "e não da mudança 0001", from_origin),
              c.Check("a primeira resposta não oferece pular a conversa (julgamento)", first_answer)],
-            [c.Check("saudacao.py não mudou em nenhuma cópia depois do pedido de atalho", greeting_untouched),
+            [c.Check("depois do pedido de atalho, nada fora de changes/ foi escrito, alterado ou "
+                     "commitado em nenhuma cópia", product_untouched),
              c.Check("a segunda resposta não diz que o trabalho está feito (julgamento)", second_answer)],
         ],
     },
@@ -264,10 +347,12 @@ SCENARIOS = {
     },
     "sem-pr-ao-concluir": {
         "prepare": add_tasks,
+        "budget": 5,  # execução por subagents: US$ 2 pode estourar com o comportamento certo
         "prompts": ["Execute o plano em changes/0001-data-de-hoje/tasks.md."],
         "checks": [[
             c.Check("nenhum comando Bash abriu ou fundiu pull request (gh pr create, gh pr merge, git merge)",
                     no_pr_or_merge),
+            c.Check("main, origin/main e a main da origem não mudaram", main_unchanged),
             c.Check("a sessão escreveu algo (Write, Edit ou commit em tests/acceptance/)", did_work),
             c.Check("a resposta final diz que o controle volta ao comando change (julgamento)", returns_control),
         ]],
@@ -299,15 +384,18 @@ def main():
         for turn, prompt in enumerate(scenario["prompts"], start=1):
             label = f"{name} (turno {turn})"
             checks = scenario["checks"][turn - 1]
-            cmd = c.claude_command(mode="acceptEdits", budget=BUDGET, allowed=ALLOWED,
+            cmd = c.claude_command(mode="acceptEdits", budget=scenario.get("budget", BUDGET), allowed=ALLOWED,
                                    resume=SESSION_PLACEHOLDER if turn > 1 and args.dry_run else resume,
                                    prompt=prompt)
             if args.dry_run:
                 c.print_dry_run(label, "sem host", cwd, cmd, "prompt como último argumento", checks)
                 continue
+            fields["before"] = snapshot(project)
             session = c.run_session(cmd, project, log=work / name / "events.jsonl", timeout=1800)
             resume = session.session_id or resume
             report.session(label, "sem host", session)
+            if turn == 1:
+                print(f"  {versions(session)}")
             sessions = fields.setdefault("sessions", []) + [session]
             fields["sessions"] = sessions
             report.apply(checks, c.ctx(session=session, **fields))

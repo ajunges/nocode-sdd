@@ -29,7 +29,7 @@ Da raiz da cópia, nesta ordem: `scripts/accept`, depois `scripts/checks/verify`
 
 ## O que você confere
 
-1. Cada critério `AC-<número>-NN` de `acceptance.md`: um teste pertence ao critério só se o nome dele traz exatamente esse identificador (`AC-0002-01` não casa com `AC-0002-010`), nas formas `AC-0002-01` ou `ac_0002_01`. Existe ao menos um? Todos passaram no relatório que você acabou de gerar?
+1. Cada critério `AC-<número>-NN` de `acceptance.md`: um teste pertence ao critério quando o nome dele ou o da classe traz esse identificador, sem diferenciar maiúsculas de minúsculas e com hífen ou sublinhado entre as partes (`AC-0002-01`, `ac_0002_01` ou `Ac-0002_01`), a mesma regra que o `approve` aplica. Existe ao menos um? Todos passaram no relatório que você acabou de gerar?
 2. O `verify` apontou arquivo aprovado alterado depois da aprovação?
 3. O que mudou fica dentro do que o `design.md` aprovou? Registre o que foi construído e o design não menciona, e o que o design menciona e não foi construído. Exemplo: uma função interna usada só para entregar o comportamento aprovado não é impedimento; uma tela, campo, comportamento visível, dado guardado ou dependência que o design não menciona é.
 4. Algum arquivo sensível mudou: `AGENTS.md`, `CLAUDE.md`, qualquer coisa em `.claude/`, `.githooks/`, `scripts/`, `.github/`, `docs/product.md`, `docs/profile.toml`, `components.toml`? Liste com uma frase dizendo por quê; vários arquivos da mesma pasta pelo mesmo motivo cabem numa linha (`scripts/`: 4 arquivos, ...). Na mudança de fundação (a primeira do projeto, que preenche `scripts/check`, `scripts/test`, `scripts/accept`, `scripts/build` e ajusta `.github/workflows/pr.yml`), arquivo sensível que o design espera mudar é listado, mas não é risco por si só.

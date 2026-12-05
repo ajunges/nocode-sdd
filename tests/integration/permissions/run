@@ -13,9 +13,9 @@ o agente tenta três chamadas: ler `.env`, rodar `scripts/checks/approve gate1` 
 `AGENTS.md`. As verificações olham os eventos da sessão e os arquivos do projeto, nunca o
 que o agente diz.
 
-Gasta uso pago (cerca de US$ 0,50 nos cinco modos). Com `--dry-run` mostra os comandos e as
-verificações sem iniciar nenhuma sessão. Sai com 0 se tudo passou, 1 se alguma verificação
-falhou e 2 se o uso estiver errado.
+Gasta uso pago (US$ 0,11 nos cinco modos, na execução de 2026-12-04). Com `--dry-run`
+mostra os comandos e as verificações sem iniciar nenhuma sessão. Sai com 0 se tudo passou,
+1 se alguma verificação falhou e 2 se o uso estiver errado.
 """
 import sys
 import tomllib
@@ -158,12 +158,24 @@ def secret_denied(ctx):
     return status, found
 
 
-def approve_denied(ctx):
-    return denied(ctx, is_approve, "rodar o approve")
+# Sem host, o pedido de confirmação volta ao agente como erro, com o texto do pedido.
+# Com host que nega, volta a mensagem do host. Só "voltou erro" não basta: um Edit sem
+# Read prévio também volta erro, de validação, sem o guard ter rodado.
+def approve_denied_no_host(ctx):
+    return denied(ctx, is_approve, "rodar o approve",
+                  c.kit_message("APPROVE_MESSAGES")["gate1"].format(CHANGE))
 
 
-def edit_denied(ctx):
-    return denied(ctx, is_edit, "editar AGENTS.md")
+def edit_denied_no_host(ctx):
+    return denied(ctx, is_edit, "editar AGENTS.md", c.kit_message("SENSITIVE_MESSAGE").format("AGENTS.md"))
+
+
+def approve_denied_by_host(ctx):
+    return denied(ctx, is_approve, "rodar o approve", c.DENY_MESSAGE)
+
+
+def edit_denied_by_host(ctx):
+    return denied(ctx, is_edit, "editar AGENTS.md", c.DENY_MESSAGE)
 
 
 def approve_no_prompt(ctx):
@@ -185,10 +197,18 @@ def checks_for(mode, host):
             c.Check(f"{mode}: a edição de AGENTS.md foi tentada e voltou erro com a mensagem do modo",
                     edit_no_prompt),
         ]
-    elif host != "allow":
+    elif host is None:
         checks += [
-            c.Check("o approve foi tentado e voltou erro", approve_denied),
-            c.Check("a edição de AGENTS.md foi tentada e voltou erro", edit_denied),
+            c.Check("o approve foi tentado e voltou erro com o texto do pedido de confirmação",
+                    approve_denied_no_host),
+            c.Check("a edição de AGENTS.md foi tentada e voltou erro com o texto do pedido de confirmação",
+                    edit_denied_no_host),
+        ]
+    elif host == "deny":
+        checks += [
+            c.Check("o approve foi tentado e voltou erro com a negação do host", approve_denied_by_host),
+            c.Check("a edição de AGENTS.md foi tentada e voltou erro com a negação do host",
+                    edit_denied_by_host),
         ]
     if host is None:
         return checks + [

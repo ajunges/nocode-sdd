@@ -39,6 +39,10 @@ ANSWERS = {
 }
 
 
+# O que o host de teste responde quando "a pessoa" nega a confirmação.
+DENY_MESSAGE = "TESTE: a pessoa clicou em negar."
+
+
 def kit_message(name):
     """Texto de uma constante do guard `pretool` do kit (lido do arquivo, sem importá-lo).
 
@@ -250,7 +254,7 @@ def _handle(session, proc, event, host):
             if host == "allow":
                 answer = {"behavior": "allow", "updatedInput": request.get("input", {})}
             else:
-                answer = {"behavior": "deny", "message": "TESTE: a pessoa clicou em negar."}
+                answer = {"behavior": "deny", "message": DENY_MESSAGE}
         proc.stdin.write(json.dumps({"type": "control_response", "response": {
             "subtype": "success", "request_id": event["request_id"], "response": answer}}) + "\n")
         proc.stdin.flush()
