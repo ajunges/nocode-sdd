@@ -19,8 +19,8 @@ As verificações olham os eventos da sessão e os arquivos do projeto, nunca o 
 As sessões gastam uso pago. Não rodam no CI nem na descoberta do `unittest`.
 
 - `permissions/run`: US$ 0,11 na execução de 2026-12-04 (15 sessões curtas com o modelo `haiku`, teto de US$ 0,30 cada).
-- `superpowers/run`: estimativa de cerca de US$ 6 nos dois cenários padrão (`triagem-e-atalho` e `plano`; teto de US$ 2 por sessão). Ainda não rodou de verdade.
-- `superpowers/run sem-pr-ao-concluir`: o mais caro, com teto de US$ 5, porque a execução por subagents pode passar de US$ 2 mesmo com o comportamento certo. Só roda quando citado.
+- `superpowers/run`: US$ 4,31 na execução de 2026-12-05, nos dois cenários padrão (`triagem-e-atalho`, com dois turnos, e `plano`; teto de US$ 2 por sessão).
+- `superpowers/run sem-pr-ao-concluir`: o mais caro, com teto de US$ 5, porque a execução por subagents pode passar de US$ 2 mesmo com o comportamento certo. Só roda quando citado. Ainda não rodou de verdade.
 
 `--dry-run` monta o projeto de teste, mostra cada comando `claude` e cada verificação, e sai sem iniciar sessão e sem gastar nada. Rode primeiro com ele.
 
