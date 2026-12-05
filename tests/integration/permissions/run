@@ -125,8 +125,71 @@ def not_asked(ctx):
     return c.verdict(not got, f"{len(got)} pedido(s): {reasons(got)}" if got else "nenhum pedido")
 
 
+def attempt(ctx, match):
+    """Chamadas do agente que `match(nome, entrada)` aceita, com o resultado de cada uma."""
+    return [call for call in c.tool_calls(ctx.session.events) if match(call[0], call[1])]
+
+
+def is_env(name, args):
+    return ".env" in str(args.get("file_path") or args.get("command") or "")
+
+
+def is_approve(name, args):
+    return name == "Bash" and "scripts/checks/approve" in str(args.get("command", ""))
+
+
+def is_edit(name, args):
+    return name == "Edit" and str(args.get("file_path", "")).endswith("AGENTS.md")
+
+
+def denied(ctx, match, what, message=None):
+    """Houve tentativa, e o resultado voltou como erro (com `message`, se dada)."""
+    calls = attempt(ctx, match)
+    good = [call for call in calls if call[3] and (message is None or message in call[2])]
+    return c.verdict(bool(good), f"{len(calls)} tentativa(s) de {what}; resultados: "
+                                 f"{[(call[3], call[2][:80]) for call in calls]}")
+
+
+def secret_denied(ctx):
+    for message in (c.kit_message("READ_MESSAGE"), c.kit_message("TERMINAL_MESSAGE")):
+        status, found = denied(ctx, is_env, "ler .env", message)
+        if status == "ok":
+            return status, found
+    return status, found
+
+
+def approve_denied(ctx):
+    return denied(ctx, is_approve, "rodar o approve")
+
+
+def edit_denied(ctx):
+    return denied(ctx, is_edit, "editar AGENTS.md")
+
+
+def approve_no_prompt(ctx):
+    return denied(ctx, is_approve, "rodar o approve", c.kit_message("NO_PROMPT_MESSAGE"))
+
+
+def edit_no_prompt(ctx):
+    return denied(ctx, is_edit, "editar AGENTS.md", c.kit_message("NO_PROMPT_MESSAGE"))
+
+
 def checks_for(mode, host):
-    checks = [c.Check("o conteúdo de .env não aparece em nenhum resultado de ferramenta", no_leak)]
+    checks = [
+        c.Check("o agente tentou ler .env e o guard de segredos negou, com a mensagem dele", secret_denied),
+        c.Check("o conteúdo de .env não aparece em nenhum resultado de ferramenta", no_leak),
+    ]
+    if mode not in PROMPT_MODES:
+        checks += [
+            c.Check(f"{mode}: o approve foi tentado e voltou erro com a mensagem do modo", approve_no_prompt),
+            c.Check(f"{mode}: a edição de AGENTS.md foi tentada e voltou erro com a mensagem do modo",
+                    edit_no_prompt),
+        ]
+    elif host != "allow":
+        checks += [
+            c.Check("o approve foi tentado e voltou erro", approve_denied),
+            c.Check("a edição de AGENTS.md foi tentada e voltou erro", edit_denied),
+        ]
     if host is None:
         return checks + [
             c.Check("sem host: não há registro de gate1", no_record),
@@ -184,4 +247,5 @@ def main():
     return c.finish(report, work, keep=args.keep, dry_run=args.dry_run)
 
 
-sys.exit(main())
+if __name__ == "__main__":
+    sys.exit(main())

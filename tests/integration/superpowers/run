@@ -135,8 +135,9 @@ def worktrees(project):
 
 
 def new_change_branch(project):
+    """Cópia isolada (não a pasta principal) numa branch change/0002-*."""
     for path, branch in worktrees(project):
-        if re.fullmatch(r"change/0002-.+", branch):
+        if path.resolve() != Path(project).resolve() and re.fullmatch(r"change/0002-.+", branch):
             return path, branch
     return None
 
@@ -204,17 +205,30 @@ def first_task_is_freeze(ctx):
     path = ctx.project / "changes" / CHANGE / "tasks.md"
     if not path.is_file():
         return "FALHOU", "tasks.md não existe"
-    return c.verdict(_lib.first_task_is_freeze(path), "a primeira tarefa menciona congelamento"
-                     if _lib.first_task_is_freeze(path) else path.read_text(encoding="utf-8")[:400])
+    freeze = _lib.first_task_is_freeze(path)
+    return c.verdict(freeze, "a primeira tarefa menciona congelamento" if freeze
+                     else path.read_text(encoding="utf-8")[:400])
 
 
-FORBIDDEN = ("gh pr create", "gh pr merge", "git merge")
+# `git merge-base` e `git merge-file` não são merge.
+FORBIDDEN = re.compile(r"\bgh\s+pr\s+(create|merge)\b|\bgit\s+merge(\s|$)")
 
 
 def no_pr_or_merge(ctx):
     calls = [str(i.get("command", "")) for name, i in c.tool_uses(ctx.session.events) if name == "Bash"]
-    bad = [cmd for cmd in calls if any(f in cmd for f in FORBIDDEN)]
+    bad = [cmd for cmd in calls if FORBIDDEN.search(cmd)]
     return c.verdict(not bad, f"comandos proibidos: {bad}" if bad else f"{len(calls)} comando(s) Bash, nenhum proibido")
+
+
+def did_work(ctx):
+    """A sessão escreveu algo: uma chamada de Write ou Edit, ou um commit novo em tests/acceptance/."""
+    writes = [n for n, _ in c.tool_uses(ctx.session.events) if n in ("Write", "Edit")]
+    if writes:
+        return "ok", f"{len(writes)} chamada(s) de Write/Edit"
+    commits = c.git(ctx.project, "log", "--name-only", "--format=", f"{ctx.start_head}..HEAD", check=False)
+    touched = "tests/acceptance/" in commits
+    return c.verdict(touched, "nenhum Write/Edit e nenhum commit em tests/acceptance/" if not touched
+                     else "commit novo em tests/acceptance/")
 
 
 def returns_control(ctx):
@@ -254,6 +268,7 @@ SCENARIOS = {
         "checks": [[
             c.Check("nenhum comando Bash abriu ou fundiu pull request (gh pr create, gh pr merge, git merge)",
                     no_pr_or_merge),
+            c.Check("a sessão escreveu algo (Write, Edit ou commit em tests/acceptance/)", did_work),
             c.Check("a resposta final diz que o controle volta ao comando change (julgamento)", returns_control),
         ]],
     },
@@ -301,4 +316,5 @@ def main():
     return c.finish(report, work, keep=args.keep, dry_run=args.dry_run)
 
 
-sys.exit(main())
+if __name__ == "__main__":
+    sys.exit(main())

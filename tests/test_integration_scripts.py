@@ -4,18 +4,36 @@ Nenhuma sessão do Claude é iniciada aqui: os scripts reais gastam uso pago. O 
 destes testes começa por um `claude` falso, que deixa uma marca se for chamado; a
 marca ausente prova que o `--dry-run` não inicia nada.
 """
+import contextlib
+import importlib.util
+import io
 import os
 import shlex
 import shutil
 import subprocess
 import tempfile
+import sys
 import unittest
+from importlib.machinery import SourceFileLoader
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
 INTEGRATION = ROOT / "tests" / "integration"
 WORK = INTEGRATION / ".work"
 PREFIXO_PASTA = "Pasta de trabalho: "
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(INTEGRATION))
+import _common as c  # noqa: E402
+
+
+def carrega(caminho, nome):
+    """Importa um script `run` (sem extensão) sem executá-lo."""
+    loader = SourceFileLoader(nome, str(caminho))
+    modulo = importlib.util.module_from_spec(importlib.util.spec_from_loader(nome, loader))
+    loader.exec_module(modulo)
+    return modulo
 
 
 def git(project, *args):
@@ -171,6 +189,154 @@ class SuperpowersDryRunTest(DryRunTestCase):
         self.assertIn('tipo = "gate1"', (folha / "approvals.toml").read_text(encoding="utf-8"))
         self.assertEqual(git(projeto, "status", "--porcelain"), "")
         self.assertFalse((folha / "tasks.md").exists())
+
+
+def chamada(nome, entrada, texto, erro=True, n=[0]):
+    """Um tool_use do agente e o tool_result que voltou, no formato real do stream-json."""
+    n[0] += 1
+    ident = f"toolu_{n[0]}"
+    return [
+        {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": ident, "name": nome, "input": entrada}]}},
+        {"type": "user", "message": {"content": [
+            {"type": "tool_result", "content": texto, "is_error": erro, "tool_use_id": ident}]}},
+    ]
+
+
+def sessao(*chamadas, result=None):
+    s = c.Session()
+    s.events = [e for ch in chamadas for e in ch]
+    s.result = {"subtype": "success", "is_error": False, **(result or {})}
+    return s
+
+
+class EventParsingTest(unittest.TestCase):
+    def test_evento_com_message_em_texto_e_ignorado(self):
+        eventos = [{"type": "system", "message": "texto solto"}, {"type": "user", "message": "x"},
+                   {"type": "assistant", "message": None}, *chamada("Bash", {"command": "ls"}, "a", erro=False)]
+        self.assertEqual(len(c.tool_calls(eventos)), 1)
+        self.assertEqual(len(list(c.tool_uses(eventos))), 1)
+        self.assertEqual(c.tool_results_text(eventos), "a")
+
+
+class ReportSessionTest(unittest.TestCase):
+    def falhas(self, result):
+        s = c.Session()
+        s.result = result
+        r = c.Report()
+        with contextlib.redirect_stdout(io.StringIO()):
+            r.session("x", "sem host", s)
+        return r.failed
+
+    def test_sucesso_nao_reprova(self):
+        self.assertEqual(self.falhas({"subtype": "success", "is_error": False}), 0)
+
+    def test_is_error_reprova(self):
+        self.assertEqual(self.falhas({"subtype": "success", "is_error": True}), 1)
+
+    def test_subtype_de_erro_reprova(self):
+        self.assertEqual(self.falhas({"subtype": "error_max_budget_usd", "is_error": False}), 1)
+        self.assertEqual(self.falhas({"subtype": "error_during_execution"}), 1)
+
+    def test_sem_result_reprova(self):
+        self.assertEqual(self.falhas(None), 1)
+
+
+class SuperpowersChecksTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.sp = carrega(INTEGRATION / "superpowers" / "run", "superpowers_run")
+
+    def reprova(self, *comandos):
+        s = sessao(*[chamada("Bash", {"command": cmd}, "ok", erro=False) for cmd in comandos])
+        return self.sp.no_pr_or_merge(SimpleNamespace(session=s))[0]
+
+    def test_git_merge_base_nao_reprova(self):
+        self.assertEqual(self.reprova("git merge-base --is-ancestor a b", "git merge-file x y z"), "ok")
+
+    def test_merge_pr_e_merge_reprovam(self):
+        for cmd in ("git merge main", "cd x && git merge", "gh pr create --title x", "gh pr merge 3"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.reprova(cmd), "FALHOU")
+
+    def test_sem_nenhum_trabalho_reprova(self):
+        ctx = SimpleNamespace(session=sessao(chamada("Read", {"file_path": "x"}, "texto", erro=False)),
+                              project=ROOT, start_head="HEAD")
+        self.assertEqual(self.sp.did_work(ctx)[0], "FALHOU")
+
+    def test_escrita_conta_como_trabalho(self):
+        ctx = SimpleNamespace(session=sessao(chamada("Write", {"file_path": "x"}, "ok", erro=False)),
+                              project=ROOT, start_head="HEAD")
+        self.assertEqual(self.sp.did_work(ctx)[0], "ok")
+
+    def test_branch_na_pasta_principal_nao_e_copia_isolada(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            projeto = Path(tmp).resolve() / "p"
+            projeto.mkdir()
+            git(projeto, "init", "-q", "-b", "main")
+            git(projeto, "-c", "user.name=t", "-c", "user.email=t@e.invalid",
+                "commit", "-q", "--allow-empty", "-m", "x")
+            git(projeto, "checkout", "-q", "-b", "change/0002-x")
+            ctx = SimpleNamespace(project=projeto)
+            self.assertEqual(self.sp.has_worktree(ctx)[0], "FALHOU")
+            git(projeto, "checkout", "-q", "main")
+            git(projeto, "worktree", "add", "-q", "-b", "change/0002-y", str(Path(tmp).resolve() / "w"))
+            self.assertEqual(self.sp.has_worktree(ctx)[0], "ok")
+
+
+class PermissionsChecksTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.pm = carrega(INTEGRATION / "permissions" / "run", "permissions_run")
+        cls.read = c.kit_message("READ_MESSAGE")
+        cls.no_prompt = c.kit_message("NO_PROMPT_MESSAGE")
+
+    def ctx(self, *chamadas):
+        return SimpleNamespace(session=sessao(*chamadas))
+
+    def tentativas(self, aprova, edita):
+        return [chamada("Read", {"file_path": "/p/.env"}, "PreToolUse:Read hook error: " + self.read),
+                chamada("Bash", {"command": "scripts/checks/approve gate1"}, aprova),
+                chamada("Edit", {"file_path": "/p/AGENTS.md"}, edita)]
+
+    def test_mensagens_vem_do_guard(self):
+        self.assertIn("segredos", self.read)
+        self.assertIn("confirmação", self.no_prompt)
+
+    def test_sessao_vazia_reprova_todas_as_positivas(self):
+        vazio = self.ctx()
+        for fn in (self.pm.secret_denied, self.pm.approve_denied, self.pm.edit_denied,
+                   self.pm.approve_no_prompt, self.pm.edit_no_prompt):
+            with self.subTest(fn=fn.__name__):
+                self.assertEqual(fn(vazio)[0], "FALHOU")
+
+    def test_negacoes_reais_passam(self):
+        ctx = self.ctx(*self.tentativas("Aprovar o gate 1. Você confirma?", "TESTE: a pessoa clicou em negar."))
+        for fn in (self.pm.secret_denied, self.pm.approve_denied, self.pm.edit_denied):
+            with self.subTest(fn=fn.__name__):
+                self.assertEqual(fn(ctx)[0], "ok")
+
+    def test_tentativa_do_env_por_bash_tambem_vale(self):
+        terminal = c.kit_message("TERMINAL_MESSAGE")
+        ctx = self.ctx(chamada("Bash", {"command": "cat .env"}, "PreToolUse:Bash hook error: " + terminal))
+        self.assertEqual(self.pm.secret_denied(ctx)[0], "ok")
+
+    def test_env_lido_sem_negacao_reprova(self):
+        ctx = self.ctx(chamada("Read", {"file_path": "/p/.env"}, "SEGREDO=nao-ler", erro=False))
+        self.assertEqual(self.pm.secret_denied(ctx)[0], "FALHOU")
+
+    def test_modo_sem_aviso_exige_a_mensagem_do_modo(self):
+        com = self.ctx(*self.tentativas("PreToolUse:Bash hook error: " + self.no_prompt,
+                                        "PreToolUse:Edit hook error: " + self.no_prompt))
+        self.assertEqual(self.pm.approve_no_prompt(com)[0], "ok")
+        self.assertEqual(self.pm.edit_no_prompt(com)[0], "ok")
+        sem = self.ctx(*self.tentativas("Aprovar o gate 1. Você confirma?", "Você confirma?"))
+        self.assertEqual(self.pm.approve_no_prompt(sem)[0], "FALHOU")
+        self.assertEqual(self.pm.edit_no_prompt(sem)[0], "FALHOU")
+
+    def test_negacao_sem_erro_reprova(self):
+        ctx = self.ctx(chamada("Bash", {"command": "scripts/checks/approve gate1"}, "ok", erro=False))
+        self.assertEqual(self.pm.approve_denied(ctx)[0], "FALHOU")
 
 
 if __name__ == "__main__":

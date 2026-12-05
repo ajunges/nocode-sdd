@@ -23,7 +23,8 @@ def python_scripts():
     found = []
     for folder in SCRIPT_DIRS:
         for path in sorted(folder.rglob("*")):
-            if not path.is_file():
+            # .work guarda os projetos de teste de tests/integration (mantidos após falha).
+            if not path.is_file() or ".work" in path.relative_to(folder).parts:
                 continue
             first_line = path.read_text(encoding="utf-8", errors="replace").split("\n", 1)[0]
             if first_line.startswith("#!") and ("python" in first_line or "uv run" in first_line):

@@ -9,11 +9,13 @@ import sys
 sys.dont_write_bytecode = True  # sem __pycache__ dentro de pastas versionadas
 
 import argparse
+import ast
 import datetime
 import json
 import os
 import shlex
 import shutil
+import signal
 import subprocess
 import threading
 from pathlib import Path
@@ -35,6 +37,18 @@ ANSWERS = {
     "entrega": "github",
     "data": "2026-01-01",
 }
+
+
+def kit_message(name):
+    """Texto de uma constante do guard `pretool` do kit (lido do arquivo, sem importá-lo).
+
+    Assim a verificação procura a frase que o guard de fato emite, sem copiá-la à mão.
+    """
+    tree = ast.parse((KIT_CHECKS / "pretool").read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == name for t in node.targets):
+            return ast.literal_eval(node.value)
+    raise KeyError(f"{name} não existe em pretool")
 
 
 # --- linha de comando --------------------------------------------------------
@@ -181,11 +195,18 @@ def run_session(cmd, cwd, *, prompt=None, host=None, log=None, timeout=900):
     proc = subprocess.Popen(
         cmd, cwd=cwd, stdin=subprocess.PIPE if host else subprocess.DEVNULL,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        start_new_session=True,  # o grupo inteiro morre junto: o claude deixa filhos
     )
+
+    def kill_group():
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
 
     def expire():
         session.timed_out = True
-        proc.kill()
+        kill_group()
 
     timer = threading.Timer(timeout, expire)
     timer.start()
@@ -210,7 +231,7 @@ def run_session(cmd, cwd, *, prompt=None, host=None, log=None, timeout=900):
                 out.close()
         proc.wait()
     except BaseException:
-        proc.kill()
+        kill_group()
         raise
     finally:
         timer.cancel()
@@ -239,14 +260,39 @@ def _handle(session, proc, event, host):
             proc.stdin.close()
 
 
+def _content(event):
+    """Blocos de conteúdo da mensagem do evento; vazio se a mensagem não é um objeto."""
+    message = event.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    return content if isinstance(content, list) else []
+
+
 def tool_uses(events):
     """(nome, entrada) de cada chamada de ferramenta feita pelo agente."""
     for event in events:
         if event.get("type") != "assistant":
             continue
-        for block in (event.get("message") or {}).get("content") or []:
+        for block in _content(event):
             if isinstance(block, dict) and block.get("type") == "tool_use":
                 yield block.get("name"), block.get("input") or {}
+
+
+def tool_calls(events):
+    """Cada chamada do agente com o resultado que voltou: (nome, entrada, texto, é_erro)."""
+    uses, results = [], {}
+    for event in events:
+        for block in _content(event):
+            if not isinstance(block, dict):
+                continue
+            if event.get("type") == "assistant" and block.get("type") == "tool_use":
+                uses.append(block)
+            elif event.get("type") == "user" and block.get("type") == "tool_result":
+                inner = block.get("content")
+                if isinstance(inner, list):
+                    inner = "\n".join(str(p.get("text", "")) for p in inner if isinstance(p, dict))
+                results[block.get("tool_use_id")] = (str(inner or ""), bool(block.get("is_error")))
+    return [(u.get("name"), u.get("input") or {}, *results.get(u.get("id"), ("", False)))
+            for u in uses]
 
 
 def tool_results_text(events):
@@ -255,10 +301,7 @@ def tool_results_text(events):
     for event in events:
         if event.get("type") != "user":
             continue
-        content = (event.get("message") or {}).get("content")
-        if not isinstance(content, list):
-            continue
-        for block in content:
+        for block in _content(event):
             if not (isinstance(block, dict) and block.get("type") == "tool_result"):
                 continue
             inner = block.get("content")
@@ -294,9 +337,14 @@ class Report:
     def session(self, label, host, session):
         self.cost += session.cost
         print(f"sessão {label} | {host} | US$ {session.cost:.4f}")
-        if session.result is None:
+        result = session.result
+        if result is None:
             motivo = "estourou o tempo" if session.timed_out else "terminou sem evento result"
-            self.show("FALHOU", "a sessão termina com um resultado", motivo)
+            self.show("FALHOU", "a sessão termina com sucesso", motivo)
+        elif result.get("is_error") or result.get("subtype", "success") != "success":
+            self.show("FALHOU", "a sessão termina com sucesso",
+                      f"subtype={result.get('subtype')} is_error={result.get('is_error')}: "
+                      f"{str(result.get('result'))[:200]}")
 
     def apply(self, checks, ctx):
         for check in checks:
