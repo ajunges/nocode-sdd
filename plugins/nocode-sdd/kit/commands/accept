@@ -1,0 +1,10 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 André Junges
+# Roda os testes de aceite e grava o relatório em reports/acceptance.xml.
+set -eu
+cd "$(dirname "$0")/.."
+# nocode-sdd: nao-configurado
+
+echo "AVISO: scripts/accept ainda não roda os testes de aceite. Isso é preenchido na mudança de fundação." >&2
+exit 0

@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 André Junges
+# Verificações rápidas do projeto; roda também a integridade das aprovações.
+set -eu
+cd "$(dirname "$0")/.."
+# nocode-sdd: nao-configurado
+
+codigo=0
+scripts/checks/verify || codigo=$?
+echo "AVISO: scripts/check ainda não confere o projeto. Isso é preenchido na mudança de fundação." >&2
+exit "$codigo"

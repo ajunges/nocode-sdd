@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 André Junges
+# Verificações de todo pull request e de todo envio à branch principal.
+name: pr
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verificacoes:
+    name: verificações
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Verificações rápidas
+        run: scripts/check
+      - name: Testes
+        run: scripts/test
+      - name: Testes de aceite
+        run: scripts/accept
+      - name: Construção
+        run: scripts/build
+      - name: Integridade das aprovações e da entrega
+        run: scripts/checks/verify --entrega

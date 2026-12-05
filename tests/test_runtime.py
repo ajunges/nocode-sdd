@@ -10,7 +10,11 @@ ROOT = Path(__file__).resolve().parent.parent
 PYTHON_VERSION_FILE = ROOT / ".python-version"
 UV_SHEBANG = "#!/usr/bin/env -S uv run --script"
 # Pastas com scripts executáveis: os do repositório e os do kit.
-SCRIPT_DIRS = [ROOT / "scripts", ROOT / "plugins" / "nocode-sdd" / "kit"]
+SCRIPT_DIRS = [
+    ROOT / "scripts",
+    ROOT / "plugins" / "nocode-sdd" / "kit",
+    ROOT / "plugins" / "nocode-sdd" / "scripts",
+]
 
 
 def python_scripts():

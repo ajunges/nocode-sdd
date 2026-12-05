@@ -1,0 +1,9 @@
+# Segredos
+.env
+.env.*
+!.env.example
+
+# Gerados
+reports/
+.claude/worktrees/
+__pycache__/

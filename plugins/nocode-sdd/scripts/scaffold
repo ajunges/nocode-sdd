@@ -1,0 +1,158 @@
+#!/usr/bin/env -S uv run --script
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 André Junges
+# /// script
+# requires-python = "==3.14.*"
+# dependencies = []
+# ///
+"""Gera a árvore mínima de um projeto NoCode SDD a partir do kit do plugin.
+
+Uso:
+    scaffold --dest <pasta> --answers <arquivo.json>
+
+O arquivo de respostas traz `nome`, `proposito`, `publico`, `nunca_faz` e
+`entrega` (só "github" nesta fase), e opcionalmente `data` (AAAA-MM-DD; padrão,
+hoje). O destino precisa estar vazio. O script gera tudo numa pasta temporária
+ao lado do destino e só então move; se algo falhar antes, o destino fica como
+estava. A saída é um caminho relativo por linha, em ordem alfabética.
+
+Saída: 0 gerou; 1 destino com conteúdo; 2 respostas inválidas; 3 falha ao gerar.
+"""
+import argparse
+import datetime
+import json
+import re
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+KIT = Path(__file__).resolve().parent.parent / "kit"
+
+# (origem no kit, destino no projeto, modo). Lista explícita: um
+# arquivo novo do kit só é copiado depois de entrar aqui, e um teste confere que
+# nenhum ficou de fora.
+KIT_FILES = [
+    ("checks/_lib.py", "scripts/checks/_lib.py", 0o644),
+    ("checks/guard", "scripts/checks/guard", 0o755),
+    ("checks/pretool", "scripts/checks/pretool", 0o755),
+    ("checks/stop", "scripts/checks/stop", 0o755),
+    ("checks/approve", "scripts/checks/approve", 0o755),
+    ("checks/freeze", "scripts/checks/freeze", 0o755),
+    ("checks/archive", "scripts/checks/archive", 0o755),
+    ("checks/verify", "scripts/checks/verify", 0o755),
+    ("commands/check", "scripts/check", 0o755),
+    ("commands/test", "scripts/test", 0o755),
+    ("commands/accept", "scripts/accept", 0o755),
+    ("commands/build", "scripts/build", 0o755),
+    ("templates/AGENTS.md", "AGENTS.md", 0o644),
+    ("templates/CLAUDE.md", "CLAUDE.md", 0o644),
+    ("templates/README.md", "README.md", 0o644),
+    ("templates/product.md", "docs/product.md", 0o644),
+    ("templates/profile.toml", "docs/profile.toml", 0o644),
+    ("templates/settings.json", ".claude/settings.json", 0o644),
+    ("templates/gitignore", ".gitignore", 0o644),
+    ("templates/env.example", ".env.example", 0o644),
+    ("templates/pr.yml", ".github/workflows/pr.yml", 0o644),
+]
+
+REQUIRED = ("nome", "proposito", "publico", "nunca_faz", "entrega")
+
+
+class Refusal(Exception):
+    def __init__(self, message, code):
+        super().__init__(message)
+        self.code = code
+
+
+def load_answers(path):
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise Refusal(f"Não consegui ler as respostas em {path}: {error}", 2)
+    if not isinstance(data, dict):
+        raise Refusal("As respostas devem ser um objeto JSON.", 2)
+    answers = {}
+    for key in REQUIRED:
+        value = data.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise Refusal(f"Resposta '{key}' faltando ou vazia: informe um texto.", 2)
+        answers[key] = value.strip()
+    if "\n" in answers["nome"] or "\r" in answers["nome"]:
+        raise Refusal("Resposta 'nome' inválida: use uma só linha.", 2)
+    if answers["entrega"] != "github":
+        raise Refusal("Resposta 'entrega' inválida: nesta fase só existe \"github\".", 2)
+    date = data.get("data")
+    if date is None:
+        date = datetime.date.today().isoformat()
+    try:
+        valid = isinstance(date, str) and datetime.date.fromisoformat(date).isoformat() == date
+    except ValueError:
+        valid = False
+    if not valid:
+        raise Refusal("Resposta 'data' inválida: use o formato AAAA-MM-DD.", 2)
+    answers["data"] = date
+    return answers
+
+
+def check_destination(dest):
+    if dest.exists() and not dest.is_dir():
+        raise Refusal(f"{dest} existe e não é uma pasta.", 1)
+    found = sorted(p.name for p in dest.iterdir() if p.name != ".DS_Store") if dest.exists() else []
+    if found:
+        raise Refusal(f"A pasta {dest} não está vazia. Encontrei: {', '.join(found)}.", 1)
+
+
+MARKERS = re.compile(r"\{\{(nome|proposito|publico|nunca_faz|entrega|data)\}\}")
+
+
+def render(text, answers):
+    # Uma única passada sobre o modelo: o texto de uma resposta nunca é
+    # substituído de novo, mesmo que contenha outro marcador.
+    return MARKERS.sub(lambda match: answers[match.group(1)], text)
+
+
+def generate(target, answers):
+    for source, destination, mode in KIT_FILES:
+        content = (KIT / source).read_bytes()
+        if source.startswith("templates/"):
+            content = render(content.decode("utf-8"), answers).encode("utf-8")
+        path = target / destination
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+        path.chmod(mode)
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("--dest", required=True, type=Path)
+    parser.add_argument("--answers", required=True, type=Path)
+    args = parser.parse_args(argv)
+    try:
+        answers = load_answers(args.answers)
+        dest = args.dest.resolve()
+        check_destination(dest)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        # Ao lado do destino, para os movimentos finais ficarem no mesmo sistema de arquivos.
+        temp = Path(tempfile.mkdtemp(prefix=f".{dest.name}-scaffold-", dir=dest.parent))
+        try:
+            generate(temp, answers)
+            dest.mkdir(exist_ok=True)
+            for entry in sorted(temp.iterdir()):
+                shutil.move(str(entry), str(dest / entry.name))
+        finally:
+            shutil.rmtree(temp, ignore_errors=True)
+    except OSError as error:
+        print(f"Não foi possível gerar o projeto: {error}. Nada foi criado em {args.dest}.",
+              file=sys.stderr)
+        return 3
+    except Refusal as refusal:
+        print(refusal, file=sys.stderr)
+        return refusal.code
+    for destination in sorted(item[1] for item in KIT_FILES):
+        print(destination)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

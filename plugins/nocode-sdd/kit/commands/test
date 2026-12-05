@@ -1,0 +1,10 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 André Junges
+# Roda todos os testes do projeto, menos os de aceite.
+set -eu
+cd "$(dirname "$0")/.."
+# nocode-sdd: nao-configurado
+
+echo "AVISO: scripts/test ainda não roda testes. Isso é preenchido na mudança de fundação." >&2
+exit 0
