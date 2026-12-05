@@ -99,6 +99,19 @@ class SkillsTest(unittest.TestCase):
         for marcador in ("AGENTS.md", "scripts/checks/guard", "docs/profile.toml", "git remote"):
             self.assertIn(marcador, passo2)
 
+    def test_setup_trata_como_vazia_a_pasta_claude_sem_arquivos(self):
+        passo2 = self.secoes_do_setup()[2]
+        self.assertIn("`.claude`", passo2)
+        self.assertIn("find .claude -type f", passo2)
+
+    def test_skills_distinguem_a_area_protegida_do_aplicativo_das_protecoes_do_projeto(self):
+        for skill in ("setup", "change"):
+            with self.subTest(skill=skill):
+                texto = (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
+                regras = texto.split("\n## 1. ", 1)[0]
+                self.assertIn("área protegida", regras)
+                self.assertIn("de novo fora da área protegida", regras)
+
     def test_setup_configura_identidade_do_git_so_no_repositorio(self):
         texto = (SKILLS / "setup" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("git config user.name", self.secoes_do_setup()[5])

@@ -95,12 +95,31 @@ def load_answers(path):
     return answers
 
 
+def only_folders(path):
+    return path.is_dir() and not path.is_symlink() and all(only_folders(p) for p in path.iterdir())
+
+
+def ignorable(path):
+    # O macOS cria .DS_Store; o aplicativo Desktop cria .claude, só com pastas
+    # vazias, ao abrir a sessão. Nenhum dos dois é conteúdo da pessoa.
+    return path.name == ".DS_Store" or (path.name == ".claude" and only_folders(path))
+
+
 def check_destination(dest):
     if dest.exists() and not dest.is_dir():
         raise Refusal(f"{dest} existe e não é uma pasta.", 1)
-    found = sorted(p.name for p in dest.iterdir() if p.name != ".DS_Store") if dest.exists() else []
+    found = sorted(p.name for p in dest.iterdir() if not ignorable(p)) if dest.exists() else []
     if found:
         raise Refusal(f"A pasta {dest} não está vazia. Encontrei: {', '.join(found)}.", 1)
+
+
+def move_into(source, target):
+    # Pasta que já existe no destino (.claude) recebe o conteúdo; não é substituída.
+    if source.is_dir() and target.is_dir():
+        for child in sorted(source.iterdir()):
+            move_into(child, target / child.name)
+    else:
+        shutil.move(str(source), str(target))
 
 
 MARKERS = re.compile(r"\{\{(nome|proposito|publico|nunca_faz|entrega|data)\}\}")
@@ -139,7 +158,7 @@ def main(argv):
             generate(temp, answers)
             dest.mkdir(exist_ok=True)
             for entry in sorted(temp.iterdir()):
-                shutil.move(str(entry), str(dest / entry.name))
+                move_into(entry, dest / entry.name)
         finally:
             shutil.rmtree(temp, ignore_errors=True)
     except OSError as error:

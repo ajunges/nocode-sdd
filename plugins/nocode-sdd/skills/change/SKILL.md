@@ -16,6 +16,7 @@ Regras que valem do início ao fim:
 - Antes de qualquer passo em que o aplicativo vai pedir a confirmação da pessoa, diga em uma frase qual será o pedido e por quê.
 - Se a pessoa negar a confirmação, nada foi gravado: não repita o comando; pergunte o que ela quer mudar e volte ao passo que trata disso.
 - Quando uma proteção recusar uma ação, diga à pessoa, sem jargão, o que foi recusado e o que resolve. Nunca procure outro jeito de fazer a ação recusada. A exceção é a recusa do `approve` pela forma ou pelo lugar: rode de novo o mesmo comando, sozinho, da raiz da cópia da mudança, exatamente como está escrito aqui. Se a mensagem disser que o modo de permissão não mostra o aviso, peça que ela troque para Manual, Aceitar edições ou Automático e repita.
+- A área protegida em que o aplicativo roda os comandos não é uma proteção do projeto. Quando ela bloquear uma leitura ou escrita (a mensagem costuma dizer que a operação não é permitida, sem nenhuma das frases dos guards), avise a pessoa, em uma frase, de que o aplicativo pode pedir a confirmação dela, e rode o mesmo comando de novo fora da área protegida. Costuma acontecer com o `gh`, com o `git push` e com os comandos de `scripts/`.
 - Se um passo falhar, pare e diga o que falhou. Não avance sobre ele.
 
 ## 1. Conferir as pré-condições
