@@ -121,11 +121,13 @@ def check_gate2(root, folder, records, number):
     report_md = folder / "report.md"
     if not report_md.is_file():
         problems.append("Falta o report.md na pasta da mudança.")
-    elif NO_BLOCKERS not in [line.strip() for line in read_text(report_md).splitlines()]:
-        problems.append(
-            f"O report.md não traz a linha \"{NO_BLOCKERS}\": "
-            "resolva os impedimentos e atualize o relatório."
-        )
+    else:
+        lines = [line.strip() for line in read_text(report_md).splitlines() if line.strip()]
+        if not lines or lines[-1] != NO_BLOCKERS:
+            problems.append(
+                f"O report.md lista impedimentos ou não termina com a linha \"{NO_BLOCKERS}\": "
+                "o trabalho volta para a implementação; resolva os impedimentos e atualize o relatório."
+            )
     if frozen:
         problems += check_tests(root, frozen)
     files = {rel(root, report_md): lib.sha256_of(report_md)} if report_md.is_file() else {}

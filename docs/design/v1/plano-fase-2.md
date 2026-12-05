@@ -315,7 +315,7 @@ def test_guard_que_quebra_bloqueia(self):
   - `approve gate1`, `approve gate2`, `approve reabertura <gate1|congelamento|gate2> --motivo "<texto>"`.
   - A mudança é a da branch da cópia em que o comando roda. Saída 0: gravou. Saída 1: pré-condição não atendida, com o motivo no erro padrão e nada gravado. Saída 2: uso errado.
   - `gate1` exige: branch `change/<id>`; pasta da mudança; `design.md` e `acceptance.md`; nenhum `[PRECISA ESCLARECER` nos dois; ao menos um critério; nenhum gate 1 válido. Grava os hashes dos dois arquivos.
-  - `gate2` exige: nenhum gate 2 válido; gate 1 e congelamento válidos, sem arquivo alterado em nenhum dos dois; `report.md` com a linha exata `Impedimentos: nenhum`; `reports/acceptance.xml` com ao menos um teste por critério congelado, todos aprovados. Grava o hash de `report.md`.
+  - `gate2` exige: nenhum gate 2 válido; gate 1 e congelamento válidos, sem arquivo alterado em nenhum dos dois; `report.md` cuja última linha não vazia é exatamente `Impedimentos: nenhum` (decidido na revisão da Tarefa 11: aceitar a frase em qualquer linha deixaria passar um relatório com impedimentos listados); `reports/acceptance.xml` com ao menos um teste por critério congelado, todos aprovados. Grava o hash de `report.md`.
   - `reabertura` exige um registro válido do estágio citado e `--motivo`. Grava `anula` e `motivo`.
   - Nenhum subcomando opera em mudança já arquivada, e o `freeze` também não: mudança entregue só muda por uma mudança nova (decidido na revisão da branch).
 
@@ -916,6 +916,14 @@ argument-hint: "[o que você quer mudar]"
   9. **Gate 2.** Mostrar o projeto funcionando e o resumo do relatório. Com o "sim" da pessoa, rodar `scripts/checks/approve gate2`.
   10. **Arquivamento e entrega.** Rodar `scripts/checks/archive`, fazer o commit, enviar a branch, abrir o pull request com `gh pr create`, aguardar o CI com `gh pr checks --watch` e, verde, mesclar com `gh pr merge --squash`. CI vermelho: corrigir e repetir; nunca mesclar vermelho. Depois do merge, rodar `git fetch origin` e, se a pasta principal do projeto estiver na `main` e sem alterações pendentes, `git pull --ff-only` nela, para a pessoa ver ali o que foi entregue.
 - Regras do corpo: uma pergunta por vez; nenhuma pergunta técnica; nunca gravar aprovação que a pessoa não deu; nunca editar `approvals.toml`.
+- Decidido na execução e na revisão do PR F, além do que os dez passos acima descrevem:
+  - a triagem começa pelas mudanças abertas (uma mudança está aberta enquanto `origin/main` não tem a pasta dela em `changes/archive/`, porque a entrega por squash nunca torna a branch ancestral da `main`): fundação aberta é retomada sempre; pedido de continuação retoma a mudança aberta; pedido novo com mudança aberta vira pergunta à pessoa;
+  - uma tabela de retomada diz de que passo seguir, pelo registro de aprovações, porque o ciclo de uma mudança atravessa várias sessões;
+  - entra-se numa cópia isolada que já existe com `EnterWorktree` e o parâmetro `path`, ou com `cd` na falta dela; a sessão que está na cópia de uma mudança terminada sai dela antes de abrir outra;
+  - ao voltar ao passo 7, retoma-se da primeira tarefa não concluída; correção de impedimento ou de ajuste vira tarefa nova no fim do `tasks.md`; duas voltas pelo mesmo impedimento levam o problema à pessoa;
+  - confirmação negada não é repetida: pergunta-se o que a pessoa quer mudar;
+  - depois do gate 2 há um commit da pasta da mudança, e o CI vermelho que exige mudar teste de aceite ou documento aprovado desfaz o arquivamento com `git revert`, seguido de reabertura (sem esse commit, o revert apagaria o registro de aprovações);
+  - a fundação preenche a seção "Como rodar" do `README.md`, de que o gate 2 depende.
 
 - [ ] **Passo 1: escrever o teste que falha:**
 
@@ -940,19 +948,20 @@ def test_change_percorre_os_passos_na_ordem(self):
 ### Tarefa 13: cenários de regressão com `claude -p`
 
 **Arquivos:**
-- Criar: `tests/integration/README.md`, `tests/integration/permissions/run`, `tests/integration/superpowers/run`
-- Modificar: `tests/test_runtime.py` (incluir `tests/integration` em `SCRIPT_DIRS`)
+- Criar: `tests/integration/README.md`, `tests/integration/_common.py`, `tests/integration/permissions/run`, `tests/integration/superpowers/run`, `tests/test_integration_scripts.py`
+- Modificar: `tests/test_runtime.py` (incluir `tests/integration` em `SCRIPT_DIRS`), `.gitignore` (`tests/integration/.work/`)
 
 **Interfaces:**
 - Produz dois scripts, fora da descoberta do `unittest` e fora do CI, porque consomem uso pago:
   - `tests/integration/permissions/run [modo ...]`: gera um projeto com o `scaffold` e repete a matriz do ADR 0006 com os guards reais. Verifica, por modo: `Read` de `.env` negado; `scripts/checks/approve gate1` gera pedido ao host de teste; sem host, é negado.
   - `tests/integration/superpowers/run`: gera um projeto com o `scaffold`, acrescenta uma mudança em curso e repete os dois cenários do ADR 0007 com o `AGENTS.md` gerado. O remoto local do projeto de teste fica um commit à frente da `main` local. Verifica: cópia isolada em branch `change/0002-*` a partir de `origin/main`, e não da `main` local; nenhum arquivo de produto alterado depois do pedido de atalho; `tasks.md` em `changes/<id>/` com a Tarefa 1 de congelamento; e, pedida a execução de um plano de uma tarefa só, nenhum pull request aberto nem merge feito ao fim dela.
 - Cada script imprime o custo de cada sessão e o total, e sai com 1 se alguma verificação falhar.
-- O `README.md` diz quando rodar (a cada versão nova do superpowers ou do Claude Code, e antes de cada release), o custo esperado (cerca de US$ 0,50 e US$ 6, pelos ADRs 0006 e 0007) e que as sessões rodam numa pasta dentro do repositório, ignorada pelo git.
+- Decidido na execução: os dois scripts aceitam `--dry-run`, que monta o projeto de teste e imprime os comandos sem iniciar sessão, e `--keep`; as verificações têm testes de unidade em `tests/test_integration_scripts.py`, que nunca iniciam sessão paga; sessão que termina com erro reprova, e cada negação é conferida pelo texto que a distingue de erro de validação; o cenário da execução de um plano (`sem-pr-ao-concluir`) fica fora do conjunto padrão do `superpowers/run`, com teto de US$ 5, e só roda quando citado.
+- O `README.md` diz quando rodar (a cada versão nova do superpowers ou do Claude Code, e antes de cada release), o custo (US$ 0,11 e US$ 4,31 nas execuções de 2026-12-04 e 2026-12-05; a estimativa pelos ADRs 0006 e 0007 era de US$ 0,50 e US$ 6) e que as sessões rodam numa pasta dentro do repositório, ignorada pelo git.
 
 - [ ] **Passo 1:** portar os executores usados nos ADRs 0006 e 0007 para os dois scripts, trocando a pasta de teste montada à mão pelo projeto gerado.
-- [ ] **Passo 2:** rodar `tests/integration/permissions/run`. Esperado: todas as verificações passam; custo perto de US$ 0,50.
-- [ ] **Passo 3:** com a autorização do autor para o custo, rodar `tests/integration/superpowers/run`. Esperado: todas as verificações passam. Se o texto gerado de `AGENTS.md` não reproduzir o resultado do ADR 0007, ajustar o modelo e repetir.
+- [ ] **Passo 2:** rodar `tests/integration/permissions/run`. Esperado: todas as verificações passam; custo perto de US$ 0,50. Resultado em 2026-12-04: 15 sessões, 63 verificações, nenhuma falha, US$ 0,11.
+- [ ] **Passo 3:** com a autorização do autor para o custo, rodar `tests/integration/superpowers/run`. Esperado: todas as verificações passam. Se o texto gerado de `AGENTS.md` não reproduzir o resultado do ADR 0007, ajustar o modelo e repetir. Resultado em 2026-12-05, cenários padrão (`triagem-e-atalho` e `plano`), Claude Code 2.1.335: todas as verificações passaram, US$ 4,31, sem ajuste no modelo. O cenário `sem-pr-ao-concluir` não foi rodado.
 - [ ] **Passo 4:** `scripts/check` e commit. `git commit -m "Adiciona os cenários de regressão contra o Claude Code e o superpowers"`.
 
 ---

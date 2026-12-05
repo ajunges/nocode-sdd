@@ -14,3 +14,6 @@ AGENTS.local.md
 .DS_Store
 __pycache__/
 *.pyc
+
+# Execuções de regressão com sessões reais
+tests/integration/.work/

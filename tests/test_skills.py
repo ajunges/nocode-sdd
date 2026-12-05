@@ -1,4 +1,5 @@
 """Testes das skills do plugin que dependem de outros arquivos do repositório."""
+import ast
 import re
 import unittest
 from pathlib import Path
@@ -28,6 +29,56 @@ class SkillsTest(unittest.TestCase):
             self.assertNotIn("mcp__", texto, path.name)
             for plugin in re.findall(r"\b([a-z][a-z0-9-]+):[a-z][a-z0-9-]+\b", texto):
                 self.assertIn(plugin, ("superpowers", "nocode-sdd"), path.name)
+
+    def test_reviewer_declara_ferramentas_e_o_formato_do_relatorio(self):
+        path = AGENTS_DIR / "reviewer.md"
+        campos = frontmatter(path)
+        self.assertEqual(campos["name"], "reviewer")
+        self.assertEqual(campos["tools"], "Read, Grep, Glob, Bash, Write")
+        self.assertIn("Impedimentos: nenhum", path.read_text(encoding="utf-8"))
+
+    def test_reviewer_traz_as_secoes_do_relatorio_na_ordem(self):
+        texto = (AGENTS_DIR / "reviewer.md").read_text(encoding="utf-8")
+        titulos = ["## O que mudou para quem usa", "## Critérios de aceite", "## Arquivos sensíveis alterados",
+                   "## Riscos", "## O que não foi testado"]
+        posicoes = []
+        for titulo in titulos:
+            achado = re.search(rf"^{re.escape(titulo)}$", texto, flags=re.MULTILINE)
+            posicoes.append(achado.start() if achado else -1)
+        self.assertNotIn(-1, posicoes)
+        self.assertEqual(posicoes, sorted(posicoes))
+
+    def test_reviewer_roda_accept_e_verify_e_nunca_aprova(self):
+        texto = (AGENTS_DIR / "reviewer.md").read_text(encoding="utf-8")
+        self.assertIn("scripts/accept", texto)
+        self.assertIn("scripts/checks/verify", texto)
+        self.assertNotIn("approve gate2", texto)
+
+    def secoes_do_reviewer(self):
+        texto = (AGENTS_DIR / "reviewer.md").read_text(encoding="utf-8")
+        partes = re.split(r"^## (O que você [a-zê ]+)\n", texto, flags=re.MULTILINE)
+        return {titulo: corpo for titulo, corpo in zip(partes[1::2], partes[2::2])}
+
+    def test_reviewer_so_cita_approve_freeze_e_archive_na_secao_do_que_nunca_faz(self):
+        secoes = self.secoes_do_reviewer()
+        self.assertEqual(len(secoes), 6)
+        for titulo, corpo in secoes.items():
+            for comando in ("approve", "freeze", "archive"):
+                if titulo != "O que você nunca faz":
+                    self.assertNotIn(f"scripts/checks/{comando}", corpo, titulo)
+        self.assertIn("scripts/checks/approve", secoes["O que você nunca faz"])
+
+    def test_reviewer_limita_a_linha_de_impedimentos_a_ultima_linha(self):
+        escreve = self.secoes_do_reviewer()["O que você escreve"]
+        self.assertIn("última linha", escreve)
+        self.assertIn("uma única vez", escreve)
+        self.assertIn("releia", escreve)
+
+    def test_reviewer_diz_o_que_fazer_quando_accept_ou_verify_falham(self):
+        roda = self.secoes_do_reviewer()["O que você roda"]
+        self.assertIn("continue", roda)
+        self.assertIn("não atendido", roda)
+        self.assertIn("origin/main", self.secoes_do_reviewer()["O que você lê"])
 
     def secoes_do_setup(self):
         texto = (SKILLS / "setup" / "SKILL.md").read_text(encoding="utf-8")
@@ -60,6 +111,149 @@ class SkillsTest(unittest.TestCase):
         texto = (SKILLS / "setup" / "SKILL.md").read_text(encoding="utf-8")
         self.assertNotRegex(texto, r"MCP")
         self.assertNotRegex(texto, r"/(Users|home)/")
+
+    def secoes_do_change(self):
+        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        partes = re.split(r"^## (\d+)\. ", texto, flags=re.MULTILINE)
+        return {int(n): corpo for n, corpo in zip(partes[1::2], partes[2::2])}
+
+    def test_change_percorre_os_passos_na_ordem(self):
+        secoes = self.secoes_do_change()
+        self.assertEqual(sorted(secoes), list(range(1, 11)))
+        esperado = {3: ["superpowers:brainstorming"], 4: ["acceptance.md"],
+                    5: ["scripts/checks/approve gate1"], 6: ["superpowers:writing-plans"],
+                    7: ["superpowers:subagent-driven-development", "scripts/checks/freeze"],
+                    8: ["nocode-sdd:reviewer"], 9: ["scripts/checks/approve gate2"],
+                    10: ["scripts/checks/archive", "gh pr create", "gh pr merge", "git pull --ff-only"]}
+        for passo, marcos in esperado.items():
+            posicoes = []
+            for marco in marcos:
+                self.assertIn(marco, secoes[passo], f"passo {passo}: {marco}")
+                posicoes.append(secoes[passo].index(marco))
+            self.assertEqual(posicoes, sorted(posicoes), f"passo {passo}")
+        self.assertLess(secoes[10].index("gh pr create"), secoes[10].index("gh pr checks --watch"))
+        self.assertLess(secoes[10].index("gh pr checks --watch"), secoes[10].index("gh pr merge"))
+
+    def test_change_faz_a_triagem_no_passo_2(self):
+        passo2 = self.secoes_do_change()[2]
+        for marcador in ("git fetch origin", "origin/main", "0001-fundacao", "git branch -m change/",
+                         "superpowers:using-git-worktrees"):
+            self.assertIn(marcador, passo2)
+
+    def test_change_ensina_a_reabertura_e_nunca_manda_editar_approvals(self):
+        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("scripts/checks/approve reabertura", texto)
+        for linha in texto.splitlines():
+            if "approvals.toml" in linha:
+                self.assertTrue("nunca" in linha.lower() or "leia" in linha.lower(), linha)
+
+    def test_change_traz_o_frontmatter_do_plano(self):
+        campos = frontmatter(SKILLS / "change" / "SKILL.md")
+        self.assertEqual(campos["name"], "change")
+        self.assertEqual(campos["argument-hint"], '"[o que você quer mudar]"')
+        self.assertNotIn("disable-model-invocation", campos)
+
+    def test_change_retoma_mudanca_arquivada_e_diz_como_decidir_a_validade(self):
+        passo2 = self.secoes_do_change()[2]
+        self.assertIn("changes/archive", passo2)
+        self.assertIn("anula", passo2)
+        self.assertIn("scripts/checks/verify", passo2)
+
+    def test_change_repete_gh_pr_checks_enquanto_nao_ha_verificacoes(self):
+        passo10 = self.secoes_do_change()[10]
+        self.assertIn("dez segundos", passo10)
+        self.assertIn("seis vezes", passo10)
+
+    def test_change_trata_teste_de_aceite_errado_e_refaz_o_plano_na_reabertura(self):
+        secoes = self.secoes_do_change()
+        self.assertIn("approve reabertura congelamento", secoes[8])
+        self.assertIn("tasks.md", secoes[6])
+        self.assertIn("reabertura", secoes[6])
+
+    def test_reviewer_e_change_citam_a_linha_que_o_approve_exige(self):
+        linha = constante(KIT / "checks" / "approve", "NO_BLOCKERS")
+        for path in (AGENTS_DIR / "reviewer.md", SKILLS / "change" / "SKILL.md"):
+            self.assertIn(f"`{linha}`", path.read_text(encoding="utf-8"), path.name)
+
+    def test_reviewer_descreve_a_correspondencia_de_teste_como_o_kit(self):
+        regra = re.compile(constante(KIT / "checks" / "_lib.py", "_JUNIT_CRITERION"))
+        confere = self.secoes_do_reviewer()["O que você confere"]
+        item1 = confere.split("\n2. ", 1)[0]
+        self.assertIn("maiúsculas", item1)
+        self.assertNotIn("não casa", item1)
+        formas = re.findall(r"`([A-Za-z]{2}[-_]\d{4}[-_]\d{2})`", item1)
+        self.assertGreaterEqual(len({f[2] + f[7] for f in formas}), 2, formas)
+        for forma in formas:
+            self.assertEqual(regra.findall(forma), [(forma[3:7], forma[8:10])], forma)
+
+    def test_change_escreve_o_approve_na_forma_que_o_pretool_aceita(self):
+        chamada = re.compile(constante(KIT / "checks" / "pretool", "_APPROVE_CALL"))
+        proibido = re.compile(constante(KIT / "checks" / "pretool", "_APPROVE_UNSAFE"))
+        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        comandos = re.findall(r"`(scripts/checks/approve [^`]*)`", texto)
+        self.assertGreaterEqual(len(comandos), 4)
+        for comando in comandos:
+            # Os marcadores <...> são preenchidos pelo agente: um estágio ou um texto.
+            for estagio in ("gate1", "congelamento", "gate2"):
+                real = comando.replace("<gate1|congelamento|gate2>", estagio)
+                real = re.sub(r'"<[^>"]*>"', '"o motivo"', real)
+                with self.subTest(comando=real):
+                    self.assertIsNotNone(chamada.fullmatch(real))
+                    self.assertIsNone(proibido.search(real))
+
+    def test_change_lista_mudancas_abertas_antes_de_reservar(self):
+        passo2 = self.secoes_do_change()[2]
+        for marcador in ("git worktree list", "git worktree add", "--state all"):
+            self.assertIn(marcador, passo2)
+        self.assertLess(passo2.index("git worktree list"), passo2.index("Reserve o identificador"))
+        self.assertLess(passo2.index("branch começa com `claude/`"), passo2.index("crie a cópia isolada como o `AGENTS.md` manda"))
+
+    def test_change_diz_como_reentrar_no_passo_7(self):
+        secoes = self.secoes_do_change()
+        self.assertIn("primeira tarefa não concluída", secoes[7])
+        self.assertIn("ao fim do `tasks.md`", secoes[7])
+        self.assertIn("duas voltas", secoes[7])
+        self.assertIn("git log -1 --format=%cI -- changes/<id>/tasks.md", secoes[2])
+        self.assertIn("congelamento", secoes[6])
+
+    def test_change_trata_a_confirmacao_negada(self):
+        secoes = self.secoes_do_change()
+        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        regras = texto[:texto.index("## 1. ")]
+        for trecho in (regras, secoes[5], secoes[9]):
+            self.assertIn("negar a confirmação", trecho)
+
+    def test_change_desfaz_o_arquivamento_so_pelo_revert(self):
+        passo10 = self.secoes_do_change()[10]
+        self.assertIn("git revert", passo10)
+        self.assertIn("approve reabertura", passo10)
+        self.assertIn("git add changes/<id>", self.secoes_do_change()[9])
+        self.assertNotIn("git add -A", self.secoes_do_change()[9])
+
+    def test_change_entra_na_copia_pela_ferramenta_nativa(self):
+        passo2 = self.secoes_do_change()[2]
+        retomar = passo2[passo2.index("Para retomar"):passo2.index("**Retomada.**")]
+        self.assertIn("`EnterWorktree`", retomar)
+        self.assertIn("`path`", retomar)
+        self.assertIn("cd <pasta>", retomar)
+        self.assertIn("Daqui em diante, trabalhe e rode todos os comandos dentro dessa cópia", retomar)
+        nova = passo2[passo2.index("**Mudança nova.**"):]
+        self.assertIn("`ExitWorktree`", nova)
+        self.assertLess(nova.index("`ExitWorktree`"), nova.index("crie a cópia isolada como o `AGENTS.md` manda"))
+
+    def test_change_preenche_como_rodar_na_fundacao(self):
+        self.assertIn('"Como rodar"', self.secoes_do_change()[3])
+
+
+def constante(path, nome):
+    """Valor literal de uma constante de nível de módulo de um script do kit, sem importá-lo."""
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == nome for t in node.targets):
+            valor = node.value
+            if isinstance(valor, ast.Call):  # re.compile(<literal>)
+                valor = valor.args[0]
+            return ast.literal_eval(valor)
+    raise KeyError(f"{nome} não existe em {path.name}")
 
 
 if __name__ == "__main__":
