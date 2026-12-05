@@ -13,6 +13,7 @@ Regras que valem do início ao fim:
 - Fale com a pessoa em linguagem simples, sem termos técnicos.
 - Faça uma pergunta de cada vez e espere a resposta.
 - Se um passo falhar, pare. Nunca avance sobre um passo que falhou.
+- O aplicativo pode rodar os comandos numa área protegida, que bloqueia algumas leituras e escritas (a mensagem costuma dizer que a operação não é permitida). Isso não é falha do passo: avise a pessoa, em uma frase, de que o aplicativo pode pedir a confirmação dela, e rode o mesmo comando de novo fora da área protegida. Costuma acontecer com o `gh`, com o script do passo 4 e com `scripts/check`.
 - Não crie nem altere nada fora da pasta atual, exceto o repositório do GitHub do passo 6.
 
 ## 1. Conferir o que a máquina precisa
@@ -26,7 +27,7 @@ Rode, um por vez: `git --version`, `uv --version`, `gh auth status`, `claude --v
 
 Rode `ls -A` e decida:
 
-- Nada, ou só `.DS_Store`: a pasta está vazia. Vá ao passo 3.
+- Nada, ou só `.DS_Store`, ou só uma pasta `.claude` sem nenhum arquivo dentro (o aplicativo a cria ao abrir a sessão; confira com `find .claude -type f`, que não pode listar nada): a pasta está vazia. Não remova a `.claude`. Vá ao passo 3.
 - Já é um projeto preparado por este comando (existem `AGENTS.md`, `scripts/checks/guard` e `docs/profile.toml`): é uma preparação retomada. Rode `git remote`. Sem repositório remoto, diga em uma frase que o projeto já foi preparado neste computador e só falta publicá-lo, e vá ao passo 6 (se `git log -1` mostrar que ainda não há commit, faça antes o passo 5). Com remoto, diga que já foi publicado e vá ao passo 7. Na retomada, pergunte só o necessário: o nome e a visibilidade do repositório.
 - Qualquer outra coisa: explique que esta versão só prepara pasta vazia, diga com palavras simples o que encontrou e pare.
 

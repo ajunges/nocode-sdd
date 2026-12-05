@@ -89,6 +89,23 @@ class ScaffoldTest(unittest.TestCase):
         self.gera()
         self.assertIn("README.md", tree(self.dest))
 
+    def test_aceita_a_pasta_claude_sem_arquivos_que_o_aplicativo_cria(self):
+        # O aplicativo Desktop cria .claude/.cc-writes, vazia, ao abrir a sessão.
+        (self.dest / ".claude" / ".cc-writes").mkdir(parents=True)
+        self.gera()
+        self.assertEqual(set(tree(self.dest)), set(MODELOS) | set(COPIADOS))
+        self.assertTrue((self.dest / ".claude" / ".cc-writes").is_dir())
+        self.assertEqual([p.name for p in self.tmp.iterdir() if p.name.startswith(".")], [])
+
+    def test_recusa_pasta_claude_com_arquivo_e_nao_a_altera(self):
+        (self.dest / ".claude").mkdir(parents=True)
+        (self.dest / ".claude" / "settings.json").write_text("{}", encoding="utf-8")
+        r = scaffold(self.dest, ANSWERS)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn(".claude", r.stderr)
+        self.assertEqual(set(tree(self.dest)), {".claude/settings.json"})
+        self.assertEqual((self.dest / ".claude" / "settings.json").read_text(encoding="utf-8"), "{}")
+
     def test_recusa_pasta_com_conteudo_e_nao_a_altera(self):
         self.dest.mkdir()
         (self.dest / "meu.txt").write_text("meu", encoding="utf-8")
