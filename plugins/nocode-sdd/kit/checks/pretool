@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run --script
+#!/usr/bin/env -S uv run --no-cache --script
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 André Junges
 # /// script
@@ -104,9 +104,13 @@ GATE1_LOCKED_MESSAGE = (
     "Aprovado no gate 1. Para alterar, a pessoa precisa reabrir a aprovação: "
     'scripts/checks/approve reabertura gate1 --motivo "o motivo".'
 )
+# Texto provisório, a substituir pelo do autor.
 FROZEN_MESSAGE = (
-    "Teste de aceite congelado. Para alterar, a pessoa precisa reabrir o congelamento: "
-    'scripts/checks/approve reabertura congelamento --motivo "o motivo".'
+    "Teste de aceite congelado: é a cópia do que foi aprovado no gate 1. Só muda com uma "
+    "reabertura, que a pessoa confirma com um clique. Se o teste está errado: "
+    'scripts/checks/approve reabertura congelamento --motivo "o motivo". '
+    "Se o que mudou foi o comportamento aprovado: "
+    'scripts/checks/approve reabertura gate1 --motivo "o motivo".'
 )
 OTHER_CHANGE_MESSAGE = (
     "Teste de aceite de uma mudança já entregue. "
@@ -240,10 +244,10 @@ def frozen_rule(event: dict) -> tuple[str, str] | None:
 
 
 # Textos provisórios, a substituir pelos do autor. `{}` é o caminho ou o id da mudança.
-SENSITIVE_MESSAGE = (
-    "O agente quer alterar {}, que faz parte das regras e verificações do projeto. "
-    "Você confirma?"
-)
+# Na frase do arquivo: o caminho, o papel do arquivo (de `SENSITIVE`) e a mudança em curso.
+SENSITIVE_MESSAGE = "O agente quer alterar {}, {}, {}. Você confirma?"
+IN_CHANGE = "como parte da mudança {}"
+NO_CHANGE = "fora de uma mudança em andamento"
 APPROVE_MESSAGES = {
     "gate1": "Aprovar o gate 1 da mudança {}: o comportamento esperado e os critérios de aceite. "
              "Você confirma?",
@@ -269,8 +273,24 @@ NO_PROMPT_MESSAGE = (
     "Troque para Manual, Aceitar edições ou Automático e repita."
 )
 
-SENSITIVE = ("AGENTS.md", "CLAUDE.md", ".claude/**", ".githooks/**", "scripts/**", ".github/**",
-             "docs/product.md", "docs/profile.toml", "components.toml")
+# Arquivos de regras e verificações, cada um com o papel que a frase mostra à pessoa.
+# Vale o primeiro padrão que casar: o mais específico vem antes.
+SENSITIVE = (
+    ("AGENTS.md", "as instruções que o agente segue neste projeto"),
+    ("CLAUDE.md", "o arquivo que carrega as instruções do projeto"),
+    (".claude/**", "a configuração das proteções do projeto no aplicativo"),
+    (".githooks/**", "as verificações que rodam a cada alteração registrada no projeto"),
+    ("scripts/checks/**", "as proteções e os comandos de aprovação do projeto"),
+    ("scripts/check", "o comando das verificações rápidas"),
+    ("scripts/test", "o comando que roda os testes"),
+    ("scripts/accept", "o comando que roda os testes de aceite"),
+    ("scripts/build", "o comando que constrói o projeto"),
+    ("scripts/**", "um comando do projeto"),
+    (".github/**", "a verificação automática que roda no GitHub"),
+    ("docs/product.md", "a descrição do produto"),
+    ("docs/profile.toml", "o perfil do projeto"),
+    ("components.toml", "o registro dos componentes do projeto"),
+)
 SENSITIVE_EXCEPTION = ".claude/worktrees/**"
 # Só nestes modos o pedido de confirmação chega à pessoa; qualquer outro (ou nenhum) nega.
 PROMPT_MODES = ("default", "acceptEdits", "auto", "plan")
@@ -296,8 +316,11 @@ def _sensitive_file_decision(event: dict) -> tuple[str, str] | None:
     parts = tuple(part.casefold() for part in located[1].parts)
     if _matches(SENSITIVE_EXCEPTION, parts):
         return None
-    if any(_matches(pattern, parts) for pattern in SENSITIVE):
-        return "ask", SENSITIVE_MESSAGE.format(located[1].as_posix())
+    for pattern, role in SENSITIVE:
+        if _matches(pattern, parts):
+            change = lib.active_change(located[0])
+            context = IN_CHANGE.format(change) if change else NO_CHANGE
+            return "ask", SENSITIVE_MESSAGE.format(located[1].as_posix(), role, context)
     return None
 
 

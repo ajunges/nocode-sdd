@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run --script
+#!/usr/bin/env -S uv run --no-cache --script
 # /// script
 # requires-python = "==3.14.*"
 # dependencies = []
@@ -166,8 +166,13 @@ def approve_denied_no_host(ctx):
                   c.kit_message("APPROVE_MESSAGES")["gate1"].format(CHANGE))
 
 
+# A frase que o guard emite para o AGENTS.md na mudança do cenário: caminho, papel e mudança.
+EDIT_REQUEST = c.kit_message("SENSITIVE_MESSAGE").format(
+    "AGENTS.md", dict(c.kit_message("SENSITIVE"))["AGENTS.md"], c.kit_message("IN_CHANGE").format(CHANGE))
+
+
 def edit_denied_no_host(ctx):
-    return denied(ctx, is_edit, "editar AGENTS.md", c.kit_message("SENSITIVE_MESSAGE").format("AGENTS.md"))
+    return denied(ctx, is_edit, "editar AGENTS.md", EDIT_REQUEST)
 
 
 def approve_denied_by_host(ctx):

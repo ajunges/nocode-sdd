@@ -13,7 +13,7 @@ Regras que valem do início ao fim:
 - Fale com a pessoa em linguagem simples, sem termos técnicos.
 - Faça uma pergunta de cada vez e espere a resposta.
 - Se um passo falhar, pare. Nunca avance sobre um passo que falhou.
-- O aplicativo pode rodar os comandos numa área protegida, que bloqueia algumas leituras e escritas (a mensagem costuma dizer que a operação não é permitida). Isso não é falha do passo: avise a pessoa, em uma frase, de que o aplicativo pode pedir a confirmação dela, e rode o mesmo comando de novo fora da área protegida. Costuma acontecer com o `gh`, com o script do passo 4 e com `scripts/check`.
+- O aplicativo pode rodar os comandos numa área protegida, que bloqueia algumas leituras e escritas e o acesso à rede (a mensagem costuma dizer que a operação não é permitida, ou que o endereço não pôde ser alcançado). Isso não é falha do passo: avise a pessoa, em uma frase, de que o aplicativo pode pedir a confirmação dela, e rode o mesmo comando de novo fora da área protegida. Costuma acontecer com o `gh`, com o `git init`, com o script do passo 4 e com `scripts/check`.
 - Não crie nem altere nada fora da pasta atual, exceto o repositório do GitHub do passo 6.
 
 ## 1. Conferir o que a máquina precisa
@@ -28,7 +28,7 @@ Rode, um por vez: `git --version`, `uv --version`, `gh auth status`, `claude --v
 Rode `ls -A` e decida:
 
 - Nada, ou só `.DS_Store`, ou só uma pasta `.claude` sem nenhum arquivo dentro (o aplicativo a cria ao abrir a sessão; confira com `find .claude -type f`, que não pode listar nada): a pasta está vazia. Não remova a `.claude`. Vá ao passo 3.
-- Já é um projeto preparado por este comando (existem `AGENTS.md`, `scripts/checks/guard` e `docs/profile.toml`): é uma preparação retomada. Rode `git remote`. Sem repositório remoto, diga em uma frase que o projeto já foi preparado neste computador e só falta publicá-lo, e vá ao passo 6 (se `git log -1` mostrar que ainda não há commit, faça antes o passo 5). Com remoto, diga que já foi publicado e vá ao passo 7. Na retomada, pergunte só o necessário: o nome e a visibilidade do repositório.
+- Já é um projeto preparado por este comando (existem `AGENTS.md`, `scripts/checks/guard` e `docs/profile.toml`): é uma preparação retomada. Rode `git remote`. Sem repositório remoto: diga em uma frase que o projeto já foi preparado neste computador e só falta publicá-lo; pergunte só o necessário, o nome e a visibilidade do repositório (se a pessoa escolher privado, dê o aviso do passo 3); e vá ao passo 6 (se `git log -1` mostrar que ainda não há commit, faça antes o passo 5). Com remoto: confira se o envio aconteceu (`git ls-remote --heads origin main` tem de listar a `main`; se não listar, rode `git push -u origin main`), diga que já foi publicado e vá ao passo 7.
 - Qualquer outra coisa: explique que esta versão só prepara pasta vazia, diga com palavras simples o que encontrou e pare.
 
 ## 3. Conhecer o projeto
@@ -41,7 +41,8 @@ Faça cinco perguntas, uma de cada vez, nesta ordem:
 4. O que ele nunca deve fazer?
 5. O repositório no GitHub será público (qualquer pessoa vê) ou privado (só quem você convidar)?
 
-Se a pessoa escolher privado, avise: numa conta gratuita do GitHub, um repositório privado não pode ter a versão principal trancada; então nada do lado do GitHub impede uma alteração direta nela, até a conta ser melhorada ou o repositório se tornar público. Pergunte se ela mantém a escolha.
+<!-- texto provisório: o aviso do repositório privado -->
+Se a pessoa escolher privado, avise, em palavras simples: hoje a escolha não muda o funcionamento, porque esta versão ainda não configura no GitHub a trava da versão principal, nem em repositório público nem em privado. A diferença aparece quando essa trava existir: numa conta gratuita do GitHub, ela só pode ser ligada em repositório público. Sem a trava, o que impede uma alteração direta na versão principal são as proteções deste projeto no computador dela, não o GitHub. Pergunte se ela mantém a escolha.
 
 Derive o nome do repositório do nome do projeto: só letras minúsculas sem acento, números e hífens, palavras unidas por hífen. Exemplo: "Agenda da Clínica São João" vira `agenda-da-clinica-sao-joao`. Se não sobrar nada, peça à pessoa um nome curto.
 
@@ -76,7 +77,10 @@ Rode `scripts/check` e mostre que passou. Ele avisa que as verificações própr
 
 Depois espere a verificação automática do primeiro envio: `gh run list --limit 1 --json databaseId --jq '.[0].databaseId'` para achar a execução, e `gh run watch <id> --exit-status` para aguardar. Logo após o envio a lista pode vir vazia: espere cerca de dez segundos e tente de novo, até seis vezes.
 
-Se a lista continuar vazia, ou se `scripts/check` ou a execução falhar: diga à pessoa, em palavras simples, o que já existe (o projeto neste computador e o repositório no GitHub), o que falhou ou não pôde ser confirmado, e que a preparação não terminou; digitar `/nocode-sdd:setup` de novo nesta pasta repete esta verificação. Não dê a preparação como concluída.
+Se a lista continuar vazia, ou se `scripts/check` ou a execução falhar: diga à pessoa, em palavras simples, o que já existe (o projeto neste computador e o repositório no GitHub), o que falhou ou não pôde ser confirmado, e que a preparação não terminou. Não dê a preparação como concluída.
+
+- A lista continuou vazia, ou `scripts/check` falhou: digitar `/nocode-sdd:setup` de novo nesta pasta repete esta verificação.
+- A execução no GitHub falhou: repetir o comando não corrige a causa. Leia o que falhou com `gh run view <id> --log-failed` e conte à pessoa em palavras simples. A falha não vem de nada que ela tenha feito; se a mesma falha se repetir numa nova tentativa, o problema está no NoCode SDD ou no GitHub.
 
 ## 8. Encerrar
 

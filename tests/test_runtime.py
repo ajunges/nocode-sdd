@@ -3,12 +3,21 @@
 Motivo (ADR 0003): com o uv, todo script roda na mesma versão de Python em
 qualquer máquina, em vez de depender do `python3` que o sistema encontrar.
 """
+import os
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kit_helpers import make_project, pretool, run  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 PYTHON_VERSION_FILE = ROOT / ".python-version"
-UV_SHEBANG = "#!/usr/bin/env -S uv run --script"
+# `--no-cache`: o script roda onde a pasta de cache do uv não pode ser gravada, como na
+# área protegida em que o aplicativo executa os comandos do agente (ADR 0003, atualização).
+UV_SHEBANG = "#!/usr/bin/env -S uv run --no-cache --script"
 # Pastas com scripts executáveis: os do repositório e os do kit.
 SCRIPT_DIRS = [
     ROOT / "scripts",
@@ -59,6 +68,23 @@ class RuntimeTest(unittest.TestCase):
         for script in python_scripts():
             with self.subTest(script=script.name):
                 self.assertIn("# dependencies = []", script.read_text(encoding="utf-8").splitlines())
+
+    @unittest.skipIf(os.geteuid() == 0, "o administrador grava mesmo em pasta só de leitura")
+    def test_kit_roda_sem_gravar_no_cache_do_uv(self):
+        # Chamado direto (pelo cabeçalho) e pelo invólucro dos guards.
+        with tempfile.TemporaryDirectory() as tmp:
+            project = make_project(tmp)
+            cache = Path(tmp) / "cache-so-de-leitura"
+            cache.mkdir()
+            cache.chmod(0o500)
+            env = {"UV_CACHE_DIR": str(cache)}
+            try:
+                result = run(project, "verify", env=env)
+                guard = pretool(project, "Read", {"file_path": str(project / "README.md")}, env=env)
+            finally:
+                cache.chmod(0o700)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(guard, (None, ""))
 
 
 if __name__ == "__main__":

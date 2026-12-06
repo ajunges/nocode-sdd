@@ -43,3 +43,19 @@ Nesta máquina (macOS, uv 0.12.0, Python 3.14.6 já instalado): o script `check-
 - O `uv` entra no registro de componentes de cada projeto gerado.
 - A escolha de JSON para o perfil vinha da falta de leitor de TOML no Python 3.9. Com o 3.14 essa restrição acabou, e o formato do perfil volta a ser ponto em aberto no documento de design.
 - Subir a versão fixada é uma mudança deliberada: `.python-version` e os metadados dos scripts mudam juntos.
+
+## Atualização de 2026-12-06: cabeçalho sem cache
+
+O cabeçalho passa a ser `#!/usr/bin/env -S uv run --no-cache --script`, e o invólucro dos guards chama `uv run --no-cache --script`. Decisão do autor na demonstração da fase 2 (ADR 0009, decisão 3).
+
+Motivo: o aplicativo roda os comandos do agente numa área protegida que não deixa gravar na pasta de cache do `uv`. Com o cabeçalho antigo, todo comando do kit falhava ali com "Could not acquire lock" e era repetido fora dela. No comando de aprovação, isso tirava da tela a frase do guard e pedia dois cliques em vez de um.
+
+| Alternativa | A favor | Contra |
+|---|---|---|
+| `--no-cache` no cabeçalho (escolhida) | Nenhum arquivo novo; vale para qualquer pasta de onde o comando for chamado | Muda a convenção; cada execução fica cerca de 60 milissegundos mais lenta (medido: de cerca de 35 para cerca de 95) |
+| `uv.toml` com a pasta de cache ao lado dos scripts | O cabeçalho não muda | Cria uma pasta de cache dentro do projeto, relativa à pasta de onde o comando é chamado |
+| Variável `UV_CACHE_DIR` no comando | Nada muda no kit | O guard só aceita o comando de aprovação na forma única e limpa, sem prefixo |
+
+Sem dependências a instalar, o cache não guarda nada que estes scripts reaproveitem: o Python gerenciado pelo `uv` fica em outra pasta.
+
+Verificado: um teste da suíte roda um comando do kit e um guard com a pasta de cache só de leitura, e falhava com o cabeçalho antigo; rodados à mão em 2026-12-06, os testes de aprovação, dos guards e do ciclo passam dentro da área protegida da máquina do autor (86 testes, uv 0.13.12). Não verificado: a primeira execução numa máquina sem o Python 3.14, que precisa baixar o interpretador e não cabe na área protegida; o aviso do gate com a frase do guard gravando no primeiro clique, no aplicativo.

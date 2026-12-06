@@ -34,8 +34,28 @@ class SkillsTest(unittest.TestCase):
         path = AGENTS_DIR / "reviewer.md"
         campos = frontmatter(path)
         self.assertEqual(campos["name"], "reviewer")
-        self.assertEqual(campos["tools"], "Read, Grep, Glob, Bash, Write")
+        # Sem Write: o aplicativo recusou a gravação do report.md pelo subagent (ADR 0009, achado 4).
+        self.assertEqual(campos["tools"], "Read, Grep, Glob, Bash")
         self.assertIn("Impedimentos: nenhum", path.read_text(encoding="utf-8"))
+
+    def test_reviewer_devolve_o_relatorio_como_resposta_e_nao_grava_arquivo(self):
+        secoes = self.secoes_do_reviewer()
+        devolve = secoes["O que você devolve"]
+        self.assertIn("resposta final", devolve)
+        self.assertIn("não grava", devolve)
+        self.assertIn("changes/<id>/report.md", devolve)
+        self.assertIn("qualquer arquivo", secoes["O que você nunca faz"])
+
+    def test_change_grava_o_relatorio_do_reviewer_sem_alterar(self):
+        passo8 = self.secoes_do_change()[8]
+        self.assertIn("changes/<id>/report.md", passo8)
+        self.assertIn("exatamente como veio", passo8)
+        self.assertLess(passo8.index("nocode-sdd:reviewer"), passo8.index("exatamente como veio"))
+        # A lista de impedimentos faz parte do relatório, e o novo despacho tem limite.
+        self.assertIn("lista de impedimentos", passo8)
+        self.assertIn("uma vez", passo8)
+        self.assertIn("pare", passo8)
+        self.assertIn("lista", self.secoes_do_reviewer()["O que você devolve"].split("\n", 2)[1])
 
     def test_reviewer_traz_as_secoes_do_relatorio_na_ordem(self):
         texto = (AGENTS_DIR / "reviewer.md").read_text(encoding="utf-8")
@@ -69,10 +89,10 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("scripts/checks/approve", secoes["O que você nunca faz"])
 
     def test_reviewer_limita_a_linha_de_impedimentos_a_ultima_linha(self):
-        escreve = self.secoes_do_reviewer()["O que você escreve"]
-        self.assertIn("última linha", escreve)
-        self.assertIn("uma única vez", escreve)
-        self.assertIn("releia", escreve)
+        devolve = self.secoes_do_reviewer()["O que você devolve"]
+        self.assertIn("última linha", devolve)
+        self.assertIn("uma única vez", devolve)
+        self.assertIn("releia", devolve)
 
     def test_reviewer_diz_o_que_fazer_quando_accept_ou_verify_falham(self):
         roda = self.secoes_do_reviewer()["O que você roda"]
@@ -111,6 +131,41 @@ class SkillsTest(unittest.TestCase):
                 regras = texto.split("\n## 1. ", 1)[0]
                 self.assertIn("área protegida", regras)
                 self.assertIn("de novo fora da área protegida", regras)
+                self.assertIn("rede", regras)
+
+    def test_change_roda_os_comandos_do_kit_dentro_da_area_protegida(self):
+        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        regras = texto[:texto.index("## 1. ")]
+        self.assertIn("`scripts/checks/` rodam dentro dela", regras)
+        secoes = self.secoes_do_change()
+        for passo in (5, 9):
+            self.assertIn("dentro da área protegida", secoes[passo], passo)
+
+    def test_setup_cita_o_git_init_entre_os_comandos_que_esbarram_na_area_protegida(self):
+        texto = (SKILLS / "setup" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("`git init`", texto.split("\n## 1. ", 1)[0])
+
+    def test_setup_retomado_confere_o_envio_e_repete_o_aviso_do_privado(self):
+        passo2 = self.secoes_do_setup()[2]
+        self.assertIn("git ls-remote --heads origin main", passo2)
+        self.assertIn("git push -u origin main", passo2)
+        self.assertIn("aviso do passo 3", passo2)
+
+    def test_setup_diz_o_efeito_pratico_do_repositorio_privado(self):
+        passo3 = self.secoes_do_setup()[3]
+        self.assertIn("não muda o funcionamento", passo3)
+        self.assertIn("nem em repositório público nem em privado", passo3)
+
+    def test_setup_separa_verificacao_que_falhou_de_verificacao_que_nao_comecou(self):
+        passo7 = self.secoes_do_setup()[7]
+        self.assertIn("gh run view", passo7)
+        self.assertIn("não corrige", passo7)
+
+    def test_change_diz_os_caracteres_proibidos_no_motivo_ja_na_regra_da_reabertura(self):
+        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        regra = next(linha for linha in texto.splitlines() if linha.startswith("- Para mudar algo já aprovado"))
+        self.assertIn("quebra de linha", regra)
+        self.assertIn("crase", regra)
 
     def test_setup_configura_identidade_do_git_so_no_repositorio(self):
         texto = (SKILLS / "setup" / "SKILL.md").read_text(encoding="utf-8")
@@ -235,6 +290,34 @@ class SkillsTest(unittest.TestCase):
         regras = texto[:texto.index("## 1. ")]
         for trecho in (regras, secoes[5], secoes[9]):
             self.assertIn("negar a confirmação", trecho)
+        # Negar encerra o turno do agente no aplicativo: a pessoa precisa saber antes (ADR 0009, achado 5).
+        self.assertIn("o que acontece se ela negar", regras)
+        self.assertIn("próxima mensagem", regras)
+        for passo in (5, 9):
+            self.assertIn("se ela negar", secoes[passo], passo)
+
+    def test_change_junta_e_anuncia_as_alteracoes_em_arquivos_de_regras(self):
+        secoes = self.secoes_do_change()
+        self.assertIn("numa tarefa só", secoes[6])
+        self.assertIn("uma vez", secoes[6])
+        anuncio = secoes[7][:secoes[7].index("superpowers:subagent-driven-development")]
+        self.assertIn("hoje funciona assim", anuncio)
+        self.assertIn("funcionará assim", anuncio)
+        self.assertIn("que não estava no anúncio", secoes[7])
+        # Quem edita são os subagents, que leem o AGENTS.md do projeto, não a skill.
+        modelo = (KIT / "templates" / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("numa tarefa só", modelo)
+        self.assertIn("pare e devolva", modelo)
+        self.assertIn("o plano diz qual e por quê", modelo)
+
+    def test_change_faz_o_commit_do_plano_e_marca_as_tarefas(self):
+        secoes = self.secoes_do_change()
+        self.assertIn("git add changes/<id>/tasks.md", secoes[6])
+        self.assertIn("marque as caixas", secoes[7])
+        # Só a reabertura do congelamento vira tarefa nova; a do gate 1 refaz o plano (passo 6).
+        self.assertIn("reabertura do congelamento", secoes[7])
+        self.assertIn("reabertura do gate 1", secoes[7])
+        self.assertIn("passo 6", secoes[7])
 
     def test_change_desfaz_o_arquivamento_so_pelo_revert(self):
         passo10 = self.secoes_do_change()[10]

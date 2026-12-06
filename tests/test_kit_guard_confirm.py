@@ -45,6 +45,45 @@ class ConfirmRuleTest(unittest.TestCase):
             self.assertEqual(decisao, "ask", rel)
             self.assertIn(rel, motivo)
 
+    def test_frase_do_arquivo_diz_o_papel_e_a_mudanca(self):
+        p = self.p
+        decisao, motivo = pretool(p, "Edit", {"file_path": str(p / "scripts/accept")})
+        self.assertEqual(decisao, "ask")
+        self.assertEqual(
+            motivo,
+            "O agente quer alterar scripts/accept, o comando que roda os testes de aceite, "
+            "como parte da mudança 0001-exemplo. Você confirma?")
+        for rel, papel in (("scripts/check", "o comando das verificações rápidas"),
+                           ("scripts/checks/pretool", "as proteções e os comandos de aprovação"),
+                           ("scripts/novo", "um comando do projeto"),
+                           (".github/workflows/pr.yml", "a verificação automática que roda no GitHub"),
+                           ("AGENTS.md", "as instruções que o agente segue"),
+                           ("CLAUDE.md", "o arquivo que carrega as instruções"),
+                           (".claude/settings.json", "a configuração das proteções"),
+                           (".githooks/pre-commit", "as verificações que rodam a cada alteração registrada"),
+                           ("scripts/test", "o comando que roda os testes"),
+                           ("docs/product.md", "a descrição do produto"),
+                           ("docs/profile.toml", "o perfil do projeto"),
+                           ("components.toml", "o registro dos componentes")):
+            motivo = pretool(p, "Write", {"file_path": str(p / rel)})[1]
+            self.assertIn(f"{rel}, {papel}", motivo, rel)
+            self.assertIn("como parte da mudança 0001-exemplo", motivo, rel)
+
+    def test_frase_do_arquivo_fora_de_uma_mudanca(self):
+        main = make_project(self.tmp2)
+        decisao, motivo = pretool(main, "Edit", {"file_path": str(main / "scripts/build")})
+        self.assertEqual(decisao, "ask")
+        self.assertEqual(
+            motivo,
+            "O agente quer alterar scripts/build, o comando que constrói o projeto, "
+            "fora de uma mudança em andamento. Você confirma?")
+
+    def test_frase_do_arquivo_usa_a_mudanca_da_copia_em_que_o_arquivo_esta(self):
+        p = self.p
+        wt = add_worktree(p, "change/0002-x")
+        motivo = pretool(p, "Edit", {"file_path": str(wt / "AGENTS.md")})[1]
+        self.assertIn("como parte da mudança 0002-x", motivo)
+
     def test_notebook_e_write_tambem_pedem(self):
         p = self.p
         self.assertEqual(pretool(p, "NotebookEdit", {"notebook_path": str(p / "AGENTS.md")})[0], "ask")

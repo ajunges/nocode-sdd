@@ -44,7 +44,7 @@ fi
 PATH="$(dirname "$uv"):$PATH"
 export PATH
 
-"$uv" run --script "$dir/$name"
+"$uv" run --no-cache --script "$dir/$name"
 codigo=$?
 # No encerramento, a saída 2 faria o agente continuar: só 0 passa.
 if [ "$name" = stop ]; then

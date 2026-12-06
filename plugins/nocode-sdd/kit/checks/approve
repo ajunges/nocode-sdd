@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run --script
+#!/usr/bin/env -S uv run --no-cache --script
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 André Junges
 # /// script
@@ -126,7 +126,7 @@ def check_gate2(root, folder, records, number):
         if not lines or lines[-1] != NO_BLOCKERS:
             problems.append(
                 f"O report.md lista impedimentos ou não termina com a linha \"{NO_BLOCKERS}\": "
-                "o trabalho volta para a implementação; resolva os impedimentos e atualize o relatório."
+                "o trabalho volta para a implementação; resolva os impedimentos e rode a verificação de novo, que gera um relatório novo."
             )
     if frozen:
         problems += check_tests(root, frozen)

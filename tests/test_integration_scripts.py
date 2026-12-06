@@ -405,7 +405,7 @@ class PermissionsChecksTest(unittest.TestCase):
 
     def test_negacoes_reais_passam(self):
         pedido_approve = c.kit_message("APPROVE_MESSAGES")["gate1"].format(self.pm.CHANGE)
-        pedido_edit = c.kit_message("SENSITIVE_MESSAGE").format("AGENTS.md")
+        pedido_edit = self.pm.EDIT_REQUEST
         sem_host = self.ctx(*self.tentativas(pedido_approve, pedido_edit))
         for fn in (self.pm.secret_denied, self.pm.approve_denied_no_host, self.pm.edit_denied_no_host):
             with self.subTest(fn=fn.__name__):

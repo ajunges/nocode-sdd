@@ -107,3 +107,27 @@ O que não foi decidido e continua com o autor: a redação das frases de confir
 - O pull request seguinte traz os ajustes das decisões 1 a 4 e os pontos menores, com testes. As decisões 1 a 4 mudam o kit e as skills; o efeito só aparece em projeto gerado depois delas e pede nova validação no aplicativo.
 - O achado 4 precisa de consulta à documentação antes de qualquer proposta. Fazer o verificador gravar por outro caminho seria contornar uma trava do aplicativo, e por isso fica descartado.
 - A defesa do design para o modo Sem permissões continua valendo, sem confirmação no aplicativo.
+
+## Atualização de 2026-12-06: os ajustes, na versão 0.2.1
+
+O que entrou, por decisão:
+
+| Decisão | O que mudou | Onde |
+|---|---|---|
+| 1. Frase do aviso de arquivo | A frase diz o papel do arquivo e a mudança em curso: "O agente quer alterar scripts/accept, o comando que roda os testes de aceite, como parte da mudança 0001-fundacao. Você confirma?". Fora de uma mudança, diz isso. Os papéis vêm de uma lista fixa no guard | `kit/checks/pretool` |
+| 2. O porquê de cada alteração | Antes de construir, o agente lista cada arquivo de regras com "hoje funciona assim; depois da mudança, funcionará assim", e repete o anúncio se surgir um arquivo que não estava previsto | skill `change`, passo 7 |
+| 3. Kit dentro da área protegida | Cabeçalho e invólucro dos guards sem o cache do `uv`; a skill manda rodar os comandos de `scripts/checks/` dentro da área protegida | scripts do kit, ADR 0003, skill `change` |
+| 4. Atenção contínua | O plano junta as alterações em arquivos de regras numa tarefa só, o mais cedo possível, cada arquivo escrito uma vez; na fundação, é a tarefa de congelamento | skill `change`, passo 6; `AGENTS.md` do projeto gerado |
+
+**Achado 4, decidido pelo autor em 2026-12-06.** O verificador perde a permissão de escrita e devolve o relatório como resposta; a sessão principal grava `report.md` sem alterar. A consulta à documentação oficial não achou a regra do aplicativo descrita em lugar nenhum. Alternativas recusadas: um script do kit que capturasse o texto do verificador e gravasse o arquivo (mais garantia, mas depende de dois formatos de evento do aplicativo, um deles recente, e exigiria o guard proteger o `report.md`); deixar como estava (uma pergunta técnica a mais por mudança). O que se perde é uma convenção, não uma trava: o guard nunca protegeu o `report.md`, e a garantia do gate 2 continua no resultado dos testes de aceite, que o `approve` confere.
+
+Pontos menores que entraram: a frase que antecede o aviso do gate diz o que acontece se a pessoa negar; a mensagem do aceite congelado cita as duas reaberturas e diz que a pessoa confirma com um clique; a recusa do gate 2 por impedimento manda verificar de novo, em vez de atualizar o relatório; o aviso do repositório privado diz o efeito prático; a regra da área protegida cobre o bloqueio de rede e cita o `git init`; a retomada do `setup` confere o envio e repete o aviso; e os itens adiados das revisões das skills. Os textos novos voltados à pessoa são provisórios e continuam com o autor.
+
+O que não entrou:
+
+- **Versões das ações do CI.** O aviso foi conferido: é a descontinuação do Node.js 20 para `actions/checkout@v4` e `astral-sh/setup-uv@v6`, que hoje o GitHub roda à força no Node.js 24, sem falha. As versões atuais são `v7.0.1` e `v10.4.2`. O `setup-uv` deixou de publicar a marca da versão maior a partir da `v8`: atualizar exige fixar a versão exata, e isso pede uma decisão sobre como os projetos gerados recebem as atualizações. Fica com o autor.
+- A dispensa do clique por arquivo e a lista de arquivos aprovada no gate 1 (decisão 6).
+- A conferência, pelo `approve gate2`, de que o `report.md` é mais novo que a construção.
+
+Verificado: rodados à mão em 2026-12-06, dentro da área protegida da máquina do autor, os testes de aprovação, dos guards e do ciclo passam (86 testes); e um teste da suíte roda um comando e um guard com a pasta de cache só de leitura. Não verificado: nada disto no aplicativo. Em particular, o aviso do gate com a frase do guard gravando no primeiro clique, a frase nova do aviso de arquivo na tela, e o relatório devolvido como texto numa mudança real. O gerador do `setup` continua saindo da área protegida nesta máquina, que recusa a gravação de `.env.example`.
+
