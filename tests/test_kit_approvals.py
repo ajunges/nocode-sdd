@@ -221,6 +221,12 @@ class ApproveTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIsNotNone(lib.valid_record(lib.load_records(c), "gate2"))
 
+    def test_gate2_com_impedimento_manda_verificar_de_novo_e_nao_editar_o_relatorio(self):
+        p, c, r = self.gate2_com_relatorio("# Relatório\n\nImpedimentos:\n- falta X\n")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("rode a verificação de novo", r.stderr)
+        self.assertNotIn("atualize o relatório", r.stderr)
+
     def test_gate2_recusa_linha_de_impedimentos_fora_do_fim(self):
         casos = {
             "no meio, com lista no fim": "Impedimentos: nenhum\n\nImpedimentos:\n- falta X\n",

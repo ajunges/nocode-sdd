@@ -18,8 +18,11 @@ TRAVADO = (
     'scripts/checks/approve reabertura gate1 --motivo "o motivo".'
 )
 CONGELADO = (
-    "Teste de aceite congelado. Para alterar, a pessoa precisa reabrir o congelamento: "
-    'scripts/checks/approve reabertura congelamento --motivo "o motivo".'
+    "Teste de aceite congelado: é a cópia do que foi aprovado no gate 1. Só muda com uma "
+    "reabertura, que a pessoa confirma com um clique. Se o teste está errado: "
+    'scripts/checks/approve reabertura congelamento --motivo "o motivo". '
+    "Se o que mudou foi o comportamento aprovado: "
+    'scripts/checks/approve reabertura gate1 --motivo "o motivo".'
 )
 OUTRA_MUDANCA = (
     "Teste de aceite de uma mudança já entregue. "

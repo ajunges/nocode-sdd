@@ -161,7 +161,7 @@ Cada linha verificada vem de uma execução. Os cenários dos ADRs 0005 e 0007 f
 
 ## Gate 2
 
-O revisor entrega `report.md` em linguagem de negócio: o que mudou para quem usa, cada critério de aceite com a evidência tirada do relatório de testes, os arquivos sensíveis alterados, riscos, e o que não foi testado. Achado crítico do revisor impede o gate.
+O revisor devolve o relatório em linguagem de negócio, e a sessão principal o grava em `report.md` sem alterar (na demonstração, o aplicativo recusou a gravação do `report.md` pelo subagent; ADR 0009, achado 4, decisão do autor de 2026-12-06): o que mudou para quem usa, cada critério de aceite com a evidência tirada do relatório de testes, os arquivos sensíveis alterados, riscos, e o que não foi testado. Achado crítico do revisor impede o gate.
 
 A demonstração depende do projeto: um endereço de pré-visualização quando a hospedagem oferece, ou o projeto rodando localmente por um comando único. O que a pessoa precisa ver para aprovar é texto do autor do projeto (**Pendente**).
 
@@ -190,7 +190,7 @@ Não há gate 1: o comportamento esperado já tinha sido aprovado quando a funci
 | `research.md` | Fontes com versão e data, alternativas descartadas | Agente | Quando há pesquisa |
 | `tasks.md` | Plano de implementação | superpowers | Feature, bugfix |
 | `approvals.toml` | Registros dos gates e do congelamento | Comandos do kit | Todas |
-| `report.md` | Relatório do revisor | Revisor | Feature, bugfix |
+| `report.md` | Relatório do revisor | Revisor redige; a sessão principal grava sem alterar | Feature, bugfix |
 | `notes.md` | Notas de passagem entre sessões | Agente | Quando há |
 
 Dúvida em aberto num documento é marcada com `[PRECISA ESCLARECER: ...]`. Um marcador presente impede o gate 1.

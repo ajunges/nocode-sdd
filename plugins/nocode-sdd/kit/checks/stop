@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run --script
+#!/usr/bin/env -S uv run --no-cache --script
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 André Junges
 # /// script
