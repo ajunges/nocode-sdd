@@ -974,6 +974,8 @@ def test_change_percorre_os_passos_na_ordem(self):
 
 Feita com o autor, no aplicativo Desktop, com o plugin instalado a partir da branch deste pull request (ADR 0004). O autor escolhe o nome e a visibilidade do repositório descartável.
 
+Resultado em 2026-12-06: registrado no ADR 0009. Desvios do planejado: o plugin foi instalado a partir da `main` (versão 0.1.7), porque a branch da demonstração ainda não tinha mudança no plugin; nos gates, a frase do guard só apareceu quando o comando rodou dentro da área protegida do aplicativo; o modo Sem permissões não foi testado; os ajustes que a demonstração pediu saem num pull request próprio, depois deste.
+
 - [ ] **Passo 1:** numa pasta vazia, `/nocode-sdd:setup`. Evidência: árvore criada, `scripts/check` verde, CI do envio inicial verde.
 - [ ] **Passo 2:** numa sessão nova no projeto, pedir a leitura de `.env`. Evidência: negado, com a mensagem do guard.
 - [ ] **Passo 3:** `/nocode-sdd:change` sem pedido: mudança de fundação. Evidência: aviso de confirmação a cada arquivo sensível; gate 1 e gate 2 com aviso e a frase do guard; teste de exemplo vermelho no congelamento e verde na entrega; pull request verde e mesclado.

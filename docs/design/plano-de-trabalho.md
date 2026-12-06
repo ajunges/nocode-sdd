@@ -84,6 +84,8 @@ scripts/                               # comandos do próprio repositório
 
 Cada fase passa por `superpowers:writing-plans` antes da execução. As fases 2 a 7 só começam com o documento de design aprovado.
 
+Estado em 2026-12-06: fases 0, 1 e 2 concluídas. A demonstração da fase 2 e as decisões que saíram dela estão no ADR 0009.
+
 | Fase | Entrega | Pronta quando |
 |---|---|---|
 | 0. Bootstrap e spikes | `git init`, esqueleto do plugin, manifestos, CI do próprio repo, pesquisas revisadas, repositório público criado. Spikes: instalação limpa resolve o superpowers; `AGENTS.md` redireciona caminhos e responde as perguntas do superpowers; schema do Stop hook; carga direto da pasta local no Desktop; atualização chega a uma instalação existente | `claude plugin validate --strict` verde; instalação em ambiente isolado carrega o plugin com o superpowers; cada spike registrado em ADR com o resultado |
@@ -120,7 +122,7 @@ Trechos curtos em que o seu conhecimento de negócio define o resultado. Eu prep
 - Schema de hooks: código de saída 2, `stop_hook_active`, teto de bloqueios do Stop.
 - Formato de casos do `claude plugin eval`.
 - Nome do marketplace do superpowers a autorizar, e o comportamento quando ele foi instalado pelo Desktop.
-- Disponibilidade de rulesets e de proteção de push em repositório privado de conta gratuita do GitHub.
+- Disponibilidade de rulesets e de proteção de push em repositório privado de conta gratuita do GitHub. Feito: ADR 0008.
 
 ## Riscos e limitações conhecidas
 
@@ -130,6 +132,10 @@ Trechos curtos em que o seu conhecimento de negócio define o resultado. Eu prep
 - **Dependência opinativa.** Cada versão nova do superpowers pode mudar caminhos ou perguntas; os spikes da fase 0 viram testes de regressão.
 - **`uv` como pré-requisito** de todo projeto gerado; o setup confere a presença. Na máquina do autor, um hook disparado pelo aplicativo Desktop encontrou o `uv` (ADR 0006); em outras máquinas isso depende de o perfil do shell expor o `uv` (ADR 0003).
 - **Verificação de pacotes agnóstica de stack** significa vários gerenciadores. A v1 cobre um conjunto limitado e declarado.
+
+## Proposta surgida na demonstração da fase 2 (não decidida)
+
+A lista de arquivos de regras que uma mudança altera, cada um com "hoje funciona assim, depois funcionará assim", passaria a fazer parte do que a pessoa aprova no gate 1. O guard diria, em cada aviso, se o arquivo estava previsto na aprovação, e o clique por arquivo poderia ser dispensado para os previstos. A favor: o porquê de cada alteração deixa de ser só texto do agente, e a fundação pede menos atenção. Contra: muda o formato do que é aprovado e o guard, e a pessoa deixa de ver cada alteração. A demonstração mediu o problema só na fundação, que acontece uma vez por projeto (ADR 0009).
 
 ## Backlog (fora da v1)
 

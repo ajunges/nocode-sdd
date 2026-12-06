@@ -2,7 +2,7 @@
 
 Repositório do plugin NoCode Spec Driven Development para Claude Code. É também o marketplace que o distribui.
 
-Estado: fase 0 (bootstrap e spikes). O plano aprovado e as decisões estão em `docs/design/plano-de-trabalho.md`. Leia antes de propor mudança de rumo.
+Estado: fases 0, 1 e 2 concluídas; a fase 2 foi demonstrada em 2026-12-06 (ADR 0009). A próxima é a fase 3. O plano aprovado e as decisões estão em `docs/design/plano-de-trabalho.md`. Leia antes de propor mudança de rumo.
 
 ## Comandos
 

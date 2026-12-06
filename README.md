@@ -2,7 +2,7 @@
 
 NoCode Spec Driven Development é um plugin para o Claude Code que conduz a construção de software com agentes de IA para quem não programa. Você aprova o comportamento esperado e a evidência de que ele foi entregue; a correção técnica fica a cargo de verificações executáveis.
 
-**Estado: em construção.** O plugin ainda não tem o fluxo implementado. Não use em projeto real.
+**Estado: em construção.** A fatia fina funciona de ponta a ponta: o `setup` prepara um projeto novo e o `change` leva uma mudança do pedido à entrega, com as duas aprovações. Foi demonstrada num projeto descartável ([ADR 0009](docs/adr/0009-demonstracao-da-fase-2.md)). Faltam o perfil do projeto, o kit completo e a proteção da versão principal. Não use em projeto real.
 
 <!-- TODO: seção "Para quem é", a ser redigida pelo autor do projeto. -->
 
