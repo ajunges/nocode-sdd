@@ -118,3 +118,5 @@ O intervalo entre o pedido do guard e a execução foi de 5 a 8 segundos na prim
 - O modo Sem permissões, que não foi selecionado.
 - Se o aviso mostra a frase do guard, e quais botões oferece.
 - O caminho de negar no aplicativo: todos os avisos foram respondidos com "permitir". Com o host de teste, negar impediu a execução.
+
+Atualização de 2026-12-06: a demonstração da fase 2 respondeu aos dois últimos pontos e a parte da lista "Não verificado" (frase e botões do aviso, opção de permitir sempre, subagent em segundo plano, comando fora da área protegida, caminho de negar). As respostas estão no ADR 0009. O modo Sem permissões continua sem teste no aplicativo.
