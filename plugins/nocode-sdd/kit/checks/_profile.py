@@ -429,8 +429,18 @@ def _verdicts(view, today):
     return {rule["id"]: verdict_ for rule, verdict_ in linked_rules(view, today)}
 
 
+def _deferrals(view):
+    """Regra -> (vence_em, motivo) dos adiamentos do perfil, vencidos ou não."""
+    return {e["regra"]: (e.get("vence_em"), e.get("motivo"))
+            for e in view["excecoes"] if isinstance(e, dict) and isinstance(e.get("regra"), str)}
+
+
 def diff(before, after, today):
-    """O que muda de `before` (perfil atual, ou None) para `after`. Sem respostas, `before` conta como só F-base."""
+    """O que muda de `before` (perfil atual, ou None) para `after`. Sem respostas, `before` conta como só F-base.
+
+    `adiamentos`: (regra, (vence_em, motivo) antes ou None, (vence_em, motivo) depois ou None) de cada adiamento
+    que entra, sai ou muda de data ou de motivo.
+    """
     old, new = _view(before), _view(after)
     answers = []
     for question in catalog()["perguntas"]:
@@ -439,6 +449,7 @@ def diff(before, after, today):
         if not (type(was) is type(now) and was == now):
             answers.append((question["numero"], name, was, now))
     old_components, new_components = components(old["atributos"]), components(new["atributos"])
+    old_deferrals, new_deferrals = _deferrals(old), _deferrals(new)
     old_verdicts, new_verdicts = _verdicts(old, today), _verdicts(new, today)
     return {
         "estagio": None if old["estagio"] == new["estagio"] else (old["estagio"], new["estagio"]),
@@ -446,6 +457,9 @@ def diff(before, after, today):
         "respostas": answers,
         "ligam": [c for c in new_components if c not in old_components],
         "desligam": [c for c in old_components if c not in new_components],
+        "adiamentos": [(rule_id, old_deferrals.get(rule_id), new_deferrals.get(rule_id))
+                       for rule_id in {**new_deferrals, **old_deferrals}
+                       if old_deferrals.get(rule_id) != new_deferrals.get(rule_id)],
         "passam_a_bloquear": [r for r, v in new_verdicts.items()
                               if v == "bloqueia" and old_verdicts.get(r) != "bloqueia"],
         "deixam_de_bloquear": [r for r, v in new_verdicts.items()

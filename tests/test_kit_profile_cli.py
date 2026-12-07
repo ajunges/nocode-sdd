@@ -159,6 +159,41 @@ class ProfileCliTest(unittest.TestCase):
         saida = profile_cli(self.p, "diff", *ADIAR_AUTH).stdout
         self.assertIn("F-auth-1 (modelo de acesso)", section(saida, "deixam de bloquear"))
 
+    def test_diff_e_render_concordam_sobre_haver_mudanca(self):
+        antigo = excecao("F-auth-1", date(2098, 1, 1), "motivo antigo")
+        casos = (
+            ("adiamento novo de regra que só avisa", dict(audiencia="externa"), ADIAR_AUTH, True),
+            ("data renovada", dict(audiencia="externa", excecoes=[antigo]),
+             ["--adiar", "F-auth-1", "--motivo", "motivo antigo", "--vence", "2099-01-01"], True),
+            ("só o motivo muda", dict(audiencia="externa", excecoes=[antigo]),
+             ["--adiar", "F-auth-1", "--motivo", "motivo novo", "--vence", "2098-01-01"], True),
+            ("adiamento retirado de regra que não bloqueava", dict(audiencia="externa", excecoes=[antigo]),
+             ["--retirar", "F-auth-1"], True),
+            ("mesmo adiamento de novo", dict(audiencia="externa", excecoes=[antigo]),
+             ["--adiar", "F-auth-1", "--motivo", "motivo antigo", "--vence", "2098-01-01"], False),
+            ("resposta que não muda", {}, ["--set", "dinheiro=false"], False),
+        )
+        for nome, perfil, args, muda in casos:
+            with self.subTest(caso=nome):
+                write_profile(self.p, **perfil)
+                antes = self.perfil_do_projeto()
+                render = tomllib.loads(profile_cli(self.p, "render", "--data", "2026-12-06", *args).stdout)
+                antes.pop("decidido_em"), render.pop("decidido_em")
+                saida = profile_cli(self.p, "diff", "--data", "2026-12-06", *args).stdout
+                self.assertEqual(antes != render, muda)
+                self.assertEqual(saida != "Nada muda.\n", muda, saida)
+
+    def test_diff_mostra_os_adiamentos_que_mudam(self):
+        antigo = excecao("F-auth-1", date(2098, 1, 1), "motivo antigo")
+        write_profile(self.p, audiencia="externa")
+        novo = section(profile_cli(self.p, "diff", *ADIAR_AUTH).stdout, "Adiamentos que mudam")
+        self.assertIn("F-auth-1 (modelo de acesso): novo adiamento até 2099-01-01. Motivo: docs/adr/0002-x.md", novo)
+        write_profile(self.p, audiencia="externa", excecoes=[antigo])
+        renovado = section(profile_cli(self.p, "diff", *ADIAR_AUTH).stdout, "Adiamentos que mudam")
+        self.assertIn("de até 2098-01-01 (motivo antigo) para até 2099-01-01 (docs/adr/0002-x.md)", renovado)
+        retirado = section(profile_cli(self.p, "diff", "--retirar", "F-auth-1").stdout, "Adiamentos que mudam")
+        self.assertIn("F-auth-1 (modelo de acesso): adiamento retirado (era até 2098-01-01)", retirado)
+
     def test_diff_novo_parte_do_zero_e_funciona_fora_de_repositorio(self):
         fora = self.tmp / "fora"
         fora.mkdir()

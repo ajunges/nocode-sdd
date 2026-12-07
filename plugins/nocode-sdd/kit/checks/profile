@@ -180,6 +180,17 @@ def verdict_text(rule, verdict, profile, today):
     return f"avisa, bloqueia a partir de {prof.stage_name(rule['bloqueia_em'])}"
 
 
+def deferral_change_text(was, now):
+    def described(deferral):
+        return f"até {value_text(deferral[0])} ({deferral[1]})"
+
+    if was is None:
+        return f"novo adiamento até {value_text(now[0])}. Motivo: {now[1]}"
+    if now is None:
+        return f"adiamento retirado (era até {value_text(was[0])})"
+    return f"de {described(was)} para {described(now)}"
+
+
 def rule_line(rule, verdict, profile, today, indent="  "):
     text = f"{indent}{rule['id']} ({rule['nome']}): {rule['exige'].rstrip('.')}. "
     text += f"Veredito: {verdict_text(rule, verdict, profile, today)}"
@@ -266,6 +277,12 @@ def diff_text(before, after, today):
         blocks.append("\n".join(lines))
     if changes["desligam"]:
         blocks.append("\n".join(["Componentes que desligam"] + [f"  {c} ({names[c]})" for c in changes["desligam"]]))
+    if changes["adiamentos"]:
+        lines = ["Adiamentos que mudam"]
+        for rule_id, was, now in changes["adiamentos"]:
+            lines.append(f"  {rule_id} ({rules[rule_id]['nome']}): {deferral_change_text(was, now)}"
+                         if rule_id in rules else f"  {rule_id}: {deferral_change_text(was, now)}")
+        blocks.append("\n".join(lines))
     for title, key in (("Regras que passam a bloquear", "passam_a_bloquear"),
                        ("Regras que deixam de bloquear", "deixam_de_bloquear")):
         if changes[key]:
