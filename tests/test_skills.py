@@ -376,6 +376,169 @@ class SkillsTest(unittest.TestCase):
     def test_change_preenche_como_rodar_na_fundacao(self):
         self.assertIn('"Como rodar"', self.secoes_do_change()[3])
 
+    def texto_do_profile(self):
+        return (SKILLS / "profile" / "SKILL.md").read_text(encoding="utf-8")
+
+    def passos_do_profile(self):
+        """Passos numerados do `profile`: número -> texto (o passo 1 vai até o 2, e assim por diante)."""
+        partes = re.split(r"^## (\d+)\. ", self.texto_do_profile(), flags=re.M)
+        return {int(n): corpo for n, corpo in zip(partes[1::2], partes[2::2])}
+
+    def test_profile_so_roda_por_invocacao_da_pessoa(self):
+        campos = frontmatter(SKILLS / "profile" / "SKILL.md")
+        self.assertEqual(campos["name"], "profile")
+        self.assertEqual(campos["disable-model-invocation"], "true")
+        self.assertEqual(campos["argument-hint"], '"[o que você quer ver ou mudar]"')
+
+    def test_profile_percorre_os_passos_na_ordem(self):
+        texto = self.texto_do_profile()
+        ordem = ["scripts/checks/profile show", "profile/<AAAA-MM-DD>", "scripts/checks/profile questions",
+                 "scripts/checks/profile diff", "scripts/checks/profile render", "gh pr create",
+                 "gh pr merge --squash"]
+        posicoes = [texto.index(t) for t in ordem]
+        self.assertEqual(posicoes, sorted(posicoes))
+        self.assertEqual(sorted(self.passos_do_profile()), list(range(1, 11)))
+
+    def test_profile_grava_pela_ferramenta_e_nunca_por_redirecionamento(self):
+        texto = self.texto_do_profile()
+        passo8 = self.passos_do_profile()[8]
+        self.assertIn("ferramenta de escrever arquivos", passo8)
+        self.assertLess(passo8.index("avis"), passo8.index("ferramenta de escrever arquivos"))
+        self.assertNotRegex(texto, r">\s*docs/profile\.toml")
+        self.assertNotIn("--data", texto)
+
+    def test_profile_para_quando_a_mudanca_bloquearia_e_nao_grava_sem_aprovacao(self):
+        passos = self.passos_do_profile()
+        self.assertIn("bloquearia agora", passos[6])
+        self.assertIn("pare", passos[6])
+        self.assertIn("sem gravar", passos[6])
+        self.assertIn("\"sim\"", passos[7])
+        self.assertIn("nada é gravado", passos[7])
+        # `render` só aparece depois da aprovação: o passo 6 mostra a diferença, não o arquivo.
+        self.assertNotIn("profile render", passos[6])
+        self.assertNotIn("profile render", passos[7])
+
+    def test_profile_pergunta_do_dado_real_ao_avancar_o_estagio(self):
+        passo5 = self.passos_do_profile()[5]
+        self.assertIn("dado real", passo5)
+        self.assertIn("piloto", passo5)
+        self.assertIn("dados de pessoas", passo5)
+        self.assertIn("--set dados_reais=true", passo5)
+        self.assertIn("--set estagio=", passo5)
+        for estagio in ("Rascunho", "Piloto", "Lançado", "Operado"):
+            self.assertIn(estagio, passo5)
+        self.assertIn("nunca avance", passo5)
+
+    def test_profile_trata_sessao_em_copia_de_mudanca_e_projeto_sem_o_comando(self):
+        passos = self.passos_do_profile()
+        self.assertIn("scripts/checks/profile", passos[1])
+        self.assertIn("atualização do kit", passos[1])
+        self.assertIn("pare", passos[1])
+        passo4 = passos[4]
+        self.assertIn("claude/", passo4)
+        self.assertIn("git branch -m", passo4)
+        self.assertIn("origin/main", passo4)
+        self.assertIn("change/", passo4)
+        self.assertIn("`ExitWorktree`", passo4)
+        self.assertIn("sem remover a cópia", passo4)
+        self.assertIn("superpowers:using-git-worktrees", passo4)
+
+    def test_profile_tem_saida_nos_pontos_de_parada(self):
+        passos = self.passos_do_profile()
+        texto = self.texto_do_profile()
+        self.assertIn("nada: termina aqui, sem criar nada", passos[3])
+        self.assertIn("scripts/checks/profile check", texto)
+        self.assertIn("Nada muda", passos[6])
+        self.assertIn("pare aqui, sem gravar", passos[6])
+        self.assertIn("git pull --ff-only", passos[10])
+        regras = texto.split("\n## 1. ", 1)[0]
+        self.assertIn("de novo fora da área protegida", regras)
+        self.assertIn("Nunca procure outro jeito", regras)
+
+    def test_profile_diz_o_que_ficou_quando_para_sem_gravar(self):
+        passos = self.passos_do_profile()
+        self.assertIn("nada foi gravado nem será entregue", passos[4])
+        self.assertIn("a cópia fica onde está, vazia, e será reaproveitada na próxima vez", passos[4])
+        self.assertIn("Não remova branches nem cópias", passos[4])
+        for n in (6, 7):
+            self.assertIn("como diz o passo 4", passos[n])
+
+    def test_profile_procura_mudanca_de_perfil_em_andamento_antes_de_criar(self):
+        passo4 = self.passos_do_profile()[4]
+        self.assertIn('git branch -a --list "*profile/*"', passo4)
+        self.assertIn("git worktree list", passo4)
+        self.assertIn("gh pr list --head <branch> --state all --json number,state", passo4)
+        self.assertIn("`MERGED`", passo4)
+        self.assertIn("retomá-la ou começar outra", passo4)
+        self.assertIn("passo 9 ou 10", passo4)
+        self.assertIn("a espera do passo 10", passo4)
+        self.assertIn("reuse-a em vez de criar outra", passo4)
+        self.assertLess(passo4.index('git branch -a --list "*profile/*"'), passo4.index("git branch -m"))
+        self.assertLess(passo4.index('git branch -a --list "*profile/*"'), passo4.index("superpowers:using-git-worktrees"))
+
+    def test_profile_so_oferece_adiar_regra_de_componente_quando_a_mudanca_bloquearia(self):
+        passo6 = self.passos_do_profile()[6]
+        self.assertIn("as saídas que o próprio bloco diz", passo6)
+        self.assertIn("`/nocode-sdd:change`", passo6)
+        self.assertIn("não avançar o estágio agora", passo6)
+        self.assertIn("Só ofereça adiar a regra citada se ela for de componente", passo6)
+        self.assertIn("nunca uma de base (`F-base-n`) nem do kit (`K-nn`)", passo6)
+        self.assertNotIn("adiar a regra que bloquearia", passo6)
+        self.assertIn("nunca as de base (`F-base-n`) nem as do kit (`K-nn`)", self.passos_do_profile()[5])
+
+    def test_profile_retira_adiamento_de_dados_e_exigencia_legal_com_dado_real(self):
+        passo5 = self.passos_do_profile()[5]
+        self.assertIn("F-priv e F-reg", passo5)
+        self.assertIn("só pode ser adiada enquanto não há dado real", passo5)
+        self.assertIn("`--retirar <regra>`", passo5)
+        self.assertIn("junto com o avanço de estágio", passo5)
+        self.assertIn("esse adiamento termina com a mudança", passo5)
+
+    def test_profile_separa_mudanca_recusada_de_perfil_danificado(self):
+        passo6 = self.passos_do_profile()[6]
+        self.assertIn("recusar a mudança (sai com código 1 ou 2", passo6)
+        self.assertIn("nada foi danificado", passo6)
+        self.assertIn("só está danificado se o `show` ou o `check` do passo 2", passo6)
+        regras = self.texto_do_profile().split("\n## 1. ", 1)[0]
+        self.assertIn("git restore --source origin/main -- docs/profile.toml", regras)
+        self.assertIn("git fetch origin", regras)
+        self.assertIn("será descartado", regras)
+        self.assertIn('só restaure com o "sim" dela', regras)
+        self.assertNotIn("git restore docs/profile.toml", regras)
+
+    def test_profile_pergunta_a_condicional_quando_a_condicao_passa_a_valer(self):
+        passo5 = self.passos_do_profile()[5]
+        self.assertIn("passa a valer", passo5)
+        self.assertIn("pergunte essa também e passe a resposta no mesmo comando", passo5)
+        self.assertIn("completa as respostas de um projeto antigo", passo5)
+        self.assertIn("pergunte também se já existe dado real", passo5)
+
+    def test_profile_numera_o_registro_de_decisao_mesmo_sem_a_pasta(self):
+        passo5 = self.passos_do_profile()[5]
+        self.assertIn("quatro dígitos", passo5)
+        self.assertIn("`0001` quando `docs/adr/` não existe ou está vazia", passo5)
+        self.assertIn("a pasta é criada junto com o registro", passo5)
+
+    def test_profile_le_o_perfil_antes_de_gravar(self):
+        passo8 = self.passos_do_profile()[8]
+        self.assertIn("ferramenta de ler arquivos", passo8)
+        self.assertLess(passo8.index("ferramenta de ler arquivos"), passo8.index("ferramenta de escrever arquivos"))
+
+    def test_profile_oferece_duas_saidas_quando_a_entrega_falha_ou_fica_vermelha(self):
+        passo10 = self.passos_do_profile()[10]
+        self.assertIn("ou se as verificações voltarem vermelhas", passo10)
+        self.assertIn("Corrigir e enviar de novo", passo10)
+        self.assertIn("é uma mudança para `/nocode-sdd:change`, e a mudança do perfil espera", passo10)
+        self.assertIn("Ou desistir", passo10)
+        self.assertIn("gh pr close", passo10)
+        self.assertIn("a versão principal fica como estava", passo10)
+        self.assertIn("Nunca mescle com verificação vermelha", passo10)
+        self.assertIn("não mescle", passo10)
+
+    def test_profile_descricao_diz_que_so_roda_quando_a_pessoa_invoca(self):
+        descricao = frontmatter(SKILLS / "profile" / "SKILL.md")["description"]
+        self.assertIn("Só roda quando a pessoa invoca.", descricao)
+
 
 def constante(path, nome):
     """Valor literal de uma constante de nível de módulo de um script do kit, sem importá-lo."""

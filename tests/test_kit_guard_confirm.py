@@ -7,7 +7,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kit_helpers import (  # noqa: E402
-    add_change, add_worktree, make_project, pretool, run,
+    add_change, add_worktree, git, make_project, pretool, run,
 )
 
 RODA_SOZINHO = (
@@ -68,6 +68,21 @@ class ConfirmRuleTest(unittest.TestCase):
             motivo = pretool(p, "Write", {"file_path": str(p / rel)})[1]
             self.assertIn(f"{rel}, {papel}", motivo, rel)
             self.assertIn("como parte da mudança 0001-exemplo", motivo, rel)
+
+    def test_aviso_do_perfil_diz_mudanca_de_perfil_na_branch_de_perfil(self):
+        git(self.p, "checkout", "-b", "profile/2026-12-06-piloto")
+        decisao, motivo = pretool(self.p, "Write", {"file_path": str(self.p / "docs/profile.toml")})
+        self.assertEqual(decisao, "ask")
+        self.assertEqual(motivo, "O agente quer alterar docs/profile.toml, o perfil do projeto, numa mudança de perfil. Você confirma?")
+        _, outro = pretool(self.p, "Write", {"file_path": str(self.p / "AGENTS.md")})
+        self.assertIn("fora de uma mudança em andamento", outro)
+
+    def test_aviso_do_perfil_so_vale_para_a_branch_que_comeca_com_profile(self):
+        for branch in ("feature/profile/x", "myprofile/x"):
+            git(self.p, "checkout", "-b", branch)
+            motivo = pretool(self.p, "Write", {"file_path": str(self.p / "docs/profile.toml")})[1]
+            self.assertNotIn("numa mudança de perfil", motivo, branch)
+            self.assertIn("docs/profile.toml, o perfil do projeto, fora de uma mudança em andamento", motivo, branch)
 
     def test_frase_do_arquivo_fora_de_uma_mudanca(self):
         main = make_project(self.tmp2)
