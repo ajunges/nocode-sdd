@@ -4,17 +4,21 @@
 
 Módulo importado pelos scripts de verificação do kit; não é executável.
 Os dados do catálogo ficam em `questions.toml` e `rules.toml`, ao lado deste arquivo.
-Quem escreve o perfil é o agente, com aprovação; este módulo só lê e avalia.
+Quem escreve o perfil é o agente, com aprovação; este módulo só lê, avalia e calcula o texto
+e a diferença de uma mudança (`apply`, `render`, `diff`).
 Só biblioteca padrão.
 """
 import sys
 
 sys.dont_write_bytecode = True
 
+import copy  # noqa: E402
 import tomllib  # noqa: E402
 from datetime import date, datetime  # noqa: E402
 from functools import cache  # noqa: E402
 from pathlib import Path  # noqa: E402
+
+import _lib as lib  # noqa: E402
 
 _HERE = Path(__file__).resolve().parent
 
@@ -69,6 +73,10 @@ class ProfileError(Exception):
     """O perfil não pôde ser lido; a mensagem é a frase pronta para a pessoa."""
 
 
+class ChangeError(Exception):
+    """A mudança pedida não é aceita; a mensagem é a frase pronta para a pessoa."""
+
+
 def new_profile(attributes, entrega, day):
     """Perfil em rascunho, sem dado real, exceções nem limitações."""
     return {
@@ -89,8 +97,16 @@ def load(root):
             return tomllib.load(f)
     except FileNotFoundError:
         raise ProfileError(f"o arquivo {PROFILE} não existe. Peça à pessoa que rode {_PROFILE_COMMAND}.") from None
-    except (tomllib.TOMLDecodeError, UnicodeDecodeError, OSError) as e:
-        raise ProfileError(f"o arquivo {PROFILE} não pôde ser lido ({e}). "
+    except tomllib.TOMLDecodeError as e:
+        line = getattr(e, "lineno", None)
+        where = f" na linha {line}" if line else ""
+        raise ProfileError(f"o arquivo {PROFILE} tem um erro de formato{where}. "
+                           f"Peça à pessoa que rode {_PROFILE_COMMAND}.") from None
+    except UnicodeDecodeError:
+        raise ProfileError(f"o arquivo {PROFILE} não está em UTF-8. "
+                           f"Peça à pessoa que rode {_PROFILE_COMMAND}.") from None
+    except OSError:
+        raise ProfileError(f"o arquivo {PROFILE} não pôde ser aberto. "
                            f"Peça à pessoa que rode {_PROFILE_COMMAND}.") from None
 
 
@@ -261,14 +277,18 @@ def components(attributes):
     return result
 
 
-def _active_exception(rule_id, profile, today):
-    return any(isinstance(e, dict) and e.get("regra") == rule_id and _is_date(e.get("vence_em"))
-               and e["vence_em"] >= today for e in profile.get("excecoes", []))
+def active_exception(rule_id, profile, today):
+    """A exceção que adia a regra hoje, ou None. Adiamento vencido não conta."""
+    exceptions = profile.get("excecoes")
+    if not isinstance(exceptions, list):
+        return None
+    return next((e for e in exceptions if isinstance(e, dict) and e.get("regra") == rule_id
+                 and _is_date(e.get("vence_em")) and e["vence_em"] >= today), None)
 
 
 def verdict(rule, profile, today):
     """`adiada`, `bloqueia` ou `avisa`. Adiamento vencido não conta."""
-    if _active_exception(rule["id"], profile, today):
+    if active_exception(rule["id"], profile, today):
         return "adiada"
     if rule["bloqueia_em"] == REAL_DATA:
         return "bloqueia" if profile["dados_reais"] else "avisa"
@@ -286,3 +306,148 @@ def linked_rules(profile, today):
         if (code in linked or code == "K") and _matches(rule.get("quando", {}), attributes):
             result.append((rule, verdict(rule, profile, today)))
     return result
+
+
+def can_evaluate(profile):
+    """Se o perfil traz o que `components` e `verdict` precisam: respostas, estágio e dados_reais válidos."""
+    attributes = profile.get("atributos") if isinstance(profile, dict) else None
+    return (isinstance(attributes, dict) and not _attribute_problems(attributes)
+            and _accepted(profile.get("estagio"), PROJECT_STAGES) and isinstance(profile.get("dados_reais"), bool))
+
+
+def _set(profile, key, value):
+    if key in ("estagio", "dados_reais"):
+        accepted, target = (PROJECT_STAGES if key == "estagio" else (True, False)), profile
+    elif key in attribute_values():
+        accepted, target = attribute_values()[key], profile["atributos"]
+    else:
+        known = ("estagio", "dados_reais", *attribute_values())
+        raise ChangeError(f"a chave {key} não existe no perfil. As chaves aceitas são: {', '.join(known)}")
+    if not _accepted(value, accepted):
+        raise ChangeError(f"{key} deve ser um destes: {_quoted(accepted)}")
+    target[key] = value
+
+
+def _reset_conditionals(attributes):
+    """Pergunta que só se faz sob uma condição volta ao `senao` quando a condição deixa de valer."""
+    for question in catalog()["perguntas"]:
+        if "so_se" in question and not _matches(question["so_se"], attributes):
+            attributes[question["atributo"]] = question["senao"]
+
+
+def _change_exceptions(profile, defer, withdraw):
+    exceptions = profile["excecoes"] if isinstance(profile.get("excecoes"), list) else []
+    for rule_id in withdraw:
+        kept = [e for e in exceptions if not (isinstance(e, dict) and e.get("regra") == rule_id)]
+        if len(kept) == len(exceptions):
+            raise ChangeError(f"a regra {rule_id} não está adiada, então não há o que retirar")
+        exceptions = kept
+    if defer:
+        rule_id = defer["regra"]
+        if problems := _rule_problems(rule_id, False):
+            raise ChangeError(problems[0])
+        if not _is_text(defer["motivo"]):
+            raise ChangeError(f"o adiamento da regra {rule_id} precisa de motivo, um texto não vazio")
+        entry = {"regra": rule_id, "motivo": defer["motivo"], "vence_em": defer["vence_em"]}
+        index = next((n for n, e in enumerate(exceptions) if isinstance(e, dict) and e.get("regra") == rule_id), None)
+        if index is None:
+            exceptions.append(entry)
+        else:
+            exceptions[index] = entry
+    if exceptions:
+        profile["excecoes"] = exceptions
+    else:
+        profile.pop("excecoes", None)
+
+
+def apply(profile, changes, day):
+    """Cópia do perfil com as mudanças e `decidido_em = day`; levanta `ChangeError` se a mudança não é aceita.
+
+    `changes`: {"set": {chave: valor}, "adiar": {"regra", "motivo", "vence_em"} | None, "retirar": [id]}.
+    Não valida o resultado: quem chama usa `validate`.
+    """
+    result = copy.deepcopy(profile) if profile is not None else new_profile({}, "github", day)
+    if not isinstance(result.get("atributos"), dict):
+        result["atributos"] = {}
+        result.setdefault("dados_reais", False)
+    for key, value in changes.get("set", {}).items():
+        _set(result, key, value)
+    _reset_conditionals(result["atributos"])
+    if changes.get("adiar") or changes.get("retirar"):
+        _change_exceptions(result, changes.get("adiar"), changes.get("retirar", []))
+    result["decidido_em"] = day
+    return result
+
+
+def _toml_value(value):
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        return lib._toml_str(value)
+    if isinstance(value, date):
+        return value.isoformat()
+    return str(value)
+
+
+def _options_text(values):
+    words = [str(v).lower() if isinstance(v, bool) else str(v) for v in values]
+    return f"{', '.join(words[:-1])} ou {words[-1]}"
+
+
+def render(profile):
+    """O arquivo `docs/profile.toml` inteiro, sempre igual para o mesmo perfil."""
+    top = (("versao_do_perfil", "sempre 1"), ("estagio", _options_text(PROJECT_STAGES)),
+           ("entrega", _options_text(_DELIVERIES)), ("dados_reais", "true ou false"), ("decidido_em", "AAAA-MM-DD"))
+    lines = [f"# Perfil do projeto. Este arquivo muda pelo {_PROFILE_COMMAND}; não edite à mão."]
+    lines += [f"{key} = {_toml_value(profile[key])}  # {note}" for key, note in top]
+    lines += ["", "[atributos]"]
+    for question in catalog()["perguntas"]:
+        name = question["atributo"]
+        if name in profile["atributos"]:
+            options = _options_text(attribute_values()[name])
+            lines.append(f"{name} = {_toml_value(profile['atributos'][name])}  # pergunta {question['numero']}: {options}")
+    for table, keys in (("excecoes", ("regra", "motivo", "vence_em")), ("limitacoes", ("descricao", "desde"))):
+        for item in profile.get(table, []):
+            lines += ["", f"[[{table}]]"] + [f"{key} = {_toml_value(item[key])}" for key in keys]
+    return "\n".join(lines) + "\n"
+
+
+def _view(profile):
+    """O perfil como `diff` o lê: avaliável mesmo que o arquivo esteja quebrado; None é um projeto novo."""
+    profile = profile if isinstance(profile, dict) else {}
+    attributes = profile.get("atributos")
+    exceptions = profile.get("excecoes")
+    return {
+        "estagio": profile["estagio"] if _accepted(profile.get("estagio"), PROJECT_STAGES) else PROJECT_STAGES[0],
+        "dados_reais": profile.get("dados_reais") is True,
+        "atributos": attributes if isinstance(attributes, dict) else {},
+        "excecoes": exceptions if isinstance(exceptions, list) else [],
+    }
+
+
+def _verdicts(view, today):
+    return {rule["id"]: verdict_ for rule, verdict_ in linked_rules(view, today)}
+
+
+def diff(before, after, today):
+    """O que muda de `before` (perfil atual, ou None) para `after`. Sem respostas, `before` conta como só F-base."""
+    old, new = _view(before), _view(after)
+    answers = []
+    for question in catalog()["perguntas"]:
+        name = question["atributo"]
+        was, now = old["atributos"].get(name), new["atributos"].get(name)
+        if not (type(was) is type(now) and was == now):
+            answers.append((question["numero"], name, was, now))
+    old_components, new_components = components(old["atributos"]), components(new["atributos"])
+    old_verdicts, new_verdicts = _verdicts(old, today), _verdicts(new, today)
+    return {
+        "estagio": None if old["estagio"] == new["estagio"] else (old["estagio"], new["estagio"]),
+        "dados_reais": None if old["dados_reais"] == new["dados_reais"] else (old["dados_reais"], new["dados_reais"]),
+        "respostas": answers,
+        "ligam": [c for c in new_components if c not in old_components],
+        "desligam": [c for c in old_components if c not in new_components],
+        "passam_a_bloquear": [r for r, v in new_verdicts.items()
+                              if v == "bloqueia" and old_verdicts.get(r) != "bloqueia"],
+        "deixam_de_bloquear": [r for r, v in new_verdicts.items()
+                               if v != "bloqueia" and old_verdicts.get(r) == "bloqueia"],
+    }

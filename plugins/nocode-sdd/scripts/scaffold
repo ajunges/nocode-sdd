@@ -44,6 +44,7 @@ KIT_FILES = [
     ("checks/freeze", "scripts/checks/freeze", 0o755),
     ("checks/archive", "scripts/checks/archive", 0o755),
     ("checks/verify", "scripts/checks/verify", 0o755),
+    ("checks/profile", "scripts/checks/profile", 0o755),
     ("commands/check", "scripts/check", 0o755),
     ("commands/test", "scripts/test", 0o755),
     ("commands/accept", "scripts/accept", 0o755),

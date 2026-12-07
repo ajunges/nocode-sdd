@@ -5,6 +5,7 @@ import shutil
 import tempfile
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 from xml.sax.saxutils import quoteattr
 
@@ -16,6 +17,7 @@ KIT = ROOT / "plugins" / "nocode-sdd" / "kit"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(KIT / "checks"))
 import _lib as lib  # noqa: E402
+import _profile  # noqa: E402
 
 
 def git(project, *args):
@@ -244,3 +246,40 @@ def init_git(path):
     git(path, "config", "user.email", "teste@example.invalid")
     git(path, "add", "-A")
     git(path, "commit", "-m", "Projeto gerado")
+
+
+PROFILE_ANSWERS = {
+    "audiencia": "eu", "interface": False, "dados_pessoais": False, "alto_risco": False,
+    "multi_cliente": False, "dinheiro": False, "ia": "nao", "disponibilidade": "nada",
+    "dados_insubstituiveis": False, "distribuido": False, "horizonte": "semanas", "regulado": False,
+}
+
+
+def write_profile(project, estagio="rascunho", dados_reais=False, excecoes=None, **atributos):
+    """Grava docs/profile.toml com um perfil válido; `atributos` trocam as respostas de tudo não."""
+    perfil = _profile.new_profile({**PROFILE_ANSWERS, **atributos}, "github", date(2026, 12, 6))
+    perfil["estagio"] = estagio
+    perfil["dados_reais"] = dados_reais
+    if excecoes:
+        perfil["excecoes"] = excecoes
+    save_profile(project, _profile.render(perfil))
+
+
+def save_profile(project, text):
+    """Grava o texto em docs/profile.toml, como o agente faria com a saída de `render`."""
+    path = Path(project) / _profile.PROFILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def profile_cli(project, *args, cwd=None):
+    """Roda scripts/checks/profile."""
+    return run(project, "profile", *args, cwd=cwd)
+
+
+def section(output, title):
+    """As linhas do bloco cujo título contém `title`, até a próxima linha em branco."""
+    for bloco in output.split("\n\n"):
+        if title in bloco.strip().split("\n")[0]:
+            return bloco
+    return ""

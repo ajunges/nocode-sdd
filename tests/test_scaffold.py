@@ -39,7 +39,7 @@ COPIADOS = {
     "scripts/checks/questions.toml": ("checks/questions.toml", False),
     "scripts/checks/rules.toml": ("checks/rules.toml", False),
     **{f"scripts/checks/{n}": (f"checks/{n}", True)
-       for n in ("guard", "pretool", "stop", "approve", "freeze", "archive", "verify")},
+       for n in ("guard", "pretool", "stop", "approve", "freeze", "archive", "verify", "profile")},
 }
 
 
