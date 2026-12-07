@@ -15,6 +15,12 @@ KIT = PLUGIN / "kit"
 
 # Limite a partir do qual o Claude Code corta skills reanexadas após compaction.
 SKILL_MAX_BYTES = 20000
+# Limite do `change/SKILL.md`, mais baixo que o geral. Depois de uma compactação o Claude Code reanexa só os
+# primeiros 5.000 tokens de cada skill invocada, a partir do começo do arquivo. O `change` é o procedimento
+# que mais dura numa sessão (dez passos, duas aprovações) e por isso o mais exposto a uma compactação; texto
+# em português com acento roda perto de três a quatro bytes por token, então 20000 bytes já estouram a
+# janela. O que vale do início ao fim fica no topo; o resto vai para arquivos de apoio lidos no passo.
+CHANGE_SKILL_MAX_BYTES = 15000
 # Especificação Agent Skills: letras minúsculas, números e hífens.
 SKILL_NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
@@ -118,6 +124,15 @@ class SkillsTest(unittest.TestCase):
         for skill in self.skills:
             with self.subTest(skill=skill.parent.name):
                 self.assertLess(skill.stat().st_size, SKILL_MAX_BYTES)
+
+    def test_skill_change_cabe_no_limite_proprio(self):
+        skill = PLUGIN / "skills" / "change" / "SKILL.md"
+        self.assertLess(skill.stat().st_size, CHANGE_SKILL_MAX_BYTES)
+
+    def test_arquivos_de_apoio_das_skills_cabem_no_limite_geral(self):
+        for apoio in sorted((PLUGIN / "skills").rglob("*.md")):
+            with self.subTest(arquivo=str(apoio.relative_to(PLUGIN))):
+                self.assertLess(apoio.stat().st_size, SKILL_MAX_BYTES)
 
 
 class KitLicenseTest(unittest.TestCase):

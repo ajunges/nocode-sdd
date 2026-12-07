@@ -817,6 +817,18 @@ Cenários de regressão com sessões reais (não rodam no `scripts/check`):
 ---
 
 
+### Tarefa 8c: a skill `change` dividida em arquivos de apoio
+
+Acrescentada ao plano em 2026-12-07, por decisão do autor: "sobre o change, vou optar por dividir os arquivos, sem correr risco de faltar algum texto importante." Vai no mesmo pull request da Tarefa 8b, que foi o que fez a skill passar do limite de tamanho.
+
+- A triagem (passo 2), os pontos da fundação (passo 3) e a entrega (passo 10) saem de `skills/change/SKILL.md` e vão, palavra por palavra, para `triagem.md`, `fundacao.md` e `entrega.md`, na mesma pasta. O que vale do início ao fim e os demais passos ficam.
+- Cada passo aponta para o arquivo dele por `${CLAUDE_PLUGIN_ROOT}/skills/change/<arquivo>`, e a skill manda ler o arquivo toda vez que chegar ao passo, também depois de a conversa ser resumida.
+- O texto enxugado no commit da Tarefa 8b volta inteiro.
+- `SKILL.md` do `change` fica abaixo de 15000 bytes, com teste. Motivo: depois de uma compactação o Claude Code reanexa só os primeiros 5.000 tokens de cada skill, e o limite geral de 20000 bytes é só uma aproximação disso.
+- Não verificado por teste: se o agente abre o arquivo de apoio na hora certa. Só uma sessão real mostra; entra no roteiro da Tarefa 9.
+
+---
+
 ### Tarefa 9: roteiro no aplicativo (D16)
 
 Feito pelo autor, com o plugin atualizado da `main` (os dois comandos do ADR 0004), numa pasta nova e num repositório descartável. Não gera código. Só acontece se a D16 for aprovada.

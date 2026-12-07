@@ -13,19 +13,54 @@ SKILLS = PLUGIN / "skills"
 AGENTS_DIR = PLUGIN / "agents"
 KIT = PLUGIN / "kit"
 
+# Passo do `change` -> arquivo de apoio, na mesma pasta do `SKILL.md`, que o passo manda ler.
+ARQUIVOS_DE_APOIO_DO_CHANGE = {2: "triagem.md", 3: "fundacao.md", 10: "entrega.md"}
+
+# Frases do texto de referência (a skill antes do enxugamento do commit 8d7aead), escolhidas nos dez passos.
+# Cada uma tem de aparecer uma vez, byte a byte, em `SKILL.md` ou em um arquivo de apoio.
+FRASES_DO_CHANGE = [
+    "costuma dizer que a operação não é permitida, sem nenhuma das frases dos guards",
+    "Se um passo falhar, pare e diga o que falhou. Não avance sobre ele.",
+    "Confirme que o `AGENTS.md` do projeto está no seu contexto",
+    "Mudança terminada (já mesclada) não está em andamento.",
+    "Fundação aberta (`change/0001-fundacao`): retome-a, sem perguntar.",
+    "Uma reabertura anula o estágio que cita e os posteriores: volte ao passo 3 (gate 1), ao 7 (congelamento) ou ao 9 (gate 2).",
+    "sem remover a cópia antiga.",
+    "(por exemplo, um cadastro público num projeto cuja audiência é só a própria pessoa),",
+    "Um único critério de aceite: um teste de exemplo que falha e depois passa, pelo comando local, pelo relatório e pela verificação automática no GitHub.",
+    "(o número é o prefixo de quatro dígitos do id)",
+    "Dúvida em aberto leva a marca `[PRECISA ESCLARECER: ...]`",
+    "Se a pessoa negar a confirmação, nada foi gravado: quando ela voltar a escrever, não repita o comando; "
+    "pergunte o que ela quer mudar e volte ao passo 3 ou 4.",
+    "volte ao passo que o resolve (em geral o 4).",
+    "o plano é refeito: `tasks.md` é substituído por um plano para o que foi aprovado de novo.",
+    "Motivo: cada gravação pede um clique da pessoa, e cliques espalhados pela construção a obrigam a acompanhar tudo de perto.",
+    "cada arquivo pede um clique dela e, se outro pedido de arquivo aparecer depois, você avisa antes.",
+    "A pasta `.superpowers/`, que o superpowers cria durante a construção, fica onde está: o git a ignora, e ela não é apagada.",
+    "ela diz o que falta (critério sem teste que falha, relatório mais antigo que os testes, nenhum teste novo, arquivo do gate 1 alterado).",
+    "Nunca escreva nem corrija o relatório você: relatório novo só vem de um novo despacho do agent.",
+    "Se o impedimento for algo construído fora do que foi aprovado, ou qualquer coisa que exija mudar o que o gate 1 aprovou, "
+    "explique à pessoa e, se ela quiser a mudança, faça a reabertura do gate 1 e volte ao passo 3.",
+    "Se a pessoa pedir ajuste, volte ao passo 7 (ou reabra o gate 1, se o ajuste muda o que foi aprovado). "
+    "Se a pessoa negar a confirmação, nada foi gravado: quando ela voltar a escrever, não repita o comando; "
+    "pergunte o que ela quer mudar e trate como pedido de ajuste.",
+    "Nunca mescle com algo vermelho.",
+    "Termine dizendo à pessoa, em linguagem de negócio, o que foi entregue e como ver funcionando.",
+]
+
 
 class SkillsTest(unittest.TestCase):
     def test_setup_so_roda_por_invocacao_da_pessoa(self):
         self.assertEqual(frontmatter(SKILLS / "setup" / "SKILL.md")["disable-model-invocation"], "true")
 
     def test_skills_so_citam_arquivos_do_kit_que_existem(self):
-        for path in sorted(SKILLS.glob("*/SKILL.md")):
+        for path in sorted(SKILLS.rglob("*.md")):
             texto = path.read_text(encoding="utf-8")
             for nome in re.findall(r"scripts/checks/([a-z_]+)", texto):
                 self.assertTrue((KIT / "checks" / nome).exists(), f"{path.parent.name}: {nome}")
 
     def test_skills_e_agent_nao_citam_outros_plugins_nem_mcp(self):
-        for path in [*SKILLS.glob("*/SKILL.md"), *AGENTS_DIR.glob("*.md")]:
+        for path in [*SKILLS.rglob("*.md"), *AGENTS_DIR.glob("*.md")]:
             texto = path.read_text(encoding="utf-8")
             self.assertNotIn("mcp__", texto, path.name)
             for plugin in re.findall(r"\b([a-z][a-z0-9-]+):[a-z][a-z0-9-]+\b", texto):
@@ -135,7 +170,7 @@ class SkillsTest(unittest.TestCase):
                 self.assertIn("rede", regras)
 
     def test_change_roda_os_comandos_do_kit_dentro_da_area_protegida(self):
-        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        texto = self.texto_do_change()
         regras = texto[:texto.index("## 1. ")]
         self.assertIn("`scripts/checks/` rodam dentro dela", regras)
         secoes = self.secoes_do_change()
@@ -163,7 +198,7 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("não corrige", passo7)
 
     def test_change_diz_os_caracteres_proibidos_no_motivo_ja_na_regra_da_reabertura(self):
-        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        texto = self.texto_do_change()
         regra = next(linha for linha in texto.splitlines() if linha.startswith("- Para mudar algo já aprovado"))
         self.assertIn("quebra de linha", regra)
         self.assertIn("crase", regra)
@@ -215,7 +250,7 @@ class SkillsTest(unittest.TestCase):
     def test_nenhuma_skill_repete_o_texto_das_perguntas(self):
         perguntas = [q["texto"] for q in tomllib.loads(
             (KIT / "checks" / "questions.toml").read_text(encoding="utf-8"))["pergunta"]]
-        for path in SKILLS.glob("*/SKILL.md"):
+        for path in SKILLS.rglob("*.md"):
             texto = path.read_text(encoding="utf-8")
             for pergunta in perguntas:
                 self.assertNotIn(pergunta, texto, path.parent.name)
@@ -228,10 +263,68 @@ class SkillsTest(unittest.TestCase):
         self.assertNotRegex(texto, r"MCP")
         self.assertNotRegex(texto, r"/(Users|home)/")
 
-    def secoes_do_change(self):
+    def secoes_do_change(self, com_arquivos_de_apoio=True):
+        """Passo -> texto. Por padrão é o que o agente acaba lendo: o corpo do passo em `SKILL.md` mais o
+        arquivo de apoio para o qual ele aponta (ARQUIVOS_DE_APOIO_DO_CHANGE)."""
         texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
         partes = re.split(r"^## (\d+)\. ", texto, flags=re.MULTILINE)
-        return {int(n): corpo for n, corpo in zip(partes[1::2], partes[2::2])}
+        secoes = {int(n): corpo for n, corpo in zip(partes[1::2], partes[2::2])}
+        if com_arquivos_de_apoio:
+            for passo, nome in ARQUIVOS_DE_APOIO_DO_CHANGE.items():
+                apoio = (SKILLS / "change" / nome).read_text(encoding="utf-8")
+                secoes[passo] = secoes[passo].rstrip("\n") + "\n\n" + apoio
+        return secoes
+
+    def texto_do_change(self):
+        """`SKILL.md` do change com o conteúdo de cada arquivo de apoio junto ao passo que aponta para ele."""
+        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        regras = re.split(r"^## 1\. ", texto, maxsplit=1, flags=re.MULTILINE)[0]
+        secoes = self.secoes_do_change()
+        return regras + "".join(f"## {n}. {corpo}\n" for n, corpo in sorted(secoes.items()))
+
+    def test_change_tem_os_tres_arquivos_de_apoio_e_cada_passo_aponta_para_o_seu(self):
+        bruto = self.secoes_do_change(com_arquivos_de_apoio=False)
+        for passo, nome in ARQUIVOS_DE_APOIO_DO_CHANGE.items():
+            with self.subTest(arquivo=nome):
+                texto = (SKILLS / "change" / nome).read_text(encoding="utf-8")
+                self.assertTrue(texto.strip())
+                self.assertFalse(texto.startswith("---"), "sem frontmatter")
+                self.assertTrue(texto.startswith("# "), "começa por um título de uma linha")
+                caminho = f"${{CLAUDE_PLUGIN_ROOT}}/skills/change/{nome}"
+                self.assertEqual(bruto[passo].count(caminho), 1, passo)
+                for outro, outro_passo in bruto.items():
+                    if outro != passo:
+                        self.assertNotIn(caminho, outro_passo, f"{nome} citado no passo {outro}")
+                self.assertIn("siga-o inteiro", bruto[passo])
+
+    def test_change_mantem_os_dez_titulos_em_ordem_e_aponta_a_triagem_antes_do_resto(self):
+        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        numeros = [int(n) for n in re.findall(r"^## (\d+)\. ", texto, flags=re.MULTILINE)]
+        self.assertEqual(numeros, list(range(1, 11)))
+        self.assertIn("\n## 2. Triagem\n", texto)
+        self.assertIn("\n## 10. Arquivar e entregar\n", texto)
+        bruto = self.secoes_do_change(com_arquivos_de_apoio=False)
+        # Ao fim da triagem a sessão tem de estar na cópia, com o id e o passo conhecidos (o resto da skill depende disso).
+        for exigencia in ("dentro da cópia isolada da mudança", "identificador", "em que passo começar ou retomar"):
+            self.assertIn(exigencia, bruto[2])
+        self.assertIn("antes de ir ao passo 3", bruto[2])
+        self.assertIn("Se a mudança é a fundação (`0001-fundacao`)", bruto[3])
+        self.assertIn("antes de ir ao passo 4", bruto[3])
+
+    def test_change_manda_reler_o_arquivo_toda_vez_tambem_depois_de_resumir_a_conversa(self):
+        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        regras = texto[:texto.index("\n## 1. ")]
+        frase = next(l for l in regras.splitlines() if "arquivos ao lado deste" in l)
+        for trecho in ("passos 2, 3 (na fundação) e 10", "toda vez que chegar ao passo",
+                       "também quando a conversa foi resumida", "não tem mais o texto dele"):
+            self.assertIn(trecho, frase)
+
+    def test_change_nao_perde_nenhuma_frase_ao_dividir_a_skill(self):
+        pasta = SKILLS / "change"
+        uniao = "\n".join(p.read_text(encoding="utf-8") for p in sorted(pasta.glob("*.md")))
+        for frase in FRASES_DO_CHANGE:
+            with self.subTest(frase=frase[:60]):
+                self.assertEqual(uniao.count(frase), 1)
 
     def test_change_percorre_os_passos_na_ordem(self):
         secoes = self.secoes_do_change()
@@ -257,7 +350,7 @@ class SkillsTest(unittest.TestCase):
             self.assertIn(marcador, passo2)
 
     def test_change_ensina_a_reabertura_e_nunca_manda_editar_approvals(self):
-        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        texto = self.texto_do_change()
         self.assertIn("scripts/checks/approve reabertura", texto)
         for linha in texto.splitlines():
             if "approvals.toml" in linha:
@@ -305,7 +398,7 @@ class SkillsTest(unittest.TestCase):
     def test_change_escreve_o_approve_na_forma_que_o_pretool_aceita(self):
         chamada = re.compile(constante(KIT / "checks" / "pretool", "_APPROVE_CALL"))
         proibido = re.compile(constante(KIT / "checks" / "pretool", "_APPROVE_UNSAFE"))
-        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        texto = self.texto_do_change()
         comandos = re.findall(r"`(scripts/checks/approve [^`]*)`", texto)
         self.assertGreaterEqual(len(comandos), 4)
         for comando in comandos:
@@ -334,7 +427,7 @@ class SkillsTest(unittest.TestCase):
 
     def test_change_trata_a_confirmacao_negada(self):
         secoes = self.secoes_do_change()
-        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        texto = self.texto_do_change()
         regras = texto[:texto.index("## 1. ")]
         for trecho in (regras, secoes[5], secoes[9]):
             self.assertIn("negar a confirmação", trecho)
