@@ -177,6 +177,13 @@ class SkillsTest(unittest.TestCase):
         passo3 = self.secoes_do_setup()[3]
         self.assertIn('kit/checks/profile" questions', passo3)
         self.assertNotIn("estágio", passo3)
+        self.assertIn("Só se pergunta quando", passo3)
+        self.assertNotIn("3b só vale", passo3)
+
+    def test_setup_repassa_o_bloco_das_regras_que_ja_bloqueiam_sem_afirmar_o_que_avisa(self):
+        passo4 = self.secoes_do_setup()[4]
+        self.assertNotIn("quase tudo só avisa", passo4)
+        self.assertIn("Regras que passam a bloquear", passo4)
 
     def test_setup_confirma_o_perfil_entre_gravar_as_respostas_e_gerar(self):
         passo4 = self.secoes_do_setup()[4]

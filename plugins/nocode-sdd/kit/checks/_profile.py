@@ -77,10 +77,7 @@ class ChangeError(Exception):
     """A mudança pedida não é aceita; a mensagem é a frase pronta para a pessoa."""
 
 
-def new_profile(attributes, entrega, day):
-    """Perfil em rascunho, sem dado real, exceções nem limitações."""
-    attributes = dict(attributes)
-    _reset_conditionals(attributes)
+def _blank(attributes, entrega, day):
     return {
         "versao_do_perfil": 1,
         "estagio": PROJECT_STAGES[0],
@@ -89,6 +86,13 @@ def new_profile(attributes, entrega, day):
         "decidido_em": day,
         "atributos": attributes,
     }
+
+
+def new_profile(attributes, entrega, day):
+    """Perfil em rascunho, sem dado real, exceções nem limitações."""
+    attributes = dict(attributes)
+    _reset_conditionals(attributes)
+    return _blank(attributes, entrega, day)
 
 
 def load(root):
@@ -371,7 +375,7 @@ def apply(profile, changes, day):
     `changes`: {"set": {chave: valor}, "adiar": {"regra", "motivo", "vence_em"} | None, "retirar": [id]}.
     Não valida o resultado: quem chama usa `validate`.
     """
-    result = copy.deepcopy(profile) if profile is not None else new_profile({}, "github", day)
+    result = copy.deepcopy(profile) if profile is not None else _blank({}, "github", day)
     if not isinstance(result.get("atributos"), dict):
         result["atributos"] = {}
         result.setdefault("dados_reais", False)

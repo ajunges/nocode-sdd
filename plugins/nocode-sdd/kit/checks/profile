@@ -334,7 +334,7 @@ def run_change_command(command, args):
     if command == "render":
         return prof.render(after), []
     text = diff_text(before, after, day)
-    extra = blocking_text(after, day)
+    extra = "" if novo else blocking_text(after, day)
     return (text + "\n" + extra if extra else text), []
 
 

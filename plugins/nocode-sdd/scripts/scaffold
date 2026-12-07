@@ -112,8 +112,16 @@ def build_profile(attributes, delivery, date):
     if not isinstance(attributes, dict):
         raise Refusal("Resposta 'atributos' faltando ou inválida: informe um objeto com as doze "
                       "respostas do perfil.", 2)
+    for key in attributes:
+        if key not in _profile.attribute_values():
+            raise Refusal(f"Respostas do perfil inválidas: o atributo {key} não é conhecido.", 2)
     day = datetime.date.fromisoformat(date)
-    profile = _profile.new_profile(attributes, delivery, day)
+    # O mesmo caminho do `profile diff --novo`: a pessoa confirma o que o gerador vai gravar.
+    try:
+        profile = _profile.apply(None, {"set": attributes}, day)
+    except _profile.ChangeError as error:
+        raise Refusal(f"Respostas do perfil inválidas: {error}.", 2)
+    profile["entrega"] = delivery
     problems = _profile.validate(profile, day)
     if problems:
         raise Refusal("Respostas do perfil inválidas: " + "; ".join(problems) + ".", 2)

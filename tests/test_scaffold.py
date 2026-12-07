@@ -193,6 +193,53 @@ class ScaffoldTest(unittest.TestCase):
                 self.assertIn(nome, r.stderr)
                 self.assertFalse(self.dest.exists())
 
+    def test_preview_e_gerador_aceitam_e_recusam_os_mesmos_arquivos(self):
+        base = json.loads(ANSWERS.read_text(encoding="utf-8"))["atributos"]
+
+        def sem(**mudancas):
+            atributos = dict(base)
+            for chave, valor in mudancas.items():
+                if valor is None:
+                    atributos.pop(chave, None)
+                else:
+                    atributos[chave] = valor
+            return atributos
+
+        casos = {
+            "fixture": (base, True),
+            "3b falta com a condicao valendo": (sem(alto_risco=None), False),
+            "3b invalida com a condicao falsa": (sem(dados_pessoais=False, alto_risco="talvez"), False),
+            "3b falta com a condicao falsa": (sem(dados_pessoais=False, alto_risco=None), True),
+            "3b verdadeira com a condicao falsa": (sem(dados_pessoais=False, alto_risco=True), True),
+            "chave sobrando": (sem(cor="azul"), False),
+            "chave do perfil que nao e atributo": (sem(estagio="piloto"), False),
+            "resposta que nao e condicional falta": (sem(interface=None), False),
+        }
+        for nome, (atributos, aceito) in casos.items():
+            with self.subTest(nome):
+                arquivo = self.answers(atributos=atributos)
+                destino = self.tmp / ("d" + str(abs(hash(nome))))
+                preview = subprocess.run([str(KIT / "checks" / "profile"), "diff", "--novo", "--answers", str(arquivo)],
+                                         capture_output=True, text=True, cwd=self.tmp)
+                gerado = scaffold(destino, arquivo)
+                self.assertEqual(preview.returncode == 0, gerado.returncode == 0, (preview.stderr, gerado.stderr))
+                self.assertEqual(gerado.returncode == 0, aceito, (preview.stderr, gerado.stderr))
+                if not aceito:
+                    self.assertFalse(destino.exists())
+                    continue
+                render = subprocess.run([str(KIT / "checks" / "profile"), "render", "--novo", "--answers", str(arquivo),
+                                         "--data", "2026-12-04"], capture_output=True, text=True, cwd=self.tmp)
+                self.assertEqual(render.returncode, 0, render.stderr)
+                self.assertEqual((destino / PERFIL).read_text(encoding="utf-8"), render.stdout)
+
+    def test_gerador_recusa_a_3b_que_falta_e_nomeia_a_pergunta(self):
+        base = json.loads(ANSWERS.read_text(encoding="utf-8"))["atributos"]
+        del base["alto_risco"]
+        r = scaffold(self.dest, self.answers(atributos=base))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("3b", r.stderr)
+        self.assertFalse(self.dest.exists())
+
     def test_recusa_respostas_sem_atributos(self):
         for valor in (None, "tudo", ["a"]):
             with self.subTest(valor=valor):
