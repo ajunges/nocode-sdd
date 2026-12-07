@@ -131,3 +131,5 @@ O que não entrou:
 
 Verificado: rodados à mão em 2026-12-06, dentro da área protegida da máquina do autor, os testes de aprovação, dos guards e do ciclo passam (86 testes); e um teste da suíte roda um comando e um guard com a pasta de cache só de leitura. Não verificado: nada disto no aplicativo. Em particular, o aviso do gate com a frase do guard gravando no primeiro clique, a frase nova do aviso de arquivo na tela, e o relatório devolvido como texto numa mudança real. O gerador do `setup` continua saindo da área protegida nesta máquina, que recusa a gravação de `.env.example`.
 
+A validação no aplicativo foi feita em 2026-12-06 e está no ADR 0010.
+
