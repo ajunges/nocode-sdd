@@ -12,7 +12,9 @@ Uso:
 
 Sempre: scripts/check existe e chama scripts/checks/verify; em cada pasta de
 mudança, aberta ou arquivada, o registro de aprovações abre e nenhum arquivo de
-registro válido faltou ou mudou. Com --entrega (CI do pull request), também:
+registro válido faltou ou mudou; o perfil (docs/profile.toml) vale; e os comandos de
+scripts/ que ainda são esqueleto (K-09), que avisam no estágio rascunho e bloqueiam a
+partir de piloto. Com --entrega (CI do pull request), também:
 nenhuma pasta de mudança está aberta (todas arquivadas) e a mudança da branch
 tem gate 2 válido; existe o relatório dos testes de aceite quando há
 congelamento válido; todo critério congelado tem teste e todos os testes
@@ -24,15 +26,34 @@ de uma mudança). Saída 2: uso errado.
 """
 import subprocess
 import sys
+from datetime import date
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _lib as lib  # noqa: E402
+import _profile as prof  # noqa: E402
 
 CHECK = "scripts/check"
 VERIFY = "scripts/checks/verify"
+
+
+def profile_problems(root, warnings):
+    """O perfil (F-base-5) e a K-09; os avisos vão para `warnings`. Sem perfil válido, a K-09 não é avaliada."""
+    if not (root / prof.PROFILE).exists():
+        return [f"projeto: {prof.PROFILE} não existe. Restaure-o pelo git."]
+    today = date.today()
+    try:
+        profile = prof.load(root)
+    except prof.ProfileError as error:
+        return [f"projeto: {error}"]
+    found = prof.validate(profile, today)
+    if found:
+        return [f"projeto: {problem}" for problem in found]
+    blocks, notices = prof.sensors(root, profile, today)
+    warnings.extend(f"AVISO: {notice}" for notice in notices)
+    return [f"projeto: {block}" for block in blocks]
 
 
 def main(args):
@@ -58,6 +79,9 @@ def main(args):
         else:
             if not calls_verify:
                 problems.append(f"projeto: {CHECK} não chama {VERIFY}. Restaure {CHECK} pelo git.")
+
+    warnings = []
+    problems.extend(profile_problems(root, warnings))
 
     records = {}  # id da mudança -> registros, ou None se ilegível
     for folder in lib.all_change_dirs(root):
@@ -140,6 +164,8 @@ def main(args):
                     "Arquivo de teste de aceite só entra por uma mudança, antes do congelamento dela."
                 )
 
+    for warning in warnings:
+        print(warning, file=sys.stderr)
     if problems:
         for problem in problems:
             print(problem, file=sys.stderr)

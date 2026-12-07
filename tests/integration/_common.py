@@ -36,6 +36,11 @@ ANSWERS = {
     "nunca_faz": "Nunca guarda dados de ninguém.",
     "entrega": "github",
     "data": "2026-01-01",
+    "atributos": {
+        "audiencia": "eu", "interface": False, "dados_pessoais": False, "alto_risco": False,
+        "multi_cliente": False, "dinheiro": False, "ia": "nao", "disponibilidade": "nada",
+        "dados_insubstituiveis": False, "distribuido": False, "horizonte": "semanas", "regulado": False,
+    },
 }
 
 

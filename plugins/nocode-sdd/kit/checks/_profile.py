@@ -77,10 +77,7 @@ class ChangeError(Exception):
     """A mudança pedida não é aceita; a mensagem é a frase pronta para a pessoa."""
 
 
-def new_profile(attributes, entrega, day):
-    """Perfil em rascunho, sem dado real, exceções nem limitações."""
-    attributes = dict(attributes)
-    _reset_conditionals(attributes)
+def _blank(attributes, entrega, day):
     return {
         "versao_do_perfil": 1,
         "estagio": PROJECT_STAGES[0],
@@ -89,6 +86,13 @@ def new_profile(attributes, entrega, day):
         "decidido_em": day,
         "atributos": attributes,
     }
+
+
+def new_profile(attributes, entrega, day):
+    """Perfil em rascunho, sem dado real, exceções nem limitações."""
+    attributes = dict(attributes)
+    _reset_conditionals(attributes)
+    return _blank(attributes, entrega, day)
 
 
 def load(root):
@@ -371,7 +375,7 @@ def apply(profile, changes, day):
     `changes`: {"set": {chave: valor}, "adiar": {"regra", "motivo", "vence_em"} | None, "retirar": [id]}.
     Não valida o resultado: quem chama usa `validate`.
     """
-    result = copy.deepcopy(profile) if profile is not None else new_profile({}, "github", day)
+    result = copy.deepcopy(profile) if profile is not None else _blank({}, "github", day)
     if not isinstance(result.get("atributos"), dict):
         result["atributos"] = {}
         result.setdefault("dados_reais", False)
@@ -382,6 +386,47 @@ def apply(profile, changes, day):
         _change_exceptions(result, changes.get("adiar"), changes.get("retirar", []))
     result["decidido_em"] = day
     return result
+
+
+# A linha que os comandos de esqueleto trazem enquanto a mudança de fundação não os preenche.
+MARKER = "nocode-sdd: nao-configurado"
+COMMANDS = ("scripts/check", "scripts/test", "scripts/accept", "scripts/build")
+
+
+def unconfigured(root):
+    """Os comandos que existem e ainda trazem a marca de esqueleto."""
+    found = []
+    for command in COMMANDS:
+        try:
+            text = (Path(root) / command).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if any(MARKER in line for line in text.splitlines()):
+            found.append(command)
+    return found
+
+
+def sensors(root, profile, today):
+    """(bloqueios, avisos) dos sensores computacionais que dependem do perfil; hoje, só a K-09.
+
+    O perfil tem de valer (`validate` sem problemas). Quem decide entre avisar e bloquear é `verdict`.
+    """
+    blocks, warnings = [], []
+    pending = unconfigured(root)
+    rule = next(r for r in catalog()["regras"] if r["id"] == "K-09")
+    if not pending:
+        return blocks, warnings
+    commands = ", ".join(pending)
+    head = f"{rule['id']} ({rule['nome']}): {commands}"
+    if verdict(rule, profile, today) == "bloqueia":
+        blocks.append(f"{head} ainda não foram configurados, e o projeto está no estágio "
+                      f"{stage_name(profile['estagio'])}. Faça a mudança de fundação, ou peça à pessoa que "
+                      f"volte o estágio pelo {_PROFILE_COMMAND}.")
+    else:
+        warnings.append(f"{head} ainda não conferem o projeto. Isso é preenchido na mudança de fundação; "
+                        f"avisa no estágio {stage_name(PROJECT_STAGES[0])} e bloqueia a partir de "
+                        f"{stage_name(rule['bloqueia_em'])}.")
+    return blocks, warnings
 
 
 def _toml_value(value):

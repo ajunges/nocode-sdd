@@ -236,6 +236,26 @@ class ProfileCliTest(unittest.TestCase):
                          ("rascunho", "github", False, True))
         self.assertEqual(perfil["decidido_em"], date(2026, 12, 6))
 
+    def test_novo_recusa_a_3b_que_falta_quando_a_condicao_vale(self):
+        respostas = self.tmp / "respostas.json"
+        atributos = {**PROFILE_ANSWERS, "dados_pessoais": True}
+        del atributos["alto_risco"]
+        respostas.write_text(json.dumps({"atributos": atributos}), encoding="utf-8")
+        for comando in ("diff", "render"):
+            with self.subTest(comando=comando):
+                self.assertRecusa(profile_cli(self.p, comando, "--novo", "--answers", str(respostas)), 1, "3b")
+
+    def test_diff_novo_nao_confere_os_sensores_do_projeto_em_que_roda(self):
+        pendente = make_project(self.tmp / "pendente", configured=False)
+        write_profile(pendente)
+        respostas = self.tmp / "respostas.json"
+        respostas.write_text(json.dumps({"atributos": PROFILE_ANSWERS}), encoding="utf-8")
+        mudanca = profile_cli(pendente, "diff", "--set", "estagio=piloto")
+        self.assertIn("bloquearia agora", mudanca.stdout)
+        novo = profile_cli(pendente, "diff", "--novo", "--answers", str(respostas))
+        self.assertEqual(novo.returncode, 0, novo.stderr)
+        self.assertNotIn("bloquearia agora", novo.stdout)
+
     def test_novo_exige_answers(self):
         self.assertRecusa(profile_cli(self.p, "render", "--novo"), 2, "--answers")
 

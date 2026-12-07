@@ -240,6 +240,14 @@ class PerfilNovoTest(unittest.TestCase):
         self.assertIs(respostas["alto_risco"], True)
 
 
+    def test_apply_do_zero_nao_preenche_a_3b_quando_a_condicao_vale_e_a_resposta_falta(self):
+        respostas = attrs(dados_pessoais=True)
+        del respostas["alto_risco"]
+        aplicado = p.apply(None, {"set": respostas}, HOJE)
+        self.assertNotIn("alto_risco", aplicado["atributos"])
+        self.assertEqual(len(p.validate(aplicado, HOJE)), 1)
+
+
 class AvaliadorTest(unittest.TestCase):
     def test_veredito_segue_o_estagio(self):
         self.assertEqual([p.verdict(regra("F-auth-1"), perfil(estagio=e), HOJE) for e in p.PROJECT_STAGES],

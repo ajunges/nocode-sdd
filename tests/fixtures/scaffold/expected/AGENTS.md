@@ -14,6 +14,7 @@ Este projeto usa o NoCode SDD. Quem decide o que o produto faz é o dono do proj
 - `scripts/checks/freeze`: congela o aceite da mudança.
 - `scripts/checks/archive`: arquiva a mudança concluída.
 - `scripts/checks/verify`: confere que nada aprovado foi alterado.
+- `scripts/checks/profile`: mostra o perfil do projeto e as regras que valem para ele.
 
 Enquanto um comando de `scripts/` trouxer a marca `nocode-sdd: nao-configurado`, ele ainda não confere o projeto. Isso é preenchido na mudança de fundação, a primeira de todo projeto.
 
@@ -31,6 +32,13 @@ Enquanto um comando de `scripts/` trouxer a marca `nocode-sdd: nao-configurado`,
 - R-10 (custo consciente): escolha o caminho mais barato com qualidade aceitável; recurso pago tem teto e plano de remoção.
 - R-11 (mesmas palavras): os termos do negócio aparecem iguais nos documentos, no código e na tela.
 - R-12 (segurança por padrão): segredo nunca no código, na tela ou em registro; ação destrutiva só com confirmação.
+
+## Perfil
+
+- `docs/profile.toml` guarda as respostas sobre o tipo deste projeto (quem usa, que dados guarda, quanto não pode parar) e o estágio em que ele está.
+- Os componentes de regras são calculados a partir dessas respostas e nunca gravados no arquivo.
+- `scripts/checks/profile rules` lista as regras que valem neste projeto e diz se cada uma só avisa ou já bloqueia.
+- Nunca altere o perfil por conta própria. Se ele parecer desatualizado, sugira ao dono rodar `/nocode-sdd:profile`.
 
 ## Como uma mudança anda
 
