@@ -79,13 +79,15 @@ class ChangeError(Exception):
 
 def new_profile(attributes, entrega, day):
     """Perfil em rascunho, sem dado real, exceções nem limitações."""
+    attributes = dict(attributes)
+    _reset_conditionals(attributes)
     return {
         "versao_do_perfil": 1,
         "estagio": PROJECT_STAGES[0],
         "entrega": entrega,
         "dados_reais": False,
         "decidido_em": day,
-        "atributos": dict(attributes),
+        "atributos": attributes,
     }
 
 
@@ -97,7 +99,7 @@ def load(root):
             return tomllib.load(f)
     except FileNotFoundError:
         raise ProfileError(f"o arquivo {PROFILE} não existe. Peça à pessoa que rode {_PROFILE_COMMAND}.") from None
-    except tomllib.TOMLDecodeError as e:
+    except (tomllib.TOMLDecodeError, RecursionError) as e:
         line = getattr(e, "lineno", None)
         where = f" na linha {line}" if line else ""
         raise ProfileError(f"o arquivo {PROFILE} tem um erro de formato{where}. "
@@ -282,8 +284,11 @@ def active_exception(rule_id, profile, today):
     exceptions = profile.get("excecoes")
     if not isinstance(exceptions, list):
         return None
+    real_data = profile.get("dados_reais") is True
+    # Só conta a exceção que `validate` aceitaria: com motivo, com data e adiável.
     return next((e for e in exceptions if isinstance(e, dict) and e.get("regra") == rule_id
-                 and _is_date(e.get("vence_em")) and e["vence_em"] >= today), None)
+                 and _is_text(e.get("motivo")) and _is_date(e.get("vence_em")) and e["vence_em"] >= today
+                 and not _rule_problems(rule_id, real_data)), None)
 
 
 def verdict(rule, profile, today):
@@ -438,6 +443,8 @@ def _deferrals(view):
 def diff(before, after, today):
     """O que muda de `before` (perfil atual, ou None) para `after`. Sem respostas, `before` conta como só F-base.
 
+    `before` None é um projeto novo: nada estava ligado, então F-base e as regras do kit (código "K") entram em `ligam`.
+
     `adiamentos`: (regra, (vence_em, motivo) antes ou None, (vence_em, motivo) depois ou None) de cada adiamento
     que entra, sai ou muda de data ou de motivo.
     """
@@ -448,14 +455,17 @@ def diff(before, after, today):
         was, now = old["atributos"].get(name), new["atributos"].get(name)
         if not (type(was) is type(now) and was == now):
             answers.append((question["numero"], name, was, now))
-    old_components, new_components = components(old["atributos"]), components(new["atributos"])
+    # Projeto que ainda não existe não tem nada ligado; perfil da fase 2 (sem respostas) conta como só F-base.
+    old_components = {} if before is None else components(old["atributos"])
+    new_components = components(new["atributos"])
     old_deferrals, new_deferrals = _deferrals(old), _deferrals(new)
-    old_verdicts, new_verdicts = _verdicts(old, today), _verdicts(new, today)
+    old_verdicts = {} if before is None else _verdicts(old, today)
+    new_verdicts = _verdicts(new, today)
     return {
         "estagio": None if old["estagio"] == new["estagio"] else (old["estagio"], new["estagio"]),
         "dados_reais": None if old["dados_reais"] == new["dados_reais"] else (old["dados_reais"], new["dados_reais"]),
         "respostas": answers,
-        "ligam": [c for c in new_components if c not in old_components],
+        "ligam": [c for c in new_components if c not in old_components] + (["K"] if before is None else []),
         "desligam": [c for c in old_components if c not in new_components],
         "adiamentos": [(rule_id, old_deferrals.get(rule_id), new_deferrals.get(rule_id))
                        for rule_id in {**new_deferrals, **old_deferrals}

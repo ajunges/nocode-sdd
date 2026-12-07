@@ -77,6 +77,10 @@ def read_answers(path):
     attributes = data.get("atributos") if isinstance(data, dict) else None
     if not isinstance(attributes, dict):
         raise Exit(2, f'O arquivo {path} precisa trazer a chave "atributos" com as respostas.')
+    for key in attributes:
+        if key not in prof.attribute_values():
+            raise Exit(2, f'O arquivo {path} traz a chave "{key}", que não é uma resposta das perguntas. '
+                          f"As respostas são: {', '.join(prof.attribute_values())}")
     return attributes
 
 
@@ -234,8 +238,11 @@ def show_text(profile, today):
         rule = rules_by_id().get(e.get("regra"))
         title = f"{rule['id']} ({rule['nome']})" if rule else str(e.get("regra"))
         until = e.get("vence_em")
-        expired = " (venceu)" if isinstance(until, date) and until < today else ""
-        lines.append(f"  {title}: até {until}{expired}. Motivo: {e.get('motivo')}")
+        valid_date = prof._is_date(until)
+        until_text = f"até {until.isoformat()}" if valid_date else "data inválida"
+        expired = " (venceu)" if valid_date and until < today else ""
+        motivo = e["motivo"] if prof._is_text(e.get("motivo")) else "sem motivo"
+        lines.append(f"  {title}: {until_text}{expired}. Motivo: {motivo}")
     if not deferrals:
         lines.append("  Nenhum.")
     return "\n".join(lines) + "\n"
@@ -272,7 +279,7 @@ def diff_text(before, after, today):
     if changes["ligam"]:
         lines = ["Componentes que ligam"]
         for code in changes["ligam"]:
-            lines.append(f"  {code} ({names[code]}): {origin_text(origins[code])}")
+            lines.append("  K (Regras do kit)" if code == "K" else f"  {code} ({names[code]}): {origin_text(origins[code])}")
             lines += [rule_line(r, v, after, today, "    ") for r, v in component_rules(after, today, code)]
         blocks.append("\n".join(lines))
     if changes["desligam"]:

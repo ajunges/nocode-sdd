@@ -199,6 +199,23 @@ class ExcecoesTest(unittest.TestCase):
                 self.assertEqual(len(problemas), 1)
                 self.assertIn(regra_id, problemas[0])
 
+    def test_excecao_que_a_validacao_recusa_nao_adia_a_regra(self):
+        casos = (
+            ("K-09", perfil(estagio="piloto", excecoes=[excecao("K-09", HOJE)])),
+            ("F-base-3", perfil(excecoes=[excecao("F-base-3", HOJE)])),
+            ("F-priv-1", perfil(dados_pessoais=True, dados_reais=True, excecoes=[excecao("F-priv-1", HOJE)])),
+            ("F-auth-1", perfil(estagio="piloto", audiencia="externa",
+                                excecoes=[{"regra": "F-auth-1", "vence_em": HOJE}])),
+            ("F-auth-1", perfil(estagio="piloto", audiencia="externa",
+                                excecoes=[excecao("F-auth-1", HOJE, motivo="  ")])),
+            ("F-auth-1", perfil(estagio="piloto", audiencia="externa",
+                                excecoes=[excecao("F-auth-1", datetime(2099, 1, 1))])),
+        )
+        for regra_id, novo in casos:
+            with self.subTest(regra=regra_id, excecoes=novo["excecoes"]):
+                self.assertEqual(p.verdict(regra(regra_id), novo, HOJE), "bloqueia")
+                self.assertIsNone(p.active_exception(regra_id, novo, HOJE))
+
     def test_regra_repetida_e_recusada(self):
         problemas = p.validate(perfil(excecoes=[excecao("F-auth-1", HOJE), excecao("F-auth-1", HOJE)]), HOJE)
         self.assertEqual(len(problemas), 1)
@@ -210,6 +227,17 @@ class ExcecoesTest(unittest.TestCase):
                      {"regra": "F-auth-1", "vence_em": HOJE}, {"regra": "F-auth-1", "motivo": "x"}):
             with self.subTest(excecao=ruim):
                 self.assertEqual(len(p.validate(perfil(excecoes=[ruim]), HOJE)), 1)
+
+
+class PerfilNovoTest(unittest.TestCase):
+    def test_perfil_novo_zera_a_3b_como_o_apply(self):
+        respostas = attrs(alto_risco=True)
+        novo = p.new_profile(respostas, "github", HOJE)
+        aplicado = p.apply(None, {"set": respostas, "adiar": None, "retirar": []}, HOJE)
+        self.assertIs(novo["atributos"]["alto_risco"], False)
+        self.assertEqual(novo["atributos"], aplicado["atributos"])
+        self.assertNotIn("F-priv", p.components(novo["atributos"]))
+        self.assertIs(respostas["alto_risco"], True)
 
 
 class AvaliadorTest(unittest.TestCase):
@@ -263,6 +291,18 @@ class CarregarTest(unittest.TestCase):
             (raiz / "docs").mkdir()
             (raiz / p.PROFILE).write_text('versao_do_perfil = 1\nestagio = "piloto"\n', encoding="utf-8")
             self.assertEqual(p.load(raiz), {"versao_do_perfil": 1, "estagio": "piloto"})
+
+    def test_load_de_toml_aninhado_demais_levanta_profile_error_com_a_frase_de_formato(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp)
+            (raiz / "docs").mkdir()
+            (raiz / p.PROFILE).write_text("a = " + "[" * 5000 + "\n", encoding="utf-8")
+            with self.assertRaises(p.ProfileError) as ctx:
+                p.load(raiz)
+            self.assertIn("erro de formato", str(ctx.exception))
+            self.assertIn("docs/profile.toml", str(ctx.exception))
 
     def test_load_sem_arquivo_ou_sem_toml_levanta_profile_error_com_frase(self):
         import tempfile

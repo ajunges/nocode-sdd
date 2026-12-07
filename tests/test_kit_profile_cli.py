@@ -102,6 +102,28 @@ class ProfileCliTest(unittest.TestCase):
             self.assertNotIn("Traceback", r.stderr)
             self.assertIn("excecoes", r.stderr)
 
+    def test_show_e_rules_nao_quebram_com_excecao_incompleta_ou_com_data_e_hora(self):
+        casos = (
+            ("sem motivo", '[[excecoes]]\nregra = "F-auth-1"\nvence_em = 2099-01-01\n', "sem motivo", "motivo"),
+            ("data e hora", '[[excecoes]]\nregra = "F-auth-1"\nmotivo = "x"\nvence_em = 2099-01-01T00:00:00\n',
+             "data inválida", "vence_em"),
+        )
+        for nome, bloco, no_show, no_erro in casos:
+            write_profile(self.p, audiencia="externa", estagio="piloto")
+            texto = (self.p / "docs" / "profile.toml").read_text(encoding="utf-8")
+            save_profile(self.p, texto + "\n" + bloco)
+            for comando in ("show", "rules"):
+                with self.subTest(caso=nome, comando=comando):
+                    r = profile_cli(self.p, comando)
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    self.assertNotIn("Traceback", r.stderr)
+                    self.assertIn(no_erro, r.stderr)
+                    self.assertNotIn("None", r.stdout)
+                    if comando == "show":
+                        self.assertIn(no_show, r.stdout)
+                    else:
+                        self.assertRegex(r.stdout, r"F-auth-1 .*Veredito: bloqueia")
+
     def test_show_e_rules_sem_as_respostas_saem_com_1(self):
         save_profile(self.p, 'versao_do_perfil = 1\nestagio = "rascunho"\nentrega = "github"\ndecidido_em = 2026-12-06\n')
         for comando in ("show", "rules", "check"):
@@ -201,7 +223,11 @@ class ProfileCliTest(unittest.TestCase):
         respostas.write_text(json.dumps({"atributos": {**PROFILE_ANSWERS, "dinheiro": True}}), encoding="utf-8")
         r = profile_cli(self.p, "diff", "--novo", "--answers", str(respostas), cwd=fora)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("F-money (Dinheiro)", section(r.stdout, "Componentes que ligam"))
+        ligam = section(r.stdout, "Componentes que ligam")
+        self.assertIn("F-money (Dinheiro)", ligam)
+        self.assertIn("F-base (", ligam)
+        self.assertIn("F-base-1", ligam)
+        self.assertIn("K-09", ligam)
         self.assertIn("Pergunta 5", r.stdout)
         self.assertEqual(section(r.stdout, "Estágio"), "")
         render = profile_cli(self.p, "render", "--novo", "--answers", str(respostas), "--data", "2026-12-06", cwd=fora)
@@ -274,6 +300,7 @@ class ProfileCliTest(unittest.TestCase):
         diff = profile_cli(self.p, "diff", "--answers", str(respostas))
         self.assertEqual(diff.returncode, 0, diff.stderr)
         self.assertIn("sem resposta", diff.stdout)
+        self.assertEqual(section(diff.stdout, "Componentes que ligam"), "")
         self.assertRecusa(profile_cli(self.p, "render", "--set", "dinheiro=true"), 1, "Falta a resposta")
 
     def test_ligar_dado_real_com_adiamento_de_f_priv_exige_retirar_no_mesmo_comando(self):
@@ -293,9 +320,19 @@ class ProfileCliTest(unittest.TestCase):
                      ["--adiar", "F-auth-1", "--vence", "2099-01-01"], ["--motivo", "x"],
                      ["--retirar", "F-auth-1"], ["--data", "amanhã"], ["--set", "semigual"], ["--nada"], ["--set"],
                      ["--answers", "nao-existe.json"]):
+            with self.subTest(args=args):
+                self.assertRecusa(profile_cli(self.p, "render", *args), 2)
+        for args in (["--set", "cor=azul"], ["--adiar", "F-auth-1", "--vence", "2099-01-01"]):
+            with self.subTest(args=args, comando="diff"):
+                self.assertRecusa(profile_cli(self.p, "diff", *args), 2)
+
+    def test_answers_so_aceita_respostas_das_perguntas(self):
+        for chave, valor in (("estagio", "operado"), ("dados_reais", True), ("cor", "azul")):
+            arquivo = self.tmp / "respostas.json"
+            arquivo.write_text(json.dumps({"atributos": {**PROFILE_ANSWERS, chave: valor}}), encoding="utf-8")
             for comando in ("render", "diff"):
-                with self.subTest(args=args, comando=comando):
-                    self.assertRecusa(profile_cli(self.p, comando, *args), 2)
+                with self.subTest(chave=chave, comando=comando):
+                    self.assertRecusa(profile_cli(self.p, comando, "--answers", str(arquivo)), 2, chave)
 
     def test_recusa_lista_os_valores_aceitos(self):
         self.assertRecusa(profile_cli(self.p, "render", "--set", "estagio=producao"), 2, '"rascunho", "piloto"')

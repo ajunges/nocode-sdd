@@ -47,6 +47,16 @@ class CatalogoTest(unittest.TestCase):
         self.assertEqual([(q["numero"], q["so_se"], q["senao"]) for q in cond],
                          [("3b", {"dados_pessoais": True}, False)])
 
+    def test_pergunta_condicional_tem_uma_so_condicao_com_valor_simples(self):
+        for q in p.catalog()["perguntas"]:
+            if "so_se" in q:
+                with self.subTest(pergunta=q["numero"]):
+                    self.assertEqual(len(q["so_se"]), 1)
+                    ((nome, valor),) = q["so_se"].items()
+                    self.assertIn(nome, ATRIBUTOS)
+                    self.assertNotIsInstance(valor, (list, dict))
+                    self.assertIn("senao", q)
+
     def test_texto_provisorio_e_declarado_na_primeira_linha_depois_da_licenca(self):
         linhas = (kit_helpers.KIT / "checks" / "questions.toml").read_text(encoding="utf-8").splitlines()
         self.assertIn("SPDX-License-Identifier: MIT", linhas[0])
@@ -70,7 +80,7 @@ class CatalogoTest(unittest.TestCase):
                 for atributo, valor in g["quando"].items():
                     aceitos = ATRIBUTOS[atributo]
                     for v in (valor if isinstance(valor, list) else [valor]):
-                        self.assertIn(v, aceitos)
+                        self.assertTrue(any(type(v) is type(a) and v == a for a in aceitos), (atributo, v))
                 self.assertTrue(g["liga"])
                 self.assertLessEqual(set(g["liga"]), set(COMPONENTES))
 
