@@ -248,6 +248,7 @@ def frozen_rule(event: dict) -> tuple[str, str] | None:
 SENSITIVE_MESSAGE = "O agente quer alterar {}, {}, {}. Você confirma?"
 IN_CHANGE = "como parte da mudança {}"
 NO_CHANGE = "fora de uma mudança em andamento"
+PROFILE_CHANGE = "numa mudança de perfil"
 APPROVE_MESSAGES = {
     "gate1": "Aprovar o gate 1 da mudança {}: o comportamento esperado e os critérios de aceite. "
              "Você confirma?",
@@ -320,6 +321,9 @@ def _sensitive_file_decision(event: dict) -> tuple[str, str] | None:
         if _matches(pattern, parts):
             change = lib.active_change(located[0])
             context = IN_CHANGE.format(change) if change else NO_CHANGE
+            if (located[1].as_posix().casefold() == "docs/profile.toml"
+                    and (lib.current_branch(located[0]) or "").startswith("profile/")):
+                context = PROFILE_CHANGE
             return "ask", SENSITIVE_MESSAGE.format(located[1].as_posix(), role, context)
     return None
 
