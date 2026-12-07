@@ -77,6 +77,13 @@ class ConfirmRuleTest(unittest.TestCase):
         _, outro = pretool(self.p, "Write", {"file_path": str(self.p / "AGENTS.md")})
         self.assertIn("fora de uma mudança em andamento", outro)
 
+    def test_aviso_do_perfil_so_vale_para_a_branch_que_comeca_com_profile(self):
+        for branch in ("feature/profile/x", "myprofile/x"):
+            git(self.p, "checkout", "-b", branch)
+            motivo = pretool(self.p, "Write", {"file_path": str(self.p / "docs/profile.toml")})[1]
+            self.assertNotIn("numa mudança de perfil", motivo, branch)
+            self.assertIn("docs/profile.toml, o perfil do projeto, fora de uma mudança em andamento", motivo, branch)
+
     def test_frase_do_arquivo_fora_de_uma_mudanca(self):
         main = make_project(self.tmp2)
         decisao, motivo = pretool(main, "Edit", {"file_path": str(main / "scripts/build")})
