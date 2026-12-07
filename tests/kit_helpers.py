@@ -42,8 +42,12 @@ def write_check(project, body):
     path.chmod(0o755)
 
 
-def make_project(tmp, branch="main"):
-    """Cria um repositório com o kit instalado, tudo num commit, na branch pedida."""
+def make_project(tmp, branch="main", stage="rascunho", configured=True):
+    """Cria um repositório com o kit instalado, tudo num commit, na branch pedida.
+
+    Grava um perfil válido no `stage`. Com `configured`, tira a marca de "não configurado"
+    dos quatro comandos copiados, como a mudança de fundação fará.
+    """
     project = Path(tmp).resolve() / "project"
     project.mkdir(parents=True)
     git(project, "init", "-b", "main")
@@ -52,6 +56,12 @@ def make_project(tmp, branch="main"):
     (project / "README.md").write_text("# Projeto de teste\n", encoding="utf-8")
     _copy_files(KIT / "checks", project / "scripts" / "checks")
     _copy_files(KIT / "commands", project / "scripts")
+    if configured:
+        for name in (c.removeprefix("scripts/") for c in _profile.COMMANDS):
+            path = project / "scripts" / name
+            linhas = path.read_text(encoding="utf-8").splitlines(keepends=True)
+            path.write_text("".join(l for l in linhas if _profile.MARKER not in l), encoding="utf-8")
+    write_profile(project, estagio=stage)
     git(project, "add", "-A")
     git(project, "commit", "-m", "Projeto de teste")
     if branch != "main":

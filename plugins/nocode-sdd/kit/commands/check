@@ -8,5 +8,4 @@ cd "$(dirname "$0")/.."
 
 codigo=0
 scripts/checks/verify || codigo=$?
-echo "AVISO: scripts/check ainda não confere o projeto. Isso é preenchido na mudança de fundação." >&2
 exit "$codigo"

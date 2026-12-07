@@ -297,6 +297,15 @@ def diff_text(before, after, today):
     return "\n\n".join(blocks) + "\n" if blocks else "Nada muda.\n"
 
 
+def blocking_text(after, today):
+    """O bloco dos sensores que bloqueariam agora, com o perfil resultante; vazio quando nenhum bloqueia."""
+    root = lib.copy_root(Path.cwd())
+    blocks = prof.sensors(root, after, today)[0] if root else []
+    if not blocks:
+        return ""
+    return "\n".join(["Conferido por script, bloquearia agora:"] + [f"  {b}" for b in blocks]) + "\n"
+
+
 def run_project_command(command):
     """(saída padrão, avisos para o erro padrão) de show, rules ou check."""
     profile = project_profile()
@@ -322,7 +331,11 @@ def run_change_command(command, args):
     problems = prof.validate(after, day)
     if problems:
         raise Exit(1, *map(sentence, problems))
-    return (prof.render(after) if command == "render" else diff_text(before, after, day)), []
+    if command == "render":
+        return prof.render(after), []
+    text = diff_text(before, after, day)
+    extra = blocking_text(after, day)
+    return (text + "\n" + extra if extra else text), []
 
 
 def run(argv):

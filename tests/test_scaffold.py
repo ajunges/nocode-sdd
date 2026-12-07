@@ -9,7 +9,9 @@ import tomllib
 import unittest
 from pathlib import Path
 
-from kit_helpers import KIT, SCAFFOLD, init_git, pretool, profile_cli, scaffold, stop_hook, tree
+from kit_helpers import (
+    KIT, SCAFFOLD, add_worktree, init_git, pretool, profile_cli, run, save_profile, scaffold, stop_hook, tree,
+)
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "scaffold"
 ANSWERS = FIXTURES / "answers.json"
@@ -279,12 +281,42 @@ class ScaffoldTest(unittest.TestCase):
         }
         self.assertEqual(fontes, existentes)
 
-    def test_projeto_gerado_passa_no_proprio_check(self):
+    def test_projeto_gerado_passa_no_proprio_check_com_o_aviso_da_k09(self):
         self.gera()
         init_git(self.dest)
         r = subprocess.run(["scripts/check"], cwd=self.dest, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("ainda não confere o projeto", r.stdout + r.stderr)
+        self.assertIn("AVISO: K-09", r.stderr)
+
+    def test_mudar_o_estagio_muda_o_resultado_do_guard(self):
+        self.gera()
+        init_git(self.dest)
+        self.assertEqual(stop_hook(self.dest).stdout.strip(), "")
+        save_profile(self.dest, profile_cli(self.dest, "render", "--set", "estagio=piloto").stdout)
+        bloqueio = json.loads(stop_hook(self.dest).stdout)
+        self.assertEqual(bloqueio["decision"], "block")
+        self.assertIn("K-09", bloqueio["reason"])
+        save_profile(self.dest, profile_cli(self.dest, "render", "--set", "estagio=rascunho").stdout)
+        self.assertEqual(stop_hook(self.dest).stdout.strip(), "")
+
+    def test_o_guard_le_o_estagio_da_copia_em_que_a_sessao_esta(self):
+        self.gera()
+        init_git(self.dest)
+        copia = add_worktree(self.dest, "change/0001-exemplo")
+        save_profile(copia, profile_cli(copia, "render", "--set", "estagio=piloto").stdout)
+        bloqueio = json.loads(stop_hook(self.dest, cwd=copia).stdout)
+        self.assertEqual(bloqueio["decision"], "block")
+        self.assertIn("K-09", bloqueio["reason"])
+        self.assertEqual(stop_hook(self.dest).stdout.strip(), "")
+
+    def test_entrega_no_ci_reprova_em_piloto_com_comando_nao_configurado(self):
+        self.gera()
+        init_git(self.dest)
+        self.assertEqual(run(self.dest, "verify", "--entrega").returncode, 0)
+        save_profile(self.dest, profile_cli(self.dest, "render", "--set", "estagio=piloto").stdout)
+        r = run(self.dest, "verify", "--entrega")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("K-09", r.stderr)
 
     def test_outros_esqueletos_avisam_e_saem_com_zero(self):
         self.gera()

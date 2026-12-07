@@ -384,6 +384,47 @@ def apply(profile, changes, day):
     return result
 
 
+# A linha que os comandos de esqueleto trazem enquanto a mudança de fundação não os preenche.
+MARKER = "nocode-sdd: nao-configurado"
+COMMANDS = ("scripts/check", "scripts/test", "scripts/accept", "scripts/build")
+
+
+def unconfigured(root):
+    """Os comandos que existem e ainda trazem a marca de esqueleto."""
+    found = []
+    for command in COMMANDS:
+        try:
+            text = (Path(root) / command).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if any(MARKER in line for line in text.splitlines()):
+            found.append(command)
+    return found
+
+
+def sensors(root, profile, today):
+    """(bloqueios, avisos) dos sensores computacionais que dependem do perfil; hoje, só a K-09.
+
+    O perfil tem de valer (`validate` sem problemas). Quem decide entre avisar e bloquear é `verdict`.
+    """
+    blocks, warnings = [], []
+    pending = unconfigured(root)
+    rule = next(r for r in catalog()["regras"] if r["id"] == "K-09")
+    if not pending:
+        return blocks, warnings
+    commands = ", ".join(pending)
+    head = f"{rule['id']} ({rule['nome']}): {commands}"
+    if verdict(rule, profile, today) == "bloqueia":
+        blocks.append(f"{head} ainda não foram configurados, e o projeto está no estágio "
+                      f"{stage_name(profile['estagio'])}. Faça a mudança de fundação, ou peça à pessoa que "
+                      f"volte o estágio pelo {_PROFILE_COMMAND}.")
+    else:
+        warnings.append(f"{head} ainda não conferem o projeto. Isso é preenchido na mudança de fundação; "
+                        f"avisa no estágio {stage_name(PROJECT_STAGES[0])} e bloqueia a partir de "
+                        f"{stage_name(rule['bloqueia_em'])}.")
+    return blocks, warnings
+
+
 def _toml_value(value):
     if isinstance(value, bool):
         return "true" if value else "false"
