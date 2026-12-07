@@ -1,5 +1,0 @@
-# Perfil do projeto. As perguntas de negócio entram numa versão seguinte do NoCode SDD.
-versao_do_perfil = 1
-estagio = "rascunho" # rascunho | piloto | lancado | operado
-entrega = "{{entrega}}" # github | local
-decidido_em = {{data}}

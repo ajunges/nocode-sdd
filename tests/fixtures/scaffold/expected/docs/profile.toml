@@ -1,5 +1,20 @@
-# Perfil do projeto. As perguntas de negócio entram numa versão seguinte do NoCode SDD.
-versao_do_perfil = 1
-estagio = "rascunho" # rascunho | piloto | lancado | operado
-entrega = "github" # github | local
-decidido_em = 2026-12-04
+# Perfil do projeto. Este arquivo muda pelo /nocode-sdd:profile; não edite à mão.
+versao_do_perfil = 1  # sempre 1
+estagio = "rascunho"  # rascunho, piloto, lancado ou operado
+entrega = "github"  # github ou local
+dados_reais = false  # true ou false
+decidido_em = 2026-12-04  # AAAA-MM-DD
+
+[atributos]
+audiencia = "externa"  # pergunta 1: eu, equipe ou externa
+interface = true  # pergunta 2: true ou false
+dados_pessoais = true  # pergunta 3: true ou false
+alto_risco = false  # pergunta 3b: true ou false
+multi_cliente = true  # pergunta 4: true ou false
+dinheiro = false  # pergunta 5: true ou false
+ia = "exposta"  # pergunta 6: nao, interna ou exposta
+disponibilidade = "incomodo"  # pergunta 7: nada, incomodo ou critica
+dados_insubstituiveis = true  # pergunta 8: false ou true
+distribuido = false  # pergunta 9: true ou false
+horizonte = "anos"  # pergunta 10: semanas, meses ou anos
+regulado = false  # pergunta 11: true ou false

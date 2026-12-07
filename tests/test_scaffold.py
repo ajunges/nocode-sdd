@@ -9,7 +9,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
-from kit_helpers import KIT, SCAFFOLD, init_git, pretool, scaffold, stop_hook, tree
+from kit_helpers import KIT, SCAFFOLD, init_git, pretool, profile_cli, scaffold, stop_hook, tree
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "scaffold"
 ANSWERS = FIXTURES / "answers.json"
@@ -21,13 +21,13 @@ MODELOS = {
     ".gitignore": ("templates/gitignore", False),
     ".env.example": ("templates/env.example", False),
     "docs/product.md": ("templates/product.md", False),
-    "docs/profile.toml": ("templates/profile.toml", False),
     ".claude/settings.json": ("templates/settings.json", False),
     ".github/workflows/pr.yml": ("templates/pr.yml", False),
 }
 # Caminho gerado -> caminho no fixture. Só um difere: o sandbox do desenvolvedor
 # nega ler arquivos chamados .env.*, então o fixture não leva o ponto.
 FIXTURE_DE = {rel: rel for rel in MODELOS}
+PERFIL = "docs/profile.toml"  # gravado pelo módulo `_profile`, não por um modelo
 FIXTURE_DE[".env.example"] = "env.example"
 COPIADOS = {
     "scripts/check": ("commands/check", True),
@@ -69,7 +69,7 @@ class ScaffoldTest(unittest.TestCase):
     def test_gera_a_arvore_esperada(self):
         r = self.gera()
         gerada = tree(self.dest)
-        self.assertEqual(set(gerada), set(MODELOS) | set(COPIADOS))
+        self.assertEqual(set(gerada), set(MODELOS) | set(COPIADOS) | {PERFIL})
         for rel in MODELOS:
             with self.subTest(modelo=rel):
                 self.assertEqual(gerada[rel][0], (FIXTURES / "expected" / FIXTURE_DE[rel]).read_bytes())
@@ -96,7 +96,7 @@ class ScaffoldTest(unittest.TestCase):
         # O aplicativo Desktop cria .claude/.cc-writes, vazia, ao abrir a sessão.
         (self.dest / ".claude" / ".cc-writes").mkdir(parents=True)
         self.gera()
-        self.assertEqual(set(tree(self.dest)), set(MODELOS) | set(COPIADOS))
+        self.assertEqual(set(tree(self.dest)), set(MODELOS) | set(COPIADOS) | {PERFIL})
         self.assertTrue((self.dest / ".claude" / ".cc-writes").is_dir())
         self.assertEqual([p.name for p in self.tmp.iterdir() if p.name.startswith(".")], [])
 
@@ -161,12 +161,49 @@ class ScaffoldTest(unittest.TestCase):
         titulo = (self.dest / "README.md").read_text(encoding="utf-8").splitlines()[0]
         self.assertEqual(titulo, "# {{nome}} {{data}}")
 
-    def test_perfil_gerado_tem_as_quatro_chaves(self):
+    def test_perfil_gerado_traz_as_respostas_e_e_valido(self):
         self.gera()
-        perfil = tomllib.loads((self.dest / "docs/profile.toml").read_text(encoding="utf-8"))
-        self.assertEqual(list(perfil), ["versao_do_perfil", "estagio", "entrega", "decidido_em"])
-        self.assertEqual(perfil["estagio"], "rascunho")
+        init_git(self.dest)
+        perfil = tomllib.loads((self.dest / PERFIL).read_text(encoding="utf-8"))
+        self.assertEqual(perfil["atributos"], json.loads(ANSWERS.read_text(encoding="utf-8"))["atributos"])
+        self.assertEqual((perfil["estagio"], perfil["dados_reais"]), ("rascunho", False))
         self.assertEqual(perfil["entrega"], "github")
+        self.assertEqual(profile_cli(self.dest, "check").returncode, 0)
+
+    def test_perfil_gerado_e_igual_ao_esperado(self):
+        self.gera()
+        self.assertEqual((self.dest / PERFIL).read_bytes(), (FIXTURES / "expected" / PERFIL).read_bytes())
+
+    def test_recusa_atributo_faltando_sobrando_ou_com_valor_errado(self):
+        base = json.loads(ANSWERS.read_text(encoding="utf-8"))["atributos"]
+        casos = (({"interface": None}, "interface"), ({"cor": "azul"}, "cor"),
+                 ({"interface": "sim"}, "interface"), ({"audiencia": "todos"}, "audiencia"))
+        for mudanca, nome in casos:
+            with self.subTest(mudanca=mudanca):
+                atributos = dict(base)
+                for chave, valor in mudanca.items():
+                    if valor is None:
+                        atributos.pop(chave)
+                    else:
+                        atributos[chave] = valor
+                r = scaffold(self.dest, self.answers(atributos=atributos))
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn(nome, r.stderr)
+                self.assertFalse(self.dest.exists())
+
+    def test_recusa_respostas_sem_atributos(self):
+        for valor in (None, "tudo", ["a"]):
+            with self.subTest(valor=valor):
+                r = scaffold(self.dest, self.answers(atributos=valor))
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("atributos", r.stderr)
+                self.assertFalse(self.dest.exists())
+
+    def test_gerar_nao_deixa_pycache_no_plugin(self):
+        antes = set(SCAFFOLD.parent.parent.rglob("__pycache__"))
+        self.gera()
+        self.assertEqual(set(SCAFFOLD.parent.parent.rglob("__pycache__")), antes)
+        self.assertEqual(antes, set())
 
     def test_pr_yml_tem_os_cinco_passos_em_ordem(self):
         self.gera()

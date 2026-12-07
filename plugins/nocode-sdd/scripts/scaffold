@@ -11,7 +11,8 @@ Uso:
     scaffold --dest <pasta> --answers <arquivo.json>
 
 O arquivo de respostas traz `nome`, `proposito`, `publico`, `nunca_faz` e
-`entrega` (só "github" nesta fase), e opcionalmente `data` (AAAA-MM-DD; padrão,
+`entrega` (só "github" nesta fase), `atributos` (as doze respostas do perfil; o que
+vale é o que `_profile.validate` aceita) e opcionalmente `data` (AAAA-MM-DD; padrão,
 hoje). O destino precisa estar vazio. O script gera tudo numa pasta temporária
 ao lado do destino e só então move; se algo falhar antes, o destino fica como
 estava. A saída é um caminho relativo por linha, em ordem alfabética.
@@ -28,6 +29,11 @@ import tempfile
 from pathlib import Path
 
 KIT = Path(__file__).resolve().parent.parent / "kit"
+
+# O módulo do perfil mora no kit; sem isto o Python deixaria um __pycache__ no plugin.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(KIT / "checks"))
+import _profile  # noqa: E402
 
 # (origem no kit, destino no projeto, modo). Lista explícita: um
 # arquivo novo do kit só é copiado depois de entrar aqui, e um teste confere que
@@ -53,12 +59,13 @@ KIT_FILES = [
     ("templates/CLAUDE.md", "CLAUDE.md", 0o644),
     ("templates/README.md", "README.md", 0o644),
     ("templates/product.md", "docs/product.md", 0o644),
-    ("templates/profile.toml", "docs/profile.toml", 0o644),
     ("templates/settings.json", ".claude/settings.json", 0o644),
     ("templates/gitignore", ".gitignore", 0o644),
     ("templates/env.example", ".env.example", 0o644),
     ("templates/pr.yml", ".github/workflows/pr.yml", 0o644),
 ]
+
+PROFILE_FILE = _profile.PROFILE
 
 REQUIRED = ("nome", "proposito", "publico", "nunca_faz", "entrega")
 
@@ -96,7 +103,21 @@ def load_answers(path):
     if not valid:
         raise Refusal("Resposta 'data' inválida: use o formato AAAA-MM-DD.", 2)
     answers["data"] = date
+    answers["perfil"] = build_profile(data.get("atributos"), answers["entrega"], date)
     return answers
+
+
+def build_profile(attributes, delivery, date):
+    # O que vale é o que o módulo do perfil aceita: o gerador não tem lista própria.
+    if not isinstance(attributes, dict):
+        raise Refusal("Resposta 'atributos' faltando ou inválida: informe um objeto com as doze "
+                      "respostas do perfil.", 2)
+    day = datetime.date.fromisoformat(date)
+    profile = _profile.new_profile(attributes, delivery, day)
+    problems = _profile.validate(profile, day)
+    if problems:
+        raise Refusal("Respostas do perfil inválidas: " + "; ".join(problems) + ".", 2)
+    return profile
 
 
 def only_folders(path):
@@ -144,6 +165,10 @@ def generate(target, answers):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
         path.chmod(mode)
+    profile = target / PROFILE_FILE
+    profile.parent.mkdir(parents=True, exist_ok=True)
+    profile.write_text(_profile.render(answers["perfil"]), encoding="utf-8")
+    profile.chmod(0o644)
 
 
 def main(argv):
@@ -172,7 +197,7 @@ def main(argv):
     except Refusal as refusal:
         print(refusal, file=sys.stderr)
         return refusal.code
-    for destination in sorted(item[1] for item in KIT_FILES):
+    for destination in sorted([item[1] for item in KIT_FILES] + [PROFILE_FILE]):
         print(destination)
     return 0
 
