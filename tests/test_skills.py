@@ -535,6 +535,68 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("Nunca mescle com verificação vermelha", passo10)
         self.assertIn("não mescle", passo10)
 
+    def test_reviewer_recebe_as_regras_do_perfil_e_classifica_pelo_veredito(self):
+        secoes = self.secoes_do_reviewer()
+        self.assertIn("scripts/checks/profile rules", secoes["O que você roda"])
+        confere = secoes["O que você confere"]
+        for trecho in ("bloqueia", "avisa", "adiada", "conferida por script", "ainda não se aplica", "/nocode-sdd:profile"):
+            self.assertIn(trecho, confere)
+        self.assertIn("o projeto inteiro, não só a mudança", confere)
+        self.assertIn("Cumprida, não cumprida ou ainda não se aplica", confere)
+        self.assertIn("Não cumprida e marcada `bloqueia` é impedimento", confere)
+        self.assertIn("vai em `## Riscos`, com o estágio a partir do qual passa a bloquear", confere)
+        self.assertIn("uma linha em `## Riscos`, com a data até a qual vale", confere)
+        self.assertIn("uma linha em `## O que não foi testado`", confere)
+        self.assertIn("docs/profile.toml", secoes["O que você lê"])
+
+    def test_reviewer_tem_seis_impedimentos_e_os_mesmos_cinco_titulos(self):
+        texto = (AGENTS_DIR / "reviewer.md").read_text(encoding="utf-8")
+        lista = texto.split("### O que é impedimento\n", 1)[1].split("## O que você nunca faz", 1)[0]
+        itens = re.findall(r"^- ", lista, flags=re.MULTILINE)
+        self.assertEqual(len(itens), 6)
+        self.assertIn("regra do perfil que já bloqueia neste estágio e não está cumprida", lista)
+        self.assertIn("perfil alterado dentro da mudança", lista)
+        self.assertIn("num dos seis itens", lista)
+        self.assertNotIn("quatro", texto)
+        titulos = re.findall(r"^## (O que mudou para quem usa|Critérios de aceite|Arquivos sensíveis alterados|Riscos|O que não foi testado)$",
+                             texto, flags=re.MULTILINE)
+        self.assertEqual(len(titulos), 5)
+
+    def test_reviewer_trata_perfil_alterado_na_mudanca_como_impedimento(self):
+        confere = self.secoes_do_reviewer()["O que você confere"]
+        self.assertIn("`docs/profile.toml` difere da versão da `main`", confere)
+        self.assertIn("a lista de arquivos que mudaram na branch, que você já tem", confere)
+        self.assertIn("O perfil só muda pelo `/nocode-sdd:profile`: alterado dentro da mudança é impedimento", confere)
+
+    def test_reviewer_confere_os_sinais_de_perfil_desatualizado(self):
+        confere = self.secoes_do_reviewer()["O que você confere"]
+        for sinal in ("coluna com cara de dado pessoal e o perfil sem `F-priv`",
+                      "cadastro público e o perfil sem `F-auth`",
+                      "biblioteca de IA e o perfil sem `F-llm`",
+                      "biblioteca de pagamento e o perfil sem `F-money`",
+                      "dado real guardado com `dados_reais = false`"):
+            self.assertIn(sinal, confere)
+        self.assertIn("Cada sinal vai em `## Riscos`, com a sugestão de a pessoa rodar `/nocode-sdd:profile`", confere)
+        self.assertIn("Você avisa; a pessoa decide", confere)
+
+    def test_reviewer_e_change_seguem_sem_o_comando_em_projeto_antigo(self):
+        roda = self.secoes_do_reviewer()["O que você roda"]
+        self.assertIn("Se `scripts/checks/profile` não existir (projeto preparado antes das regras do perfil)", roda)
+        self.assertIn("diga isso em `## Riscos` e siga sem as conferências do perfil", roda)
+        passo3 = self.secoes_do_change()[3]
+        self.assertIn("Se `scripts/checks/profile` não existir (projeto preparado antes das regras do perfil), siga sem as regras", passo3)
+
+    def test_change_le_as_regras_na_descoberta(self):
+        passo3 = self.secoes_do_change()[3]
+        self.assertIn("scripts/checks/profile rules", passo3)
+        self.assertIn("leve as regras para o design", passo3)
+        self.assertIn("contradiz uma resposta do perfil", passo3)
+        self.assertIn("sugira `/nocode-sdd:profile` antes de seguir", passo3)
+        passo8 = self.secoes_do_change()[8]
+        self.assertIn("Regra do perfil não cumprida volta ao passo 7 como qualquer impedimento", passo8)
+        self.assertIn("o caminho é `/nocode-sdd:profile`", passo8)
+        self.assertIn("nunca altera `docs/profile.toml`", passo8)
+
     def test_profile_descricao_diz_que_so_roda_quando_a_pessoa_invoca(self):
         descricao = frontmatter(SKILLS / "profile" / "SKILL.md")["description"]
         self.assertIn("Só roda quando a pessoa invoca.", descricao)

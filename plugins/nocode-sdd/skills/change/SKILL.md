@@ -61,7 +61,9 @@ Senão, crie a cópia isolada como o `AGENTS.md` manda (invoque `superpowers:usi
 
 ## 3. Descoberta
 
-Invoque `superpowers:brainstorming` com o pedido da pessoa (o argumento do comando, se houver). O design vai para `changes/<id>/design.md`: primeiro a parte de negócio (o que muda para quem usa, o que fica de fora, os riscos), depois a parte técnica, marcada como decisão sua.
+Invoque `superpowers:brainstorming` com o pedido da pessoa (o argumento do comando, se houver). Antes da conversa, rode `scripts/checks/profile rules` e leve as regras para o design. Se `scripts/checks/profile` não existir (projeto preparado antes das regras do perfil), siga sem as regras. Se o pedido contradiz uma resposta do perfil (por exemplo, um cadastro público num projeto cuja audiência é só a própria pessoa), diga isso à pessoa, em linguagem de negócio, e sugira `/nocode-sdd:profile` antes de seguir.
+
+O design vai para `changes/<id>/design.md`: primeiro a parte de negócio (o que muda para quem usa, o que fica de fora, os riscos), depois a parte técnica, marcada como decisão sua.
 
 Na fundação, a conversa precisa fechar os pontos abaixo. Escolhas de tecnologia são suas: explique cada uma à pessoa em uma frase, sem perguntar.
 
@@ -111,7 +113,7 @@ Ao fim das tarefas não se abre pull request: o controle volta a este comando. R
 
 Despache o agent `nocode-sdd:reviewer`, em primeiro plano (espere o fim), com uma mensagem que traga o identificador da mudança e o caminho absoluto da raiz da cópia. Ele não grava arquivo: devolve o relatório como resposta. Grave essa resposta em `changes/<id>/report.md` exatamente como veio, do primeiro título até o fim da linha ou da lista de impedimentos, sem acrescentar, cortar nem reescrever nada: o relatório vale porque as palavras são de quem não construiu. Se a resposta não trouxer o relatório nesse formato, despache o agent de novo, uma vez, dizendo o que faltou; se faltar de novo, pare e diga à pessoa o que aconteceu. Nunca escreva nem corrija o relatório você: relatório novo só vem de um novo despacho do agent.
 
-Se a última linha não for `Impedimentos: nenhum`, diga à pessoa em uma frase o que ainda falta e volte ao passo 7. Se o impedimento for algo construído fora do que foi aprovado, ou qualquer coisa que exija mudar o que o gate 1 aprovou, explique à pessoa e, se ela quiser a mudança, faça a reabertura do gate 1 e volte ao passo 3. Se o impedimento vem do próprio teste de aceite estar errado (não da implementação), é preciso mudar um teste congelado: explique à pessoa e, com a concordância dela, rode `scripts/checks/approve reabertura congelamento --motivo "<o motivo>"`, corrija o teste e rode `scripts/checks/freeze` de novo (passo 7).
+Se a última linha não for `Impedimentos: nenhum`, diga à pessoa em uma frase o que ainda falta e volte ao passo 7. Regra do perfil não cumprida volta ao passo 7 como qualquer impedimento; se a pessoa preferir adiá-la, o caminho é `/nocode-sdd:profile`, e você nunca altera `docs/profile.toml`. Se o impedimento for algo construído fora do que foi aprovado, ou qualquer coisa que exija mudar o que o gate 1 aprovou, explique à pessoa e, se ela quiser a mudança, faça a reabertura do gate 1 e volte ao passo 3. Se o impedimento vem do próprio teste de aceite estar errado (não da implementação), é preciso mudar um teste congelado: explique à pessoa e, com a concordância dela, rode `scripts/checks/approve reabertura congelamento --motivo "<o motivo>"`, corrija o teste e rode `scripts/checks/freeze` de novo (passo 7).
 
 ## 9. Gate 2: a demonstração
 

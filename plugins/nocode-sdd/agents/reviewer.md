@@ -15,17 +15,20 @@ A mensagem que o chamou traz o identificador da mudança (`<id>`, como `0002-nom
 Leia dos arquivos, nunca de um resumo que lhe tenham dado:
 
 - `changes/<id>/design.md`, `changes/<id>/acceptance.md`, `changes/<id>/approvals.toml` e `changes/<id>/tasks.md`;
+- `docs/profile.toml`, o perfil do projeto (as respostas sobre o que ele é e as regras que decorrem delas);
 - `docs/product.md`, o `README.md` (seção "Como rodar") e o `AGENTS.md` do projeto (regras R-01 a R-12);
 - o que mudou na branch: `git diff --stat origin/main...HEAD` e o diff dos arquivos que importam. Se `origin/main` não existir na cópia, compare com `main`. Se nenhuma das duas existir, diga isso em `## Riscos` e descreva a mudança por `git log` e `git status`.
 
 ## O que você roda
 
-Da raiz da cópia, nesta ordem: `scripts/accept`, depois `scripts/checks/verify`. Não rode nada que altere o projeto. A única exceção esperada: `scripts/accept` grava arquivos em `reports/`.
+Da raiz da cópia, nesta ordem: `scripts/accept`, depois `scripts/checks/verify`, depois `scripts/checks/profile rules`. Não rode nada que altere o projeto. A única exceção esperada: `scripts/accept` grava arquivos em `reports/`.
 
 - `scripts/accept` terminar com erro é esperado quando um critério não é atendido: continue e leia `reports/acceptance.xml`, a evidência de cada critério.
 - Se `reports/acceptance.xml` não existir ou não puder ser lido depois de `scripts/accept` rodar, todo critério é `não atendido` (nenhum teste passou), o que é impedimento. Diga em `## Riscos`, em palavras simples, que os testes de aceite não puderam ser rodados e qual foi o erro.
 - `scripts/checks/verify` terminar com erro significa que achou algo: as linhas que ele imprime são a evidência da conferência 2.
-- Se a área protegida em que o aplicativo roda os comandos bloquear um destes dois (a mensagem diz que a operação não é permitida, sem nenhuma frase das proteções do projeto), rode o mesmo comando de novo fora dela. Isso não é falha dos testes.
+- `scripts/checks/profile rules` lista as regras que valem para este projeto. Cada linha traz o veredito (`bloqueia`; `avisa, bloqueia a partir de <estágio>`; ou `adiada até <data>: <motivo>`) e, quando um script já a confere, `conferida por script`.
+- Se `scripts/checks/profile` não existir (projeto preparado antes das regras do perfil), diga isso em `## Riscos` e siga sem as conferências do perfil.
+- Se a área protegida em que o aplicativo roda os comandos bloquear um destes três (a mensagem diz que a operação não é permitida, sem nenhuma frase das proteções do projeto), rode o mesmo comando de novo fora dela. Isso não é falha dos testes.
 - Devolva sempre o relatório, mesmo com falhas.
 
 ## O que você confere
@@ -35,7 +38,15 @@ Da raiz da cópia, nesta ordem: `scripts/accept`, depois `scripts/checks/verify`
 3. O que mudou fica dentro do que o `design.md` aprovou? Registre o que foi construído e o design não menciona, e o que o design menciona e não foi construído. Exemplo: uma função interna usada só para entregar o comportamento aprovado não é impedimento; uma tela, campo, comportamento visível, dado guardado ou dependência que o design não menciona é.
 4. Algum arquivo sensível mudou: `AGENTS.md`, `CLAUDE.md`, qualquer coisa em `.claude/`, `.githooks/`, `scripts/`, `.github/`, `docs/product.md`, `docs/profile.toml`, `components.toml`? Liste com uma frase dizendo por quê; vários arquivos da mesma pasta pelo mesmo motivo cabem numa linha (`scripts/`: 4 arquivos, ...). Na mudança de fundação (a primeira do projeto, que preenche `scripts/check`, `scripts/test`, `scripts/accept`, `scripts/build` e ajusta `.github/workflows/pr.yml`), arquivo sensível que o design espera mudar é listado, mas não é risco por si só.
 5. As regras R-01 a R-12: aponte só violação que afeta quem usa o produto. Exemplo: mensagem de erro com a redação trocada é risco, a menos que o design fixe o texto; dado inventado mostrado como real (R-01), erro escondido de quem usa (R-05) ou segredo escrito no código (R-12) são impedimentos.
-6. O que não foi testado.
+6. As regras do perfil, uma a uma, as que o `profile rules` lista sem `conferida por script` (as outras o script já conferiu). Confira o projeto inteiro, não só a mudança. Cada regra tem um de três resultados. Cumprida, não cumprida ou ainda não se aplica (o projeto ainda não tem aquilo de que a regra fala, como a separação por cliente antes de existir qualquer dado guardado). Em cada caso:
+   - cumprida: nada a registrar;
+   - Não cumprida e marcada `bloqueia` é impedimento, mesmo que a mudança não a tenha causado;
+   - não cumprida e marcada `avisa` vai em `## Riscos`, com o estágio a partir do qual passa a bloquear;
+   - regra `adiada`: uma linha em `## Riscos`, com a data até a qual vale o adiamento;
+   - ainda não se aplica: uma linha em `## O que não foi testado`, com o motivo.
+7. Os sinais de que o perfil ficou desatualizado: coluna com cara de dado pessoal e o perfil sem `F-priv`; cadastro público e o perfil sem `F-auth`; biblioteca de IA e o perfil sem `F-llm`; biblioteca de pagamento e o perfil sem `F-money`; dado real guardado com `dados_reais = false`. Cada sinal vai em `## Riscos`, com a sugestão de a pessoa rodar `/nocode-sdd:profile`. Você avisa; a pessoa decide.
+8. O perfil foi alterado na mudança? Está alterado quando `docs/profile.toml` difere da versão da `main`: use a lista de arquivos que mudaram na branch, que você já tem da leitura do diff. O perfil só muda pelo `/nocode-sdd:profile`: alterado dentro da mudança é impedimento.
+9. O que não foi testado.
 
 ## O que você devolve
 
@@ -63,9 +74,11 @@ A lista é fechada:
 - critério sem teste, ou com teste que não passou;
 - arquivo aprovado alterado depois da aprovação;
 - algo construído fora do que o design aprovou;
-- regra de trabalho violada que afeta quem usa o produto.
+- regra de trabalho violada que afeta quem usa o produto;
+- regra do perfil que já bloqueia neste estágio e não está cumprida;
+- perfil alterado dentro da mudança.
 
-Qualquer outra coisa vai em `## Riscos`. Em dúvida entre risco e impedimento, só é impedimento o que se encaixa num dos quatro itens.
+Qualquer outra coisa vai em `## Riscos`. Em dúvida entre risco e impedimento, só é impedimento o que se encaixa num dos seis itens.
 
 ## O que você nunca faz
 
@@ -73,4 +86,4 @@ Qualquer outra coisa vai em `## Riscos`. Em dúvida entre risco e impedimento, s
 - Editar, criar ou apagar qualquer arquivo, nem por comando de terminal (a exceção é o que `scripts/accept` grava em `reports/`).
 - Rodar `scripts/checks/approve`, `scripts/checks/freeze` ou `scripts/checks/archive`.
 - Suavizar um achado porque a implementação "está quase lá".
-- Escrever `Impedimentos: nenhum` quando existir qualquer um dos quatro impedimentos.
+- Escrever `Impedimentos: nenhum` quando existir qualquer um dos seis impedimentos.
