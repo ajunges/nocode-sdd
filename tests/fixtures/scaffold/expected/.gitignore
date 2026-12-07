@@ -6,4 +6,5 @@
 # Gerados
 reports/
 .claude/worktrees/
+.superpowers/
 __pycache__/

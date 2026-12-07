@@ -13,19 +13,54 @@ SKILLS = PLUGIN / "skills"
 AGENTS_DIR = PLUGIN / "agents"
 KIT = PLUGIN / "kit"
 
+# Passo do `change` -> arquivo de apoio, na mesma pasta do `SKILL.md`, que o passo manda ler.
+ARQUIVOS_DE_APOIO_DO_CHANGE = {2: "triagem.md", 3: "fundacao.md", 10: "entrega.md"}
+
+# Frases do texto de referência (a skill antes do enxugamento do commit 8d7aead), escolhidas nos dez passos.
+# Cada uma tem de aparecer uma vez, byte a byte, em `SKILL.md` ou em um arquivo de apoio.
+FRASES_DO_CHANGE = [
+    "costuma dizer que a operação não é permitida, sem nenhuma das frases dos guards",
+    "Se um passo falhar, pare e diga o que falhou. Não avance sobre ele.",
+    "Confirme que o `AGENTS.md` do projeto está no seu contexto",
+    "Mudança terminada (já mesclada) não está em andamento.",
+    "Fundação aberta (`change/0001-fundacao`): retome-a, sem perguntar.",
+    "Uma reabertura anula o estágio que cita e os posteriores: volte ao passo 3 (gate 1), ao 7 (congelamento) ou ao 9 (gate 2).",
+    "sem remover a cópia antiga.",
+    "(por exemplo, um cadastro público num projeto cuja audiência é só a própria pessoa),",
+    "Um único critério de aceite: um teste de exemplo que falha e depois passa, pelo comando local, pelo relatório e pela verificação automática no GitHub.",
+    "(o número é o prefixo de quatro dígitos do id)",
+    "Dúvida em aberto leva a marca `[PRECISA ESCLARECER: ...]`",
+    "Se a pessoa negar a confirmação, nada foi gravado: quando ela voltar a escrever, não repita o comando; "
+    "pergunte o que ela quer mudar e volte ao passo 3 ou 4.",
+    "volte ao passo que o resolve (em geral o 4).",
+    "o plano é refeito: `tasks.md` é substituído por um plano para o que foi aprovado de novo.",
+    "Motivo: cada gravação pede um clique da pessoa, e cliques espalhados pela construção a obrigam a acompanhar tudo de perto.",
+    "cada arquivo pede um clique dela e, se outro pedido de arquivo aparecer depois, você avisa antes.",
+    "A pasta `.superpowers/`, que o superpowers cria durante a construção, fica onde está: o git a ignora, e ela não é apagada.",
+    "ela diz o que falta (critério sem teste que falha, relatório mais antigo que os testes, nenhum teste novo, arquivo do gate 1 alterado).",
+    "Nunca escreva nem corrija o relatório você: relatório novo só vem de um novo despacho do agent.",
+    "Se o impedimento for algo construído fora do que foi aprovado, ou qualquer coisa que exija mudar o que o gate 1 aprovou, "
+    "explique à pessoa e, se ela quiser a mudança, faça a reabertura do gate 1 e volte ao passo 3.",
+    "Se a pessoa pedir ajuste, volte ao passo 7 (ou reabra o gate 1, se o ajuste muda o que foi aprovado). "
+    "Se a pessoa negar a confirmação, nada foi gravado: quando ela voltar a escrever, não repita o comando; "
+    "pergunte o que ela quer mudar e trate como pedido de ajuste.",
+    "Nunca mescle com algo vermelho.",
+    "Termine dizendo à pessoa, em linguagem de negócio, o que foi entregue e como ver funcionando.",
+]
+
 
 class SkillsTest(unittest.TestCase):
     def test_setup_so_roda_por_invocacao_da_pessoa(self):
         self.assertEqual(frontmatter(SKILLS / "setup" / "SKILL.md")["disable-model-invocation"], "true")
 
     def test_skills_so_citam_arquivos_do_kit_que_existem(self):
-        for path in sorted(SKILLS.glob("*/SKILL.md")):
+        for path in sorted(SKILLS.rglob("*.md")):
             texto = path.read_text(encoding="utf-8")
             for nome in re.findall(r"scripts/checks/([a-z_]+)", texto):
                 self.assertTrue((KIT / "checks" / nome).exists(), f"{path.parent.name}: {nome}")
 
     def test_skills_e_agent_nao_citam_outros_plugins_nem_mcp(self):
-        for path in [*SKILLS.glob("*/SKILL.md"), *AGENTS_DIR.glob("*.md")]:
+        for path in [*SKILLS.rglob("*.md"), *AGENTS_DIR.glob("*.md")]:
             texto = path.read_text(encoding="utf-8")
             self.assertNotIn("mcp__", texto, path.name)
             for plugin in re.findall(r"\b([a-z][a-z0-9-]+):[a-z][a-z0-9-]+\b", texto):
@@ -135,7 +170,7 @@ class SkillsTest(unittest.TestCase):
                 self.assertIn("rede", regras)
 
     def test_change_roda_os_comandos_do_kit_dentro_da_area_protegida(self):
-        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        texto = self.texto_do_change()
         regras = texto[:texto.index("## 1. ")]
         self.assertIn("`scripts/checks/` rodam dentro dela", regras)
         secoes = self.secoes_do_change()
@@ -163,7 +198,7 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("não corrige", passo7)
 
     def test_change_diz_os_caracteres_proibidos_no_motivo_ja_na_regra_da_reabertura(self):
-        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        texto = self.texto_do_change()
         regra = next(linha for linha in texto.splitlines() if linha.startswith("- Para mudar algo já aprovado"))
         self.assertIn("quebra de linha", regra)
         self.assertIn("crase", regra)
@@ -190,6 +225,18 @@ class SkillsTest(unittest.TestCase):
         ordem = [passo4.index(t) for t in ("mktemp", "atributos", "diff --novo --answers", "scripts/scaffold")]
         self.assertEqual(ordem, sorted(ordem))
 
+    def test_setup_nao_lista_scripts_check_entre_o_que_esbarra_na_area_protegida(self):
+        texto = (SKILLS / "setup" / "SKILL.md").read_text(encoding="utf-8")
+        regras = texto.split("\n## 1. ", 1)[0]
+        frase = next(l for l in regras.splitlines() if "Costuma acontecer com" in l)
+        self.assertTrue(frase.rstrip().endswith("Costuma acontecer com o `gh`, com o `git init` e com o script do passo 4."), frase)
+        self.assertNotIn("scripts/check", frase)
+
+    def test_setup_cria_o_temporario_na_pasta_temporaria_e_apaga_em_comando_proprio(self):
+        passo4 = self.secoes_do_setup()[4]
+        self.assertIn('`mktemp "${TMPDIR:-/tmp}/nocode-sdd-respostas.XXXXXX"`', passo4)
+        self.assertIn("Saída 0: apague o arquivo temporário num comando só para isso, sem juntar com outro comando", passo4)
+
     def test_setup_envia_as_chaves_que_o_gerador_exige(self):
         scaffold = (PLUGIN / "scripts" / "scaffold").read_text(encoding="utf-8")
         chaves = ast.literal_eval(re.search(r"^REQUIRED = (\(.*\))$", scaffold, re.MULTILINE).group(1))
@@ -203,7 +250,7 @@ class SkillsTest(unittest.TestCase):
     def test_nenhuma_skill_repete_o_texto_das_perguntas(self):
         perguntas = [q["texto"] for q in tomllib.loads(
             (KIT / "checks" / "questions.toml").read_text(encoding="utf-8"))["pergunta"]]
-        for path in SKILLS.glob("*/SKILL.md"):
+        for path in SKILLS.rglob("*.md"):
             texto = path.read_text(encoding="utf-8")
             for pergunta in perguntas:
                 self.assertNotIn(pergunta, texto, path.parent.name)
@@ -216,10 +263,86 @@ class SkillsTest(unittest.TestCase):
         self.assertNotRegex(texto, r"MCP")
         self.assertNotRegex(texto, r"/(Users|home)/")
 
-    def secoes_do_change(self):
+    def secoes_do_change(self, com_arquivos_de_apoio=True):
+        """Passo -> texto. Por padrão é o que o agente acaba lendo: o corpo do passo em `SKILL.md` com o
+        arquivo de apoio para o qual ele aponta (ARQUIVOS_DE_APOIO_DO_CHANGE) inserido logo depois do parágrafo
+        que contém o ponteiro, que é onde o agente o lê."""
         texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
         partes = re.split(r"^## (\d+)\. ", texto, flags=re.MULTILINE)
-        return {int(n): corpo for n, corpo in zip(partes[1::2], partes[2::2])}
+        secoes = {int(n): corpo for n, corpo in zip(partes[1::2], partes[2::2])}
+        if com_arquivos_de_apoio:
+            for passo, nome in ARQUIVOS_DE_APOIO_DO_CHANGE.items():
+                apoio = (SKILLS / "change" / nome).read_text(encoding="utf-8")
+                caminho = f"${{CLAUDE_PLUGIN_ROOT}}/skills/change/{nome}"
+                paragrafos = secoes[passo].rstrip("\n").split("\n\n")
+                onde = next(i for i, p in enumerate(paragrafos) if caminho in p)
+                paragrafos.insert(onde + 1, apoio.rstrip("\n"))
+                secoes[passo] = "\n\n".join(paragrafos) + "\n"
+        return secoes
+
+    def texto_do_change(self):
+        """`SKILL.md` do change com o conteúdo de cada arquivo de apoio junto ao passo que aponta para ele."""
+        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        regras = re.split(r"^## 1\. ", texto, maxsplit=1, flags=re.MULTILINE)[0]
+        secoes = self.secoes_do_change()
+        return regras + "".join(f"## {n}. {corpo}\n" for n, corpo in sorted(secoes.items()))
+
+    def test_change_tem_os_tres_arquivos_de_apoio_e_cada_passo_aponta_para_o_seu(self):
+        bruto = self.secoes_do_change(com_arquivos_de_apoio=False)
+        for passo, nome in ARQUIVOS_DE_APOIO_DO_CHANGE.items():
+            with self.subTest(arquivo=nome):
+                texto = (SKILLS / "change" / nome).read_text(encoding="utf-8")
+                self.assertTrue(texto.strip())
+                self.assertFalse(texto.startswith("---"), "sem frontmatter")
+                self.assertTrue(texto.startswith("# "), "começa por um título de uma linha")
+                caminho = f"${{CLAUDE_PLUGIN_ROOT}}/skills/change/{nome}"
+                self.assertEqual(bruto[passo].count(caminho), 1, passo)
+                for outro, outro_passo in bruto.items():
+                    if outro != passo:
+                        self.assertNotIn(caminho, outro_passo, f"{nome} citado no passo {outro}")
+                self.assertIn("siga-o inteiro", bruto[passo])
+
+    def test_change_mantem_os_dez_titulos_em_ordem_e_aponta_a_triagem_antes_do_resto(self):
+        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        numeros = [int(n) for n in re.findall(r"^## (\d+)\. ", texto, flags=re.MULTILINE)]
+        self.assertEqual(numeros, list(range(1, 11)))
+        self.assertIn("\n## 2. Triagem\n", texto)
+        self.assertIn("\n## 10. Arquivar e entregar\n", texto)
+        bruto = self.secoes_do_change(com_arquivos_de_apoio=False)
+        # Ao fim da triagem a sessão tem de estar na cópia, com o id e o passo conhecidos (o resto da skill depende disso).
+        for exigencia in ("dentro da cópia isolada da mudança", "identificador", "em que passo começar ou retomar"):
+            self.assertIn(exigencia, bruto[2])
+        self.assertIn("antes de seguir para o passo que ele indicar", bruto[2])
+        self.assertNotIn("antes de ir ao passo", bruto[2])
+        self.assertIn("Se a mudança é a fundação (`0001-fundacao`)", bruto[3])
+        self.assertIn("os pontos dele entram na conversa", bruto[3])
+
+    def test_change_aponta_a_fundacao_antes_de_invocar_o_brainstorming(self):
+        bruto = self.secoes_do_change(com_arquivos_de_apoio=False)
+        self.assertLess(bruto[3].index("fundacao.md"), bruto[3].index("superpowers:brainstorming"))
+        lido = self.secoes_do_change()[3]
+        self.assertLess(lido.index("# Pontos da fundação"), lido.index("superpowers:brainstorming"))
+
+    def test_change_nomeia_os_tres_arquivos_de_apoio_nas_regras_gerais(self):
+        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        regras = texto[:texto.index("\n## 1. ")]
+        for nome in ARQUIVOS_DE_APOIO_DO_CHANGE.values():
+            self.assertIn(f"`{nome}`", regras)
+
+    def test_change_manda_reler_o_arquivo_toda_vez_tambem_depois_de_resumir_a_conversa(self):
+        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        regras = texto[:texto.index("\n## 1. ")]
+        frase = next(l for l in regras.splitlines() if "arquivos ao lado deste" in l)
+        for trecho in ("passos 2, 3 (na fundação) e 10", "toda vez que chegar ao passo",
+                       "também quando a conversa foi resumida", "não tem mais o texto dele"):
+            self.assertIn(trecho, frase)
+
+    def test_change_nao_perde_nenhuma_frase_ao_dividir_a_skill(self):
+        pasta = SKILLS / "change"
+        uniao = "\n".join(p.read_text(encoding="utf-8") for p in sorted(pasta.glob("*.md")))
+        for frase in FRASES_DO_CHANGE:
+            with self.subTest(frase=frase[:60]):
+                self.assertEqual(uniao.count(frase), 1)
 
     def test_change_percorre_os_passos_na_ordem(self):
         secoes = self.secoes_do_change()
@@ -245,7 +368,7 @@ class SkillsTest(unittest.TestCase):
             self.assertIn(marcador, passo2)
 
     def test_change_ensina_a_reabertura_e_nunca_manda_editar_approvals(self):
-        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        texto = self.texto_do_change()
         self.assertIn("scripts/checks/approve reabertura", texto)
         for linha in texto.splitlines():
             if "approvals.toml" in linha:
@@ -293,7 +416,7 @@ class SkillsTest(unittest.TestCase):
     def test_change_escreve_o_approve_na_forma_que_o_pretool_aceita(self):
         chamada = re.compile(constante(KIT / "checks" / "pretool", "_APPROVE_CALL"))
         proibido = re.compile(constante(KIT / "checks" / "pretool", "_APPROVE_UNSAFE"))
-        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        texto = self.texto_do_change()
         comandos = re.findall(r"`(scripts/checks/approve [^`]*)`", texto)
         self.assertGreaterEqual(len(comandos), 4)
         for comando in comandos:
@@ -322,7 +445,7 @@ class SkillsTest(unittest.TestCase):
 
     def test_change_trata_a_confirmacao_negada(self):
         secoes = self.secoes_do_change()
-        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        texto = self.texto_do_change()
         regras = texto[:texto.index("## 1. ")]
         for trecho in (regras, secoes[5], secoes[9]):
             self.assertIn("negar a confirmação", trecho)
@@ -337,14 +460,67 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("numa tarefa só", secoes[6])
         self.assertIn("uma vez", secoes[6])
         anuncio = secoes[7][:secoes[7].index("superpowers:subagent-driven-development")]
-        self.assertIn("hoje funciona assim", anuncio)
-        self.assertIn("funcionará assim", anuncio)
+        # Atualizado na 0.2.6 (ADR 0010, achado 1): o anúncio ganhou modelo fixo, de uma linha por arquivo.
+        self.assertIn("- <arquivo>: <papel dele em palavras simples>. Hoje: <como funciona>. "
+                      "Depois da mudança: <como vai funcionar>.", anuncio)
         self.assertIn("que não estava no anúncio", secoes[7])
         # Quem edita são os subagents, que leem o AGENTS.md do projeto, não a skill.
         modelo = (KIT / "templates" / "AGENTS.md").read_text(encoding="utf-8")
         self.assertIn("numa tarefa só", modelo)
         self.assertIn("pare e devolva", modelo)
         self.assertIn("o plano diz qual e por quê", modelo)
+
+    def test_change_anuncia_os_arquivos_de_regras_com_modelo_fixo_logo_antes_da_construcao(self):
+        passo7 = self.secoes_do_change()[7]
+        anuncio = passo7[:passo7.index("superpowers:subagent-driven-development")]
+        self.assertIn("Antes de invocar a construção", anuncio)
+        self.assertIn("a menção feita na apresentação do gate 1 (quantos arquivos e quando) não vale como este anúncio", anuncio)
+        self.assertIn("mesmo que ela já saiba que haverá cliques", anuncio)
+        self.assertIn("uma linha por arquivo", anuncio)
+        self.assertIn("Não há parada nova: depois do anúncio a construção segue", anuncio)
+        self.assertIn("um clique por arquivo", anuncio)
+
+    def test_change_usa_o_cabecalho_task_nas_tarefas_do_plano(self):
+        passo6 = self.secoes_do_change()[6]
+        self.assertIn("`### Task 1: Congelamento do aceite`", passo6)
+        self.assertIn("só reconhece a palavra `Task`", passo6)
+        self.assertNotIn("### Tarefa 1", passo6)
+        # O freeze aceita as duas formas (tests/test_kit_freeze.py).
+        self.assertIn("(Task|Tarefa)", (KIT / "checks" / "_lib.py").read_text(encoding="utf-8"))
+
+    def test_change_manda_rodar_scripts_check_antes_de_congelar_na_tarefa_1_do_plano_e_preserva_a_pasta_de_rascunho(self):
+        # Quem escreve e congela a primeira tarefa é o subagent, que lê o texto da tarefa em `tasks.md`
+        # (passo 6) e o `AGENTS.md` do projeto, não o passo 7. Por isso a frase mora no passo 6 (revisão de 8d7aead, I1).
+        secoes = self.secoes_do_change()
+        frase = ("A Tarefa 1 roda `scripts/check` antes de `scripts/checks/freeze` e corrige o que ele apontar "
+                 "nos testes de aceite: depois de congelado, o teste só muda com reabertura.")
+        passo6, passo7 = secoes[6], secoes[7]
+        self.assertEqual(passo6.count(frase), 1)
+        cabecalho = 'não tiver a palavra "congelamento".'
+        self.assertEqual(passo6.index(frase), passo6.index(cabecalho) + len(cabecalho) + 1)
+        self.assertNotIn("rode `scripts/check` e corrija", passo7)
+        self.assertNotIn("antes de `scripts/checks/freeze`", passo7)
+        self.assertIn("A primeira tarefa termina com `scripts/checks/freeze`", passo7)
+        self.assertIn("A pasta `.superpowers/`, que o superpowers cria durante a construção, fica onde está: "
+                      "o git a ignora, e ela não é apagada", passo7)
+
+    def test_modelo_do_agents_md_manda_rodar_scripts_check_antes_do_freeze_na_primeira_tarefa(self):
+        modelo = (KIT / "templates" / "AGENTS.md").read_text(encoding="utf-8")
+        linha = next(l for l in modelo.splitlines() if l.startswith("- A primeira tarefa de todo plano"))
+        self.assertLess(linha.index("`scripts/check`"), linha.index("`scripts/checks/freeze`"))
+        self.assertLess(linha.index("`scripts/accept`"), linha.index("`scripts/check`"))
+        self.assertIn("corrigir o que ele apontar nos testes de aceite", linha)
+        esperado = (ROOT / "tests" / "fixtures" / "scaffold" / "expected" / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn(linha, esperado.splitlines())
+
+    def test_change_traz_a_versao_principal_sem_abrir_editor_de_mensagem(self):
+        secoes = self.secoes_do_change()
+        for passo in (3, 8):
+            self.assertIn("`git merge --no-edit origin/main`", secoes[passo], passo)
+            self.assertNotIn("git merge origin/main", secoes[passo], passo)
+        self.assertIn("não há o que refazer no passo 7", secoes[8])
+        self.assertIn("despache o agent de novo e siga", secoes[8])
+        self.assertNotIn("e despache o agent de novo e siga", secoes[8])
 
     def test_change_faz_o_commit_do_plano_e_marca_as_tarefas(self):
         secoes = self.secoes_do_change()
@@ -476,6 +652,33 @@ class SkillsTest(unittest.TestCase):
         self.assertLess(passo4.index('git branch -a --list "*profile/*"'), passo4.index("git branch -m"))
         self.assertLess(passo4.index('git branch -a --list "*profile/*"'), passo4.index("superpowers:using-git-worktrees"))
 
+    def test_profile_separa_procurar_de_retomar_e_so_conta_branch_profile(self):
+        passo4 = self.passos_do_profile()[4]
+        procurar = passo4[passo4.index("**Procurar.**"):passo4.index("**Retomar.**")]
+        retomar = passo4[passo4.index("**Retomar.**"):passo4.index("- Sessão numa cópia criada")]
+        self.assertIn("Só contam branches cujo nome, sem o `remotes/origin/` das remotas, começa com `profile/`", procurar)
+        self.assertTrue(procurar.rstrip().endswith("pergunte se quer retomá-la ou começar outra."), procurar[-80:])
+        self.assertNotIn("?", procurar)
+        self.assertIn("crie a cópia para essa branch, sem criar outra", retomar)
+        self.assertIn("reuse-a em vez de criar outra", retomar)
+        self.assertIn("`EnterWorktree`", retomar)
+        self.assertIn("`path`", retomar)
+        self.assertIn("cd <pasta>", retomar)
+        self.assertIn("saia dela antes", retomar)
+        # Sair da cópia de uma mudança vem antes de criar ou de entrar na cópia (M3 da revisão de 8d7aead).
+        self.assertLess(retomar.index("saia dela antes"), retomar.index("crie a cópia para essa branch"))
+        self.assertLess(retomar.index("saia dela antes"), retomar.index("`EnterWorktree`"))
+        self.assertNotIn("entre nela como no caso seguinte", passo4)
+
+    def test_profile_diz_o_que_vem_depois_de_sem_verificacoes_e_so_fecha_pr_existente(self):
+        passo10 = self.passos_do_profile()[10]
+        self.assertIn("`gh pr close`, se já houver pull request", passo10)
+        self.assertIn("diga à pessoa que a verificação automática não começou, não mescle e pare: "
+                      "`/nocode-sdd:profile` de novo retoma a espera", passo10)
+
+    def test_profile_manda_seguir_a_regra_da_ultima_versao_salva_se_o_perfil_ja_estava_danificado(self):
+        self.assertIn("siga a regra da última versão salva", self.passos_do_profile()[6])
+
     def test_profile_so_oferece_adiar_regra_de_componente_quando_a_mudanca_bloquearia(self):
         passo6 = self.passos_do_profile()[6]
         self.assertIn("as saídas que o próprio bloco diz", passo6)
@@ -510,8 +713,8 @@ class SkillsTest(unittest.TestCase):
         passo5 = self.passos_do_profile()[5]
         self.assertIn("passa a valer", passo5)
         self.assertIn("pergunte essa também e passe a resposta no mesmo comando", passo5)
-        self.assertIn("completa as respostas de um projeto antigo", passo5)
-        self.assertIn("pergunte também se já existe dado real", passo5)
+        self.assertIn("se a pessoa completa as respostas de um projeto antigo que já está em piloto ou além "
+                      "e guarda dados de pessoas, pergunte também se já existe dado real", passo5)
 
     def test_profile_numera_o_registro_de_decisao_mesmo_sem_a_pasta(self):
         passo5 = self.passos_do_profile()[5]
@@ -621,11 +824,11 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("sugira `/nocode-sdd:profile` antes de seguir", passo3)
         self.assertLess(passo3.index("Antes da conversa, rode `scripts/checks/profile rules`"),
                         passo3.index("invoque `superpowers:brainstorming`"))
-        self.assertIn("traga-a para esta cópia com `git fetch origin` e `git merge origin/main`, e rode `scripts/checks/profile rules` de novo antes de seguir", passo3)
+        self.assertIn("traga-a para esta cópia com `git fetch origin` e `git merge --no-edit origin/main`, e rode `scripts/checks/profile rules` de novo antes de seguir", passo3)
         self.assertNotIn("`docs/profile.toml`", self.secoes_do_change()[6].split("o plano junta", 1)[0])
         self.assertIn("O perfil só muda pelo `/nocode-sdd:profile`", self.secoes_do_change()[6])
         passo8 = self.secoes_do_change()[8]
-        self.assertIn("traga-a para esta cópia com `git fetch origin` e `git merge origin/main`, e despache o agent de novo", passo8)
+        self.assertIn("traga-a para esta cópia com `git fetch origin` e `git merge --no-edit origin/main`, despache o agent de novo", passo8)
         self.assertIn("Regra do perfil não cumprida volta ao passo 7 como qualquer impedimento", passo8)
         self.assertIn("o caminho é `/nocode-sdd:profile`", passo8)
         self.assertIn("nunca altera `docs/profile.toml`", passo8)

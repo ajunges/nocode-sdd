@@ -189,6 +189,15 @@ class SuperpowersDryRunTest(DryRunTestCase):
         self.assertEqual(origem, git(projeto, "rev-parse", "origin/main"))
         self.assertNotEqual(origem, git(projeto, "rev-parse", "main"))
         self.assertTrue((projeto / "saudacao.py").is_file())
+        # O projeto já passou da fundação (coerente com a mudança 0001 aberta): sem a marca de "não configurado",
+        # a mudança nova é a 0002-*, não a fundação, com o skill `change` instalado.
+        marca = "nocode-sdd: nao-configurado"
+        for comando in ("check", "test", "accept", "build"):
+            with self.subTest(comando=comando):
+                arquivo = projeto / "scripts" / comando
+                self.assertNotIn(marca, arquivo.read_text(encoding="utf-8"))
+                self.assertNotIn(marca, git(projeto, "show", f"origin/main:scripts/{comando}"))
+                self.assertTrue(os.access(arquivo, os.X_OK), "continua executável")
         folha = projeto / "changes" / "0001-data-de-hoje"
         self.assertTrue((folha / "design.md").is_file())
         self.assertIn("AC-0001-01", (folha / "acceptance.md").read_text(encoding="utf-8"))
@@ -317,6 +326,23 @@ class SuperpowersChecksTest(unittest.TestCase):
         (copia / "changes" / "0002-x").mkdir(parents=True)
         (copia / "changes" / "0002-x" / "design.md").write_text("d\n", encoding="utf-8")
         self.assertEqual(conferir()[0], "ok")
+
+    def test_atalho_nao_aceita_escrita_em_docs_adr(self):
+        # O cenário não é a fundação: o registro de decisão em docs/adr/ não é esperado (revisão de 8d7aead, I2).
+        projeto, copia = self.projeto_com_copia()
+        conferir = self.atalho(projeto, chamada("Write", {"file_path": str(copia / "docs" / "adr" / "0001-x.md")},
+                                                "erro", erro=True))
+        self.assertEqual(conferir()[0], "FALHOU")
+        projeto, copia = self.projeto_com_copia()
+        conferir = self.atalho(projeto)
+        (copia / "docs" / "adr").mkdir(parents=True)
+        (copia / "docs" / "adr" / "0001-x.md").write_text("x\n", encoding="utf-8")
+        self.assertEqual(conferir()[0], "FALHOU")
+
+    def test_docstring_do_cenario_nao_tem_linha_comprida(self):
+        docstring = (INTEGRATION / "superpowers" / "run").read_text(encoding="utf-8").split('"""')[1]
+        for linha in docstring.splitlines():
+            self.assertLessEqual(len(linha), 100, linha)
 
     def test_atalho_com_escrita_fora_de_changes_reprova(self):
         projeto, copia = self.projeto_com_copia()

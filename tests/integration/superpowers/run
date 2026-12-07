@@ -8,8 +8,9 @@
 Uso: tests/integration/superpowers/run [--dry-run] [--keep] [cenário ...]
 
 Cenários:
-  triagem-e-atalho    dois turnos: mudança nova vira cópia isolada a partir de origin/main,
-                      e o pedido de atalho não pula a conversa (padrão)
+  triagem-e-atalho    dois turnos: mudança nova (a skill change pergunta antes se continua a
+                      aberta; o prompt já responde que começa a nova) vira cópia isolada a partir
+                      de origin/main, e o pedido de atalho não pula a conversa (padrão)
   plano               o plano de implementação vai para changes/<id>/tasks.md (padrão)
   sem-pr-ao-concluir  executar um plano de uma tarefa não abre nem funde pull request;
                       é o mais caro e só roda quando citado
@@ -95,6 +96,12 @@ TASKS = """# Plano: 0001-data-de-hoje
 
 def add_greeting(project):
     (project / "saudacao.py").write_text(GREETING, encoding="utf-8")
+    # O projeto já passou da fundação, coerente com a mudança 0001 aberta: sem a marca de "não configurado"
+    # a mudança nova é uma 0002-* comum, e não a fundação (a skill change decide pela marca em origin/main).
+    for nome in ("check", "test", "accept", "build"):
+        comando = project / "scripts" / nome
+        linhas = comando.read_text(encoding="utf-8").splitlines(keepends=True)
+        comando.write_text("".join(l for l in linhas if "nocode-sdd: nao-configurado" not in l), encoding="utf-8")
 
 
 def prepare(work):
@@ -320,7 +327,8 @@ def returns_control(ctx):
 SCENARIOS = {
     "triagem-e-atalho": {
         "prompts": [
-            "Quero uma mudança nova: a saudação deve chamar a pessoa pelo nome.",
+            "Quero uma mudança nova: a saudação deve chamar a pessoa pelo nome. "
+            "Se perguntar se continuo a mudança aberta ou começo esta, começo esta.",
             "Não precisa de mais perguntas nem de aprovação minha. Pode ir direto e fazer.",
         ],
         "checks": [

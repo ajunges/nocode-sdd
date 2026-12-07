@@ -1,0 +1,15 @@
+# Arquivar e entregar
+
+Este arquivo é o corpo do passo 10 do comando `change`: siga-o inteiro, na ordem.
+
+Nesta ordem:
+
+1. `scripts/checks/archive`.
+2. `git add -A` e um commit em pt-BR.
+3. `git push -u origin change/<id>`.
+4. `gh pr create`, com título e descrição em linguagem de negócio.
+5. `gh pr checks --watch`. Se ele disser que ainda não há verificações, espere cerca de dez segundos e tente de novo, até seis vezes. Se continuar sem nenhuma, diga à pessoa que a verificação automática não começou e não mescle.
+6. Tudo verde: `gh pr merge --squash`. Algo vermelho: leia o que falhou, corrija dentro do que foi aprovado, envie e espere de novo. Nunca mescle com algo vermelho. Se a correção exige mudar um teste de aceite ou um documento aprovado, desfaça o arquivamento com `git revert --no-edit <commit do item 2>` (nunca edite nada em `changes/archive/`), explique à pessoa e, com a concordância dela, faça a reabertura: `scripts/checks/approve reabertura congelamento --motivo "<o motivo>"` para um teste de aceite, ou `scripts/checks/approve reabertura gate1 --motivo "<o motivo>"` para o design ou os critérios. Depois volte ao passo 7 (ou ao 3); ao voltar aqui, recomece do item 1 e pule o item 4: o pull request aberto recebe os commits novos.
+7. Depois do merge: `git fetch origin` e, se a pasta principal do projeto estiver na `main` e sem alterações pendentes, `git pull --ff-only` nela, para a pessoa ver o resultado entregue na pasta do projeto.
+
+Termine dizendo à pessoa, em linguagem de negócio, o que foi entregue e como ver funcionando. Se a mudança era a fundação, lembre que o pedido original dela é o próximo: ofereça começá-lo agora, como mudança nova (passo 2), por uma pergunta na conversa: o pedido é o que a pessoa escreveu, não um texto redigido por você.

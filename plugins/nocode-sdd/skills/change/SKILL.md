@@ -10,6 +10,7 @@ Este comando leva uma mudança do pedido à entrega: conversa, comportamento esp
 
 Regras que valem do início ao fim:
 
+- Os passos 2, 3 (na fundação) e 10 têm parte das instruções em arquivos ao lado deste (`triagem.md`, `fundacao.md`, `entrega.md`): leia o arquivo toda vez que chegar ao passo, também quando a conversa foi resumida e você não tem mais o texto dele.
 - A pessoa não programa. Fale em linguagem de negócio, faça uma pergunta de cada vez e nunca faça pergunta técnica: o que é técnico é decisão sua, explicada em uma frase. Termo de ferramenta (commit, branch, merge, pull request, nome de comando ou de biblioteca) não vai para a pessoa sozinho: diga o que aquilo faz por ela.
 - Nunca grave uma aprovação que a pessoa não deu e nunca edite `approvals.toml`.
 - Para mudar algo já aprovado, o caminho é a reabertura: `scripts/checks/approve reabertura <gate1|congelamento|gate2> --motivo "<o motivo, em uma frase>"`, que a pessoa confirma com um clique. Ela anula o estágio citado e os seguintes. O motivo não leva os caracteres `; | & < > $`, crase nem quebra de linha: com eles o comando é recusado.
@@ -27,54 +28,17 @@ Se faltar qualquer um: diga que o projeto não foi preparado com `/nocode-sdd:se
 
 ## 2. Triagem
 
-**Mudanças abertas.** Antes de reservar qualquer coisa, rode `git fetch origin` e veja as branches `change/*`, locais e remotas (`git branch -a --list "*change/*"`), e as cópias isoladas (`git worktree list`). Uma mudança `change/<id>` está aberta enquanto `git ls-tree --name-only origin/main changes/archive/` não lista uma pasta terminada em `-<id>`. Mudança terminada (já mesclada) não está em andamento.
-
-- Fundação aberta (`change/0001-fundacao`): retome-a, sem perguntar. Nada mais anda antes dela; se o pedido é outro, diga em uma frase que ele vem logo depois.
-- Pedido de continuação ("continua", "onde paramos"): retome a mudança aberta da branch em que a sessão está; senão, a única aberta. Com mais de uma, pergunte qual, pelo nome curto, em linguagem de negócio.
-- Pedido novo com mudança aberta: várias podem andar ao mesmo tempo. Diga em uma frase que a mudança <nome curto> está em andamento e pergunte se a pessoa quer continuar aquela ou começar esta.
-- Nenhuma mudança aberta, ou a pessoa quer começar a nova: siga em "Mudança nova".
-
-Para retomar: se a branch não tem cópia isolada (não aparece em `git worktree list`), crie a cópia para a branch existente, sem criar branch nova, com `git worktree add <pasta> change/<id>`, na pasta onde `superpowers:using-git-worktrees` cria as cópias. Entre na cópia com a ferramenta `EnterWorktree`, passando a pasta no parâmetro `path`; se a ferramenta não estiver disponível ou recusar, use `cd <pasta>`. Daqui em diante, trabalhe e rode todos os comandos dentro dessa cópia.
-
-**Retomada.** Leia o `approvals.toml` da pasta da mudança, aberta (`changes/<id>/`) ou arquivada (`changes/archive/<data>-<id>/`). Os registros estão na ordem em que foram feitos; um estágio (gate 1, congelamento, gate 2, nesta ordem) é válido quando tem um registro que não é seguido por uma `reabertura` cujo `anula` cita esse estágio ou um anterior. Em dúvida, rode `scripts/checks/verify`, que diz se algum arquivo aprovado mudou depois da aprovação. Siga do passo que a tabela indica:
-
-| Situação | Passo |
-|---|---|
-| Sem gate 1 válido | 3; ou 5, se `design.md` e `acceptance.md` já existem e falta só a aprovação |
-| Gate 1, sem congelamento | 7, se `tasks.md` existe e o último commit dele (`git log -1 --format=%cI -- changes/<id>/tasks.md`) é posterior ao `em` do registro de gate 1 válido; senão 6, refazendo o plano |
-| Congelamento, sem `report.md` | 7 |
-| `report.md`, sem gate 2 | 8 se o relatório lista impedimentos; senão 9 |
-| Gate 2 | 10 |
-| Pasta em `changes/archive/`, pull request não mesclado | 10, do ponto em que parou (veja `git status`, `git log` e `gh pr list --head change/<id> --state all --json number,state`) |
-| Pasta em `changes/archive/`, pull request mesclado (`state` é `MERGED`) | A mudança terminou: siga em "Mudança nova" (cópia nova a partir de `origin/main`) |
-
-Uma reabertura anula o estágio que cita e os posteriores: volte ao passo 3 (gate 1), ao 7 (congelamento) ou ao 9 (gate 2).
-
-**Mudança nova.**
-
-- Fundação: se `git grep -q "nocode-sdd: nao-configurado" origin/main -- scripts/check` acha a marca e não existe branch `change/0001-fundacao`, local ou remota (`git branch -a --list "*change/0001-fundacao"`), a mudança é a fundação, com identificador `0001-fundacao`, seja qual for o pedido. Diga à pessoa, em duas frases, que a primeira mudança de todo projeto prepara a base técnica e que o pedido dela vem logo depois.
-- Qualquer outra: nesta versão só existe a trilha feature. Pedido de correção ou de ajuste pequeno segue por ela também; diga isso em uma frase.
-
-Se a sessão está na cópia de outra mudança, terminada ou ainda aberta, saia dela e volte à pasta principal do projeto (a primeira linha de `git worktree list`) com `ExitWorktree`, mantendo a cópia, ou com `cd`, sem remover a cópia antiga. Reserve o identificador pela regra do `AGENTS.md` do projeto. Se a sessão já está numa cópia isolada criada pelo aplicativo (a branch começa com `claude/`): renomeie com `git branch -m change/<id>`. Depois confira que ela parte de `origin/main`: se estiver atrás, `git merge --ff-only origin/main`; se tiver commits próprios, pare e pergunte à pessoa, em palavras simples, o que são.
-
-Senão, crie a cópia isolada como o `AGENTS.md` manda (invoque `superpowers:using-git-worktrees`), a partir de `origin/main`, na branch `change/<id>`. Daqui em diante, trabalhe e rode todos os comandos dentro dessa cópia.
+Leia o arquivo `${CLAUDE_PLUGIN_ROOT}/skills/change/triagem.md` com a ferramenta de leitura de arquivos e siga-o inteiro antes de seguir para o passo que ele indicar. Quando terminar, a sessão tem de estar dentro da cópia isolada da mudança, o identificador dela (`<id>`) tem de ser conhecido e você tem de saber em que passo começar ou retomar.
 
 ## 3. Descoberta
 
-Antes da conversa, rode `scripts/checks/profile rules` e leve as regras para o design. Se `scripts/checks/profile` não existir (projeto preparado antes das regras do perfil), siga sem as regras. Se o pedido contradiz uma resposta do perfil (por exemplo, um cadastro público num projeto cuja audiência é só a própria pessoa), diga isso à pessoa, em linguagem de negócio, e sugira `/nocode-sdd:profile` antes de seguir; quando a mudança de perfil entrar na versão principal, traga-a para esta cópia com `git fetch origin` e `git merge origin/main`, e rode `scripts/checks/profile rules` de novo antes de seguir.
+Antes da conversa, rode `scripts/checks/profile rules` e leve as regras para o design. Se `scripts/checks/profile` não existir (projeto preparado antes das regras do perfil), siga sem as regras. Se o pedido contradiz uma resposta do perfil (por exemplo, um cadastro público num projeto cuja audiência é só a própria pessoa), diga isso à pessoa, em linguagem de negócio, e sugira `/nocode-sdd:profile` antes de seguir; quando a mudança de perfil entrar na versão principal, traga-a para esta cópia com `git fetch origin` e `git merge --no-edit origin/main`, e rode `scripts/checks/profile rules` de novo antes de seguir.
+
+Se a mudança é a fundação (`0001-fundacao`), leia o arquivo `${CLAUDE_PLUGIN_ROOT}/skills/change/fundacao.md` com a ferramenta de leitura de arquivos e siga-o inteiro: os pontos dele entram na conversa.
 
 Depois invoque `superpowers:brainstorming` com o pedido da pessoa (o argumento do comando, se houver).
 
 O design vai para `changes/<id>/design.md`: primeiro a parte de negócio (o que muda para quem usa, o que fica de fora, os riscos), depois a parte técnica, marcada como decisão sua.
-
-Na fundação, a conversa precisa fechar os pontos abaixo. Escolhas de tecnologia são suas: explique cada uma à pessoa em uma frase, sem perguntar.
-
-- A tecnologia do projeto, com um registro de decisão em `docs/adr/`.
-- O que `scripts/check`, `scripts/test`, `scripts/accept` e `scripts/build` passam a rodar. Em `scripts/check`, mantenha a chamada a `scripts/checks/verify`. Os testes de `tests/acceptance/` ficam fora de `scripts/check` e de `scripts/test`.
-- O relatório dos testes de aceite, em JUnit XML, em `reports/acceptance.xml`.
-- A seção "Como rodar" do `README.md`: o comando ou endereço para ver o projeto funcionando.
-- O que `.github/workflows/pr.yml` precisa instalar para rodar tudo isso.
-- Um único critério de aceite: um teste de exemplo que falha e depois passa, pelo comando local, pelo relatório e pela verificação automática no GitHub.
 
 ## 4. Critérios de aceite
 
@@ -95,7 +59,7 @@ Se a pessoa negar a confirmação, nada foi gravado: quando ela voltar a escreve
 
 ## 6. Plano
 
-Invoque `superpowers:writing-plans`. O plano vai para `changes/<id>/tasks.md`, e a primeira tarefa é o congelamento do aceite, com o cabeçalho `### Tarefa 1: Congelamento do aceite`: o `freeze` recusa o plano se o cabeçalho da Tarefa 1 não tiver a palavra "congelamento". Se a mudança muda a forma de rodar o projeto, uma tarefa atualiza a seção "Como rodar" do `README.md`. Depois de uma reabertura do gate 1, o plano é refeito: `tasks.md` é substituído por um plano para o que foi aprovado de novo.
+Invoque `superpowers:writing-plans`. O plano vai para `changes/<id>/tasks.md`, e a primeira tarefa é o congelamento do aceite, com o cabeçalho `### Task 1: Congelamento do aceite`. Os demais cabeçalhos também usam `Task`, com o resto em português: a ferramenta do superpowers que separa as instruções de cada tarefa só reconhece a palavra `Task`. O `freeze` recusa o plano se o cabeçalho da Tarefa 1 não tiver a palavra "congelamento". A Tarefa 1 roda `scripts/check` antes de `scripts/checks/freeze` e corrige o que ele apontar nos testes de aceite: depois de congelado, o teste só muda com reabertura. Se a mudança muda a forma de rodar o projeto, uma tarefa atualiza a seção "Como rodar" do `README.md`. Depois de uma reabertura do gate 1, o plano é refeito: `tasks.md` é substituído por um plano para o que foi aprovado de novo.
 
 Se a mudança altera arquivos de regras e verificações (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.githooks/`, `scripts/`, `.github/`, `docs/product.md`, `components.toml`), o plano junta todas essas alterações numa tarefa só, o mais cedo possível, e cada arquivo é escrito uma vez, já na forma final. Motivo: cada gravação pede um clique da pessoa, e cliques espalhados pela construção a obrigam a acompanhar tudo de perto. Na fundação, essa tarefa é a Tarefa 1, que já configura `scripts/accept`. Se um desses arquivos só puder ser alterado mais tarde, o plano diz qual e por quê. O perfil só muda pelo `/nocode-sdd:profile`: nenhuma tarefa altera `docs/profile.toml`.
 
@@ -103,11 +67,17 @@ Faça o commit do plano (`git add changes/<id>/tasks.md` e um commit em pt-BR): 
 
 ## 7. Implementação
 
-Antes de começar, se o plano altera arquivos de regras e verificações, anuncie à pessoa, numa lista: cada arquivo, o papel dele em palavras simples e o par "hoje funciona assim; depois da mudança, funcionará assim". Diga em qual tarefa essas alterações estão juntas, que cada arquivo pede um clique dela, e que, se outro pedido de arquivo aparecer depois, você avisa antes. Se durante a construção for preciso alterar um arquivo de regras fora dessa tarefa (um que não estava no anúncio, ou um já anunciado que precise de nova alteração), pare e anuncie do mesmo jeito antes de alterar.
+Antes de invocar a construção, se o plano altera arquivos de regras e verificações, faça o anúncio à pessoa, mesmo que ela já saiba que haverá cliques: a menção feita na apresentação do gate 1 (quantos arquivos e quando) não vale como este anúncio. Use este modelo, uma linha por arquivo:
+
+`- <arquivo>: <papel dele em palavras simples>. Hoje: <como funciona>. Depois da mudança: <como vai funcionar>.`
+
+Diga em qual tarefa essas alterações estão juntas e que há um clique por arquivo: cada arquivo pede um clique dela e, se outro pedido de arquivo aparecer depois, você avisa antes. Não há parada nova: depois do anúncio a construção segue. Se durante a construção for preciso alterar um arquivo de regras fora dessa tarefa (um que não estava no anúncio, ou um já anunciado que precise de nova alteração), pare e anuncie do mesmo jeito antes de alterar.
 
 Invoque `superpowers:subagent-driven-development`. A primeira tarefa termina com `scripts/checks/freeze`; na fundação, ela inclui configurar `scripts/accept`, o relatório e os demais arquivos de regras do plano. Se o `freeze` recusar, leia a mensagem do comando: ela diz o que falta (critério sem teste que falha, relatório mais antigo que os testes, nenhum teste novo, arquivo do gate 1 alterado). Corrija na própria tarefa e rode o `freeze` de novo.
 
 Ao voltar a este passo (retomada, impedimento do passo 8, ajuste do gate 2), retome da primeira tarefa não concluída do `tasks.md` (veja as caixas marcadas e o `git log` da branch). Ao concluir cada tarefa, marque as caixas dela no `tasks.md`, no mesmo commit. Tarefa concluída não é refeita, e congelamento válido não é refeito. Correção vinda do passo 8, de ajuste do gate 2 ou de reabertura do congelamento (feita no passo 8 ou no 10) vira tarefa nova, acrescentada ao fim do `tasks.md`; execute só as tarefas novas. Depois de uma reabertura do congelamento, a tarefa nova corrige o teste e termina com `scripts/checks/freeze`. Depois de uma reabertura do gate 1 nada disso vale: o plano é refeito no passo 6, com o congelamento de novo na Tarefa 1. Se o mesmo impedimento aparecer no relatório pela terceira vez (duas voltas pelo passo 7 sem resolvê-lo), pare e diga à pessoa, em linguagem de negócio, o que não fecha.
+
+A pasta `.superpowers/`, que o superpowers cria durante a construção, fica onde está: o git a ignora, e ela não é apagada.
 
 Ao fim das tarefas não se abre pull request: o controle volta a este comando. Rode `scripts/check` e mostre que passou antes de seguir.
 
@@ -115,7 +85,7 @@ Ao fim das tarefas não se abre pull request: o controle volta a este comando. R
 
 Despache o agent `nocode-sdd:reviewer`, em primeiro plano (espere o fim), com uma mensagem que traga o identificador da mudança e o caminho absoluto da raiz da cópia. Ele não grava arquivo: devolve o relatório como resposta. Grave essa resposta em `changes/<id>/report.md` exatamente como veio, do primeiro título até o fim da linha ou da lista de impedimentos, sem acrescentar, cortar nem reescrever nada: o relatório vale porque as palavras são de quem não construiu. Se a resposta não trouxer o relatório nesse formato, despache o agent de novo, uma vez, dizendo o que faltou; se faltar de novo, pare e diga à pessoa o que aconteceu. Nunca escreva nem corrija o relatório você: relatório novo só vem de um novo despacho do agent.
 
-Se a última linha não for `Impedimentos: nenhum`, diga à pessoa em uma frase o que ainda falta e volte ao passo 7. Regra do perfil não cumprida volta ao passo 7 como qualquer impedimento; se a pessoa preferir adiá-la, o caminho é `/nocode-sdd:profile`, e você nunca altera `docs/profile.toml`; quando a mudança de perfil entrar na versão principal, traga-a para esta cópia com `git fetch origin` e `git merge origin/main`, e despache o agent de novo. Se o impedimento for algo construído fora do que foi aprovado, ou qualquer coisa que exija mudar o que o gate 1 aprovou, explique à pessoa e, se ela quiser a mudança, faça a reabertura do gate 1 e volte ao passo 3. Se o impedimento vem do próprio teste de aceite estar errado (não da implementação), é preciso mudar um teste congelado: explique à pessoa e, com a concordância dela, rode `scripts/checks/approve reabertura congelamento --motivo "<o motivo>"`, corrija o teste e rode `scripts/checks/freeze` de novo (passo 7).
+Se a última linha não for `Impedimentos: nenhum`, diga à pessoa em uma frase o que ainda falta e volte ao passo 7. Regra do perfil não cumprida volta ao passo 7 como qualquer impedimento; se a pessoa preferir adiá-la, o caminho é `/nocode-sdd:profile`, e você nunca altera `docs/profile.toml`; quando a mudança de perfil entrar na versão principal, traga-a para esta cópia com `git fetch origin` e `git merge --no-edit origin/main`, despache o agent de novo e siga (se a volta é só por isso, não há o que refazer no passo 7). Se o impedimento for algo construído fora do que foi aprovado, ou qualquer coisa que exija mudar o que o gate 1 aprovou, explique à pessoa e, se ela quiser a mudança, faça a reabertura do gate 1 e volte ao passo 3. Se o impedimento vem do próprio teste de aceite estar errado (não da implementação), é preciso mudar um teste congelado: explique à pessoa e, com a concordância dela, rode `scripts/checks/approve reabertura congelamento --motivo "<o motivo>"`, corrija o teste e rode `scripts/checks/freeze` de novo (passo 7).
 
 ## 9. Gate 2: a demonstração
 
@@ -130,14 +100,4 @@ Se a pessoa pedir ajuste, volte ao passo 7 (ou reabra o gate 1, se o ajuste muda
 
 ## 10. Arquivar e entregar
 
-Nesta ordem:
-
-1. `scripts/checks/archive`.
-2. `git add -A` e um commit em pt-BR.
-3. `git push -u origin change/<id>`.
-4. `gh pr create`, com título e descrição em linguagem de negócio.
-5. `gh pr checks --watch`. Se ele disser que ainda não há verificações, espere cerca de dez segundos e tente de novo, até seis vezes. Se continuar sem nenhuma, diga à pessoa que a verificação automática não começou e não mescle.
-6. Tudo verde: `gh pr merge --squash`. Algo vermelho: leia o que falhou, corrija dentro do que foi aprovado, envie e espere de novo. Nunca mescle com algo vermelho. Se a correção exige mudar um teste de aceite ou um documento aprovado, desfaça o arquivamento com `git revert --no-edit <commit do item 2>` (nunca edite nada em `changes/archive/`), explique à pessoa e, com a concordância dela, faça a reabertura: `scripts/checks/approve reabertura congelamento --motivo "<o motivo>"` para um teste de aceite, ou `scripts/checks/approve reabertura gate1 --motivo "<o motivo>"` para o design ou os critérios. Depois volte ao passo 7 (ou ao 3); ao voltar aqui, recomece do item 1 e pule o item 4: o pull request aberto recebe os commits novos.
-7. Depois do merge: `git fetch origin` e, se a pasta principal do projeto estiver na `main` e sem alterações pendentes, `git pull --ff-only` nela, para a pessoa ver o resultado entregue na pasta do projeto.
-
-Termine dizendo à pessoa, em linguagem de negócio, o que foi entregue e como ver funcionando. Se a mudança era a fundação, lembre que o pedido original dela é o próximo: ofereça começá-lo agora, como mudança nova (passo 2), por uma pergunta na conversa: o pedido é o que a pessoa escreveu, não um texto redigido por você.
+Leia o arquivo `${CLAUDE_PLUGIN_ROOT}/skills/change/entrega.md` com a ferramenta de leitura de arquivos e siga-o inteiro: é a entrega, do arquivamento até o merge.

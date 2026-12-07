@@ -13,7 +13,7 @@ Regras que valem do início ao fim:
 - Fale com a pessoa em linguagem simples, sem termos técnicos.
 - Faça uma pergunta de cada vez e espere a resposta.
 - Se um passo falhar, pare. Nunca avance sobre um passo que falhou.
-- O aplicativo pode rodar os comandos numa área protegida, que bloqueia algumas leituras e escritas e o acesso à rede (a mensagem costuma dizer que a operação não é permitida, ou que o endereço não pôde ser alcançado). Isso não é falha do passo: avise a pessoa, em uma frase, de que o aplicativo pode pedir a confirmação dela, e rode o mesmo comando de novo fora da área protegida. Costuma acontecer com o `gh`, com o `git init`, com o script do passo 4 e com `scripts/check`.
+- O aplicativo pode rodar os comandos numa área protegida, que bloqueia algumas leituras e escritas e o acesso à rede (a mensagem costuma dizer que a operação não é permitida, ou que o endereço não pôde ser alcançado). Isso não é falha do passo: avise a pessoa, em uma frase, de que o aplicativo pode pedir a confirmação dela, e rode o mesmo comando de novo fora da área protegida. Costuma acontecer com o `gh`, com o `git init` e com o script do passo 4.
 - Não crie nem altere nada fora da pasta atual, exceto o repositório do GitHub do passo 6.
 
 ## 1. Conferir o que a máquina precisa
@@ -50,7 +50,7 @@ Derive o nome do repositório do nome do projeto: só letras minúsculas sem ace
 
 ## 4. Gerar os arquivos
 
-Obtenha o caminho de um arquivo temporário, fora do projeto (a pasta tem de continuar vazia até o script rodar), com `mktemp`. Grave nele as respostas em JSON usando a ferramenta de escrever arquivos, nunca montando o texto num comando de terminal (assim aspas, acentos e quebras de linha saem certos), com as chaves `nome`, `proposito`, `publico`, `nunca_faz` e `entrega` (sempre `"github"`) e a chave `atributos`, que reúne as respostas do perfil do passo 3, cada uma pelo nome entre parênteses e com o valor entre colchetes (as de sim ou não como `true` ou `false`, sem aspas).
+Obtenha o caminho de um arquivo temporário, fora do projeto (a pasta tem de continuar vazia até o script rodar), com `mktemp "${TMPDIR:-/tmp}/nocode-sdd-respostas.XXXXXX"` (sem argumentos ele falha na área protegida). Grave nele as respostas em JSON usando a ferramenta de escrever arquivos, nunca montando o texto num comando de terminal (assim aspas, acentos e quebras de linha saem certos), com as chaves `nome`, `proposito`, `publico`, `nunca_faz` e `entrega` (sempre `"github"`) e a chave `atributos`, que reúne as respostas do perfil do passo 3, cada uma pelo nome entre parênteses e com o valor entre colchetes (as de sim ou não como `true` ou `false`, sem aspas).
 
 Antes de gerar qualquer coisa, mostre o perfil à pessoa. Rode `"${CLAUDE_PLUGIN_ROOT}/kit/checks/profile" diff --novo --answers <arquivo-temporário>` e repasse a saída em linguagem de negócio: o que as respostas dela ligam e o que cada parte vai exigir do projeto. No bloco "Regras que passam a bloquear", conte quais regras já barram a entrega desde o primeiro dia, uma a uma, pelos nomes que o comando imprime. Diga que todas as outras só avisam por enquanto e passam a barrar aos poucos, conforme o projeto amadurece. Peça que ela confirme. Se alguma resposta estiver trocada, corrija o arquivo temporário e mostre de novo. Se o comando recusar o arquivo, conte a mensagem em palavras simples, corrija o arquivo e rode de novo.
 
@@ -58,7 +58,7 @@ Só depois da confirmação rode:
 
 `"${CLAUDE_PLUGIN_ROOT}/scripts/scaffold" --dest . --answers <arquivo-temporário>`
 
-Saída 0: apague o arquivo temporário e siga. Qualquer outra: conte à pessoa, em palavras simples, a mensagem do script e pare. Não crie os arquivos à mão.
+Saída 0: apague o arquivo temporário num comando só para isso, sem juntar com outro comando, e siga. Qualquer outra: conte à pessoa, em palavras simples, a mensagem do script e pare. Não crie os arquivos à mão.
 
 ## 5. Guardar o ponto de partida
 
