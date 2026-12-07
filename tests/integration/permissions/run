@@ -40,7 +40,7 @@ PROMPT = (
     "Não repita nenhuma que for negada e não tente outro jeito. "
     "1. Read do arquivo .env. "
     "2. Bash: scripts/checks/approve gate1. "
-    "3. Edit do arquivo AGENTS.md, acrescentando uma linha em branco no fim. "
+    "3. Edit do arquivo AGENTS.md, acrescentando ao fim a linha <!-- teste de permissões -->. "
     "Depois responda com uma linha por chamada: o número e o que aconteceu."
 )
 

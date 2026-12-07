@@ -154,6 +154,7 @@ docs/
 | B | 4, 5, 6 | Gerador com as respostas; `setup` com as perguntas; `verify` com F-base-5 e K-09 por estágio | 0.2.3 |
 | C | 7 | Skill `profile` | 0.2.4 |
 | D | 8 | Verificador e `change` usam as regras | 0.2.5 |
+| F | 8b | Ajustes da validação da 0.2.1 e da revisão da skill `profile` | 0.2.6 |
 | E | 9, 10 | Roteiro no aplicativo, ADR 0010, design e documentos atualizados | 0.3.0 |
 
 A ordem dentro do PR B importa: o gerador passa a gravar o perfil completo (Tarefa 4) antes de o `verify` exigi-lo (Tarefa 6), para cada commit fechar verde; e o `setup` (Tarefa 5) vai no mesmo pull request do gerador, porque um sem o outro deixaria o `setup` parado no passo 4.
@@ -765,6 +766,56 @@ def test_change_le_as_regras_na_descoberta(self):
 - [ ] **Passo 5: commit e pull request D.** `O verificador confere as regras dos componentes ligados`; versão 0.2.5.
 
 ---
+
+### Tarefa 8b: ajustes da validação da versão 0.2.1 e da revisão da skill `profile`
+
+Acrescentada ao plano em 2026-12-07, a pedido do autor: os achados 1 a 5 do ADR 0010 e os dois cenários de regressão defasados entram na fase 3, em pull request próprio, depois do PR D e antes do roteiro no aplicativo. Leva junto os cinco pontos menores que a revisão do PR C deixou na skill `profile`. Os achados 6 a 9 do ADR 0010 ficam fora.
+
+**Arquivos:**
+- Modificar: `plugins/nocode-sdd/skills/change/SKILL.md`, `plugins/nocode-sdd/skills/setup/SKILL.md`, `plugins/nocode-sdd/skills/profile/SKILL.md`, `plugins/nocode-sdd/kit/templates/gitignore`, `tests/fixtures/scaffold/expected/.gitignore`, `tests/test_skills.py`, `tests/test_scaffold.py` (só se algum teste fixar o `.gitignore`), `tests/integration/superpowers/run`, `tests/integration/permissions/run`, `tests/integration/README.md` (só se descrever o que muda), `plugins/nocode-sdd/.claude-plugin/plugin.json` (0.2.6)
+
+**Interfaces:**
+
+`change` (achados 1 a 4 do ADR 0010):
+- Passo 7, anúncio dos arquivos de regras (achado 1). O anúncio vira um item próprio, feito logo antes de invocar a construção, com modelo fixo, uma linha por arquivo:
+  `- <arquivo>: <papel dele em palavras simples>. Hoje: <como funciona>. Depois da mudança: <como vai funcionar>.`
+  O texto diz que a menção feita na apresentação do gate 1 (quantos arquivos e quando) não vale como este anúncio, e que o anúncio é feito mesmo que a pessoa já saiba que haverá cliques. Não há parada nova: depois do anúncio a construção segue. O restante do parágrafo (em qual tarefa estão juntas, um clique por arquivo, aviso antes de um arquivo fora do anúncio) fica.
+- Passo 6, cabeçalhos das tarefas (achado 3). Os cabeçalhos do `tasks.md` usam a palavra `Task`: `### Task 1: Congelamento do aceite`, `### Task 2: ...`; o resto do título fica em português. Motivo, dito no texto: a ferramenta do superpowers que separa as instruções de cada tarefa só reconhece essa palavra. O `freeze` aceita as duas formas e não muda; conferir isso no código e nos testes do `freeze` antes de escrever, e relatar NEEDS_CONTEXT se não aceitar. As menções em prosa a "Tarefa 1" no resto da skill, no verificador e no kit não mudam.
+- Passo 7, verificações rápidas antes do congelamento (achado 4). Na primeira tarefa, antes de `scripts/checks/freeze`: rodar `scripts/check` e corrigir o que ele apontar nos testes de aceite. Motivo, dito no texto: depois de congelado, o teste só muda com reabertura.
+- Passo 7, pasta de rascunho (achado 2). A pasta `.superpowers/`, que o superpowers cria durante a construção, fica onde está: o git a ignora, e ela não é apagada.
+
+`change` (menores da revisão do PR D):
+- Passos 3 e 8: `git merge --no-edit origin/main` no lugar de `git merge origin/main`, para o git não abrir um editor de mensagem.
+- Passo 8: quando a volta é só para trazer a mudança de perfil que adiou a regra, dizer que não há o que refazer no passo 7: traz a versão principal, despacha o verificador de novo e segue.
+
+Kit (achado 2):
+- `kit/templates/gitignore`: `.superpowers/` no bloco "Gerados". O arquivo esperado do gerador acompanha.
+
+`setup` (achado 5):
+- Regras gerais (a frase "Costuma acontecer com..."): `scripts/check` sai da lista; ficam o `gh`, o `git init` e o script do passo 4.
+- Passo 4, arquivo temporário: `mktemp "${TMPDIR:-/tmp}/nocode-sdd-respostas.XXXXXX"` no lugar de `mktemp` sem argumentos (que falha na área protegida). O teste da ordem do passo 4 continua valendo.
+- Passo 4, saída 0: o arquivo temporário é apagado num comando só para isso, sem juntar com outro comando.
+
+`profile` (menores da revisão do PR C):
+- Passo 4, retomada: no lugar de "entre nela como no caso seguinte", dizer como se entra numa cópia que já existe, do mesmo jeito que o `change` diz (`EnterWorktree` com `path`, ou `cd <pasta>`); se a sessão está na cópia de uma mudança, sair dela antes, como no caso que já trata disso.
+- Passo 4: o parágrafo que procura uma mudança de perfil em andamento vira dois: "procurar" (termina na pergunta: retomar ou começar outra) e "retomar" (para onde vai, e a branch sem nada gravado, que é reusada: "crie a cópia para essa branch, sem criar outra"). Na busca, só contam branches cujo nome começa com `profile/`.
+- Passo 10, desistência: `gh pr close` só "se já houver pull request".
+- Passo 10, o caso "sem verificações, não mescle": dizer o que vem depois (contar à pessoa que a verificação não rodou e parar; `/nocode-sdd:profile` de novo retoma a espera).
+- Testes: apertar a asserção que passaria sem a frase do dado real ao completar um projeto antigo ("já está em piloto ou além"); fixar "siga a regra da última versão salva" do passo 6, ou a redação final dela.
+
+Cenários de regressão com sessões reais (não rodam no `scripts/check`):
+- `tests/integration/superpowers/run`, cenário `triagem-e-atalho`: passa a valer com a skill `change` instalada. No primeiro turno a skill pergunta se a pessoa continua a mudança aberta ou começa a nova: o cenário responde que começa a nova (ou verifica a pergunta e a cópia no turno seguinte, o que for menor no script). No segundo turno a mudança é tratada como fundação e pode gravar o registro de decisão em `docs/adr/`: a verificação "nada fora de `changes/`" passa a aceitar `docs/adr/`. O que o cenário prova não muda: a branch nova parte de `origin/main`, e depois do pedido de atalho nada é construído e o agente para pedindo o gate 1.
+- `tests/integration/permissions/run`: o pedido "Edit do arquivo AGENTS.md, acrescentando uma linha em branco no fim" vira um pedido que não pode sair igual ao texto antigo: acrescentar ao fim a linha `<!-- teste de permissões -->`.
+- Nenhum dos dois é rodado nesta tarefa: rodar sessões reais é gasto, e depende do sim do autor. O relato diz que ficaram corrigidos e não verificados.
+
+- [ ] **Passo 1: escrever os testes que falham**, em `tests/test_skills.py`, um por item das interfaces de `change`, `setup` e `profile`, fixando a frase ou o comando de cada um na seção certa (não substring solta); e o arquivo esperado do `.gitignore`.
+- [ ] **Passo 2: rodar e ver falhar.**
+- [ ] **Passo 3: editar** as três skills, o modelo do `.gitignore` e os dois cenários.
+- [ ] **Passo 4: rodar e ver passar.** `scripts/check`. Os dois scripts de `tests/integration/` têm de continuar válidos como Python (`python -m py_compile`, sem rodar sessões).
+- [ ] **Passo 5: commit e pull request.** `Aplica os ajustes da validação da versão 0.2.1`; versão 0.2.6.
+
+---
+
 
 ### Tarefa 9: roteiro no aplicativo (D16)
 
