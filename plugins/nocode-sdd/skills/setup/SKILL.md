@@ -44,11 +44,17 @@ Faça cinco perguntas, uma de cada vez, nesta ordem:
 <!-- texto provisório: o aviso do repositório privado -->
 Se a pessoa escolher privado, avise, em palavras simples: hoje a escolha não muda o funcionamento, porque esta versão ainda não configura no GitHub a trava da versão principal, nem em repositório público nem em privado. A diferença aparece quando essa trava existir: numa conta gratuita do GitHub, ela só pode ser ligada em repositório público. Sem a trava, o que impede uma alteração direta na versão principal são as proteções deste projeto no computador dela, não o GitHub. Pergunte se ela mantém a escolha.
 
+Depois, faça as perguntas que descrevem o tipo de projeto. Elas ficam no kit, não aqui: rode `"${CLAUDE_PLUGIN_ROOT}/kit/checks/profile" questions` e faça cada pergunta exatamente como está impressa, com as opções que ela lista, uma de cada vez, sem reescrever. A pergunta 3b só vale para quem respondeu sim à 3; para os demais, a resposta dela é `false`. Guarde cada resposta pelo nome entre parênteses e, nas perguntas de opções, pelo valor entre colchetes. Não pergunte nada além do que o comando imprime.
+
 Derive o nome do repositório do nome do projeto: só letras minúsculas sem acento, números e hífens, palavras unidas por hífen. Exemplo: "Agenda da Clínica São João" vira `agenda-da-clinica-sao-joao`. Se não sobrar nada, peça à pessoa um nome curto.
 
 ## 4. Gerar os arquivos
 
-Obtenha o caminho de um arquivo temporário, fora do projeto (a pasta tem de continuar vazia até o script rodar), com `mktemp`. Grave nele as respostas em JSON usando a ferramenta de escrever arquivos, nunca montando o texto num comando de terminal (assim aspas, acentos e quebras de linha saem certos), com as chaves `nome`, `proposito`, `publico`, `nunca_faz` e `entrega` (sempre `"github"`). Depois rode:
+Obtenha o caminho de um arquivo temporário, fora do projeto (a pasta tem de continuar vazia até o script rodar), com `mktemp`. Grave nele as respostas em JSON usando a ferramenta de escrever arquivos, nunca montando o texto num comando de terminal (assim aspas, acentos e quebras de linha saem certos), com as chaves `nome`, `proposito`, `publico`, `nunca_faz` e `entrega` (sempre `"github"`) e a chave `atributos`, que reúne as respostas do perfil do passo 3, cada uma pelo nome entre parênteses e com o valor entre colchetes (as de sim ou não como `true` ou `false`, sem aspas).
+
+Antes de gerar qualquer coisa, mostre o perfil à pessoa. Rode `"${CLAUDE_PLUGIN_ROOT}/kit/checks/profile" diff --novo --answers <arquivo-temporário>` e repasse a saída em linguagem de negócio: o que as respostas dela ligam e o que cada parte vai exigir do projeto, mais o que todo projeto precisa cumprir desde o começo. Explique que, no começo, quase tudo só avisa, e que as exigências passam a barrar a entrega aos poucos, conforme o projeto amadurece. Peça que ela confirme. Se alguma resposta estiver trocada, corrija o arquivo temporário e mostre de novo. Se o comando recusar o arquivo, conte a mensagem em palavras simples, corrija o arquivo e rode de novo.
+
+Só depois da confirmação rode:
 
 `"${CLAUDE_PLUGIN_ROOT}/scripts/scaffold" --dest . --answers <arquivo-temporário>`
 
@@ -84,4 +90,4 @@ Se a lista continuar vazia, ou se `scripts/check` ou a execução falhar: diga �
 
 ## 8. Encerrar
 
-Diga que o projeto está pronto. Explique que as proteções e as instruções só passam a valer numa sessão aberta depois que os arquivos existem; por isso a pessoa deve abrir uma sessão NOVA na pasta deste projeto. Lá, ela pede a primeira mudança digitando `/nocode-sdd:change`, que começa preparando com ela a base técnica do projeto. Não inicie essa mudança nesta sessão.
+Diga que o projeto está pronto. Explique que as proteções e as instruções só passam a valer numa sessão aberta depois que os arquivos existem; por isso a pessoa deve abrir uma sessão NOVA na pasta deste projeto. Lá, ela pede a primeira mudança digitando `/nocode-sdd:change`, que começa preparando com ela a base técnica do projeto. Não inicie essa mudança nesta sessão. Diga também que as respostas do perfil podem mudar depois, quando o projeto mudar, pelo comando `/nocode-sdd:profile`.

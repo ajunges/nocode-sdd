@@ -316,6 +316,12 @@ class ScaffoldTest(unittest.TestCase):
                        "scripts/checks/approve", "Não existe atalho", "Devolva o controle"):
             self.assertIn(trecho, texto)
 
+    def test_agents_md_gerado_explica_o_perfil(self):
+        self.gera()
+        texto = (self.dest / "AGENTS.md").read_text(encoding="utf-8")
+        for trecho in ("docs/profile.toml", "scripts/checks/profile rules", "/nocode-sdd:profile"):
+            self.assertIn(trecho, texto)
+
     def test_settings_json_liga_os_dois_guards(self):
         self.gera()
         hooks = json.loads((self.dest / ".claude/settings.json").read_text(encoding="utf-8"))["hooks"]

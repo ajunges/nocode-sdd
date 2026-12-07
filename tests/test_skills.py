@@ -1,6 +1,7 @@
 """Testes das skills do plugin que dependem de outros arquivos do repositório."""
 import ast
 import re
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -171,6 +172,34 @@ class SkillsTest(unittest.TestCase):
         texto = (SKILLS / "setup" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("git config user.name", self.secoes_do_setup()[5])
         self.assertNotIn("--global", texto)
+
+    def test_setup_le_as_perguntas_do_kit_no_passo_3(self):
+        passo3 = self.secoes_do_setup()[3]
+        self.assertIn('kit/checks/profile" questions', passo3)
+        self.assertNotIn("estágio", passo3)
+
+    def test_setup_confirma_o_perfil_entre_gravar_as_respostas_e_gerar(self):
+        passo4 = self.secoes_do_setup()[4]
+        ordem = [passo4.index(t) for t in ("mktemp", "atributos", "diff --novo --answers", "scripts/scaffold")]
+        self.assertEqual(ordem, sorted(ordem))
+
+    def test_setup_envia_as_chaves_que_o_gerador_exige(self):
+        scaffold = (PLUGIN / "scripts" / "scaffold").read_text(encoding="utf-8")
+        chaves = ast.literal_eval(re.search(r"^REQUIRED = (\(.*\))$", scaffold, re.MULTILINE).group(1))
+        passo4 = self.secoes_do_setup()[4]
+        for chave in (*chaves, "atributos"):
+            self.assertIn(f"`{chave}`", passo4, chave)
+
+    def test_setup_diz_no_passo_8_que_o_perfil_muda_pelo_comando_profile(self):
+        self.assertIn("/nocode-sdd:profile", self.secoes_do_setup()[8])
+
+    def test_nenhuma_skill_repete_o_texto_das_perguntas(self):
+        perguntas = [q["texto"] for q in tomllib.loads(
+            (KIT / "checks" / "questions.toml").read_text(encoding="utf-8"))["pergunta"]]
+        for path in SKILLS.glob("*/SKILL.md"):
+            texto = path.read_text(encoding="utf-8")
+            for pergunta in perguntas:
+                self.assertNotIn(pergunta, texto, path.parent.name)
 
     def test_setup_usa_mktemp_para_as_respostas(self):
         self.assertIn("mktemp", self.secoes_do_setup()[4])
