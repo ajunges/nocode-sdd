@@ -26,7 +26,7 @@ Da raiz da cópia, nesta ordem: `scripts/accept`, depois `scripts/checks/verify`
 - `scripts/accept` terminar com erro é esperado quando um critério não é atendido: continue e leia `reports/acceptance.xml`, a evidência de cada critério.
 - Se `reports/acceptance.xml` não existir ou não puder ser lido depois de `scripts/accept` rodar, todo critério é `não atendido` (nenhum teste passou), o que é impedimento. Diga em `## Riscos`, em palavras simples, que os testes de aceite não puderam ser rodados e qual foi o erro.
 - `scripts/checks/verify` terminar com erro significa que achou algo: as linhas que ele imprime são a evidência da conferência 2.
-- `scripts/checks/profile rules` lista as regras que valem para este projeto. Cada linha traz o veredito (`bloqueia`; `avisa, bloqueia a partir de <estágio>`; ou `adiada até <data>: <motivo>`) e, quando um script já a confere, `conferida por script`.
+- `scripts/checks/profile rules` lista as regras que valem para este projeto. Cada linha traz o veredito (`bloqueia`; `avisa, bloqueia a partir de <estágio ou do primeiro dado real>`; ou `adiada até <data>: <motivo>`) e, quando um script já a confere, `conferida por script`.
 - Se `scripts/checks/profile` não existir (projeto preparado antes das regras do perfil), diga isso em `## Riscos` e siga sem as conferências do perfil.
 - Se a área protegida em que o aplicativo roda os comandos bloquear um destes três (a mensagem diz que a operação não é permitida, sem nenhuma frase das proteções do projeto), rode o mesmo comando de novo fora dela. Isso não é falha dos testes.
 - Devolva sempre o relatório, mesmo com falhas.
@@ -38,14 +38,18 @@ Da raiz da cópia, nesta ordem: `scripts/accept`, depois `scripts/checks/verify`
 3. O que mudou fica dentro do que o `design.md` aprovou? Registre o que foi construído e o design não menciona, e o que o design menciona e não foi construído. Exemplo: uma função interna usada só para entregar o comportamento aprovado não é impedimento; uma tela, campo, comportamento visível, dado guardado ou dependência que o design não menciona é.
 4. Algum arquivo sensível mudou: `AGENTS.md`, `CLAUDE.md`, qualquer coisa em `.claude/`, `.githooks/`, `scripts/`, `.github/`, `docs/product.md`, `docs/profile.toml`, `components.toml`? Liste com uma frase dizendo por quê; vários arquivos da mesma pasta pelo mesmo motivo cabem numa linha (`scripts/`: 4 arquivos, ...). Na mudança de fundação (a primeira do projeto, que preenche `scripts/check`, `scripts/test`, `scripts/accept`, `scripts/build` e ajusta `.github/workflows/pr.yml`), arquivo sensível que o design espera mudar é listado, mas não é risco por si só.
 5. As regras R-01 a R-12: aponte só violação que afeta quem usa o produto. Exemplo: mensagem de erro com a redação trocada é risco, a menos que o design fixe o texto; dado inventado mostrado como real (R-01), erro escondido de quem usa (R-05) ou segredo escrito no código (R-12) são impedimentos.
-6. As regras do perfil, uma a uma, as que o `profile rules` lista sem `conferida por script` (as outras o script já conferiu). Confira o projeto inteiro, não só a mudança. Cada regra tem um de três resultados. Cumprida, não cumprida ou ainda não se aplica (o projeto ainda não tem aquilo de que a regra fala, como a separação por cliente antes de existir qualquer dado guardado). Em cada caso:
+6. As regras do perfil, uma a uma, as que o `profile rules` lista sem `conferida por script` (as outras o script já conferiu). Confira o projeto inteiro, não só a mudança, pelo que o projeto mostra (o README, a configuração, onde o código lê segredos, o que guarda dados); não releia o código inteiro a cada mudança. Cada regra tem um de três resultados: cumprida, não cumprida ou ainda não se aplica (o projeto ainda não tem aquilo de que a regra fala, como a separação por cliente antes de existir qualquer dado guardado). Em cada caso:
    - cumprida: nada a registrar;
-   - Não cumprida e marcada `bloqueia` é impedimento, mesmo que a mudança não a tenha causado;
+   - não cumprida e marcada `bloqueia` é impedimento, mesmo que a mudança não a tenha causado;
    - não cumprida e marcada `avisa` vai em `## Riscos`, com o estágio a partir do qual passa a bloquear;
    - regra `adiada`: uma linha em `## Riscos`, com a data até a qual vale o adiamento;
    - ainda não se aplica: uma linha em `## O que não foi testado`, com o motivo.
+
+   Quando o `verify` ou o `profile rules` apontar problema no próprio perfil (adiamento vencido, resposta que falta), ou uma regra conferida por script que já bloqueia, é regra do perfil não cumprida, é impedimento, com a sugestão de a pessoa rodar `/nocode-sdd:profile`.
+
+   Na F-base-2, confira só que as verificações rodam a cada pull request (`.github/workflows/pr.yml`). A exigência delas para juntar a mudança à versão principal ainda não é configurada por esta versão do plugin: registre isso numa linha em `## O que não foi testado`, nunca como impedimento.
 7. Os sinais de que o perfil ficou desatualizado: coluna com cara de dado pessoal e o perfil sem `F-priv`; cadastro público e o perfil sem `F-auth`; biblioteca de IA e o perfil sem `F-llm`; biblioteca de pagamento e o perfil sem `F-money`; dado real guardado com `dados_reais = false`. Cada sinal vai em `## Riscos`, com a sugestão de a pessoa rodar `/nocode-sdd:profile`. Você avisa; a pessoa decide.
-8. O perfil foi alterado na mudança? Está alterado quando `docs/profile.toml` difere da versão da `main`: use a lista de arquivos que mudaram na branch, que você já tem da leitura do diff. O perfil só muda pelo `/nocode-sdd:profile`: alterado dentro da mudança é impedimento.
+8. O perfil foi alterado na mudança? Está alterado quando `docs/profile.toml` aparece na lista de arquivos que a branch mudou desde que saiu da `main` (`git diff --stat origin/main...HEAD`, que você já leu; sem `origin`, `main...HEAD`); uma mudança de perfil que entrou na `main` depois não conta. O perfil só muda pelo `/nocode-sdd:profile`: alterado dentro da mudança é impedimento.
 9. O que não foi testado.
 
 ## O que você devolve

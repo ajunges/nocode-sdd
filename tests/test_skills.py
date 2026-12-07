@@ -542,12 +542,33 @@ class SkillsTest(unittest.TestCase):
         for trecho in ("bloqueia", "avisa", "adiada", "conferida por script", "ainda não se aplica", "/nocode-sdd:profile"):
             self.assertIn(trecho, confere)
         self.assertIn("o projeto inteiro, não só a mudança", confere)
-        self.assertIn("Cumprida, não cumprida ou ainda não se aplica", confere)
-        self.assertIn("Não cumprida e marcada `bloqueia` é impedimento", confere)
+        self.assertIn("três resultados: cumprida, não cumprida ou ainda não se aplica", confere)
+        self.assertNotIn("Cumprida", confere)
+        self.assertIn("- não cumprida e marcada `bloqueia` é impedimento, mesmo que a mudança não a tenha causado", confere)
+        self.assertIn("(as outras o script já conferiu)", confere)
+        self.assertIn("não releia o código inteiro a cada mudança", confere)
+        self.assertIn("o que o projeto mostra", confere)
         self.assertIn("vai em `## Riscos`, com o estágio a partir do qual passa a bloquear", confere)
         self.assertIn("uma linha em `## Riscos`, com a data até a qual vale", confere)
         self.assertIn("uma linha em `## O que não foi testado`", confere)
         self.assertIn("docs/profile.toml", secoes["O que você lê"])
+        self.assertIn("a partir de <estágio ou do primeiro dado real>", secoes["O que você roda"])
+
+    def test_reviewer_trata_o_problema_do_proprio_perfil_como_regra_nao_cumprida(self):
+        confere = self.secoes_do_reviewer()["O que você confere"]
+        self.assertIn("adiamento vencido", confere)
+        self.assertIn("resposta que falta", confere)
+        self.assertIn("regra do perfil não cumprida, é impedimento, com a sugestão de a pessoa rodar `/nocode-sdd:profile`", confere)
+
+    def test_reviewer_so_confere_que_o_ci_roda_a_cada_pull_request_na_f_base_2(self):
+        secoes = self.secoes_do_reviewer()
+        confere = secoes["O que você confere"]
+        for trecho in ("Na F-base-2, confira só que as verificações rodam a cada pull request (`.github/workflows/pr.yml`)",
+                       "registre isso numa linha em `## O que não foi testado`, nunca como impedimento"):
+            self.assertIn(trecho, confere)
+        for titulo, corpo in secoes.items():
+            if titulo != "O que você confere":
+                self.assertNotIn("F-base-2", corpo)
 
     def test_reviewer_tem_seis_impedimentos_e_os_mesmos_cinco_titulos(self):
         texto = (AGENTS_DIR / "reviewer.md").read_text(encoding="utf-8")
@@ -561,11 +582,17 @@ class SkillsTest(unittest.TestCase):
         titulos = re.findall(r"^## (O que mudou para quem usa|Critérios de aceite|Arquivos sensíveis alterados|Riscos|O que não foi testado)$",
                              texto, flags=re.MULTILINE)
         self.assertEqual(len(titulos), 5)
+        modelo = texto.split("```\n", 1)[1].split("```", 1)[0]
+        self.assertEqual(re.findall(r"^## .*$", modelo, flags=re.MULTILINE),
+                         ["## O que mudou para quem usa", "## Critérios de aceite", "## Arquivos sensíveis alterados",
+                          "## Riscos", "## O que não foi testado"])
 
     def test_reviewer_trata_perfil_alterado_na_mudanca_como_impedimento(self):
         confere = self.secoes_do_reviewer()["O que você confere"]
-        self.assertIn("`docs/profile.toml` difere da versão da `main`", confere)
-        self.assertIn("a lista de arquivos que mudaram na branch, que você já tem", confere)
+        self.assertNotIn("difere da versão da `main`", confere)
+        self.assertIn("`docs/profile.toml` aparece na lista de arquivos que a branch mudou desde que saiu da `main`", confere)
+        self.assertIn("`git diff --stat origin/main...HEAD`", confere)
+        self.assertIn("uma mudança de perfil que entrou na `main` depois não conta", confere)
         self.assertIn("O perfil só muda pelo `/nocode-sdd:profile`: alterado dentro da mudança é impedimento", confere)
 
     def test_reviewer_confere_os_sinais_de_perfil_desatualizado(self):
@@ -592,7 +619,13 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("leve as regras para o design", passo3)
         self.assertIn("contradiz uma resposta do perfil", passo3)
         self.assertIn("sugira `/nocode-sdd:profile` antes de seguir", passo3)
+        self.assertLess(passo3.index("Antes da conversa, rode `scripts/checks/profile rules`"),
+                        passo3.index("invoque `superpowers:brainstorming`"))
+        self.assertIn("traga-a para esta cópia com `git fetch origin` e `git merge origin/main`, e rode `scripts/checks/profile rules` de novo antes de seguir", passo3)
+        self.assertNotIn("`docs/profile.toml`", self.secoes_do_change()[6].split("o plano junta", 1)[0])
+        self.assertIn("O perfil só muda pelo `/nocode-sdd:profile`", self.secoes_do_change()[6])
         passo8 = self.secoes_do_change()[8]
+        self.assertIn("traga-a para esta cópia com `git fetch origin` e `git merge origin/main`, e despache o agent de novo", passo8)
         self.assertIn("Regra do perfil não cumprida volta ao passo 7 como qualquer impedimento", passo8)
         self.assertIn("o caminho é `/nocode-sdd:profile`", passo8)
         self.assertIn("nunca altera `docs/profile.toml`", passo8)
