@@ -192,8 +192,12 @@ class SuperpowersDryRunTest(DryRunTestCase):
         # O projeto já passou da fundação (coerente com a mudança 0001 aberta): sem a marca de "não configurado",
         # a mudança nova é a 0002-*, não a fundação, com o skill `change` instalado.
         marca = "nocode-sdd: nao-configurado"
-        self.assertNotIn(marca, (projeto / "scripts" / "check").read_text(encoding="utf-8"))
-        self.assertNotIn(marca, git(projeto, "show", "origin/main:scripts/check"))
+        for comando in ("check", "test", "accept", "build"):
+            with self.subTest(comando=comando):
+                arquivo = projeto / "scripts" / comando
+                self.assertNotIn(marca, arquivo.read_text(encoding="utf-8"))
+                self.assertNotIn(marca, git(projeto, "show", f"origin/main:scripts/{comando}"))
+                self.assertTrue(os.access(arquivo, os.X_OK), "continua executável")
         folha = projeto / "changes" / "0001-data-de-hoje"
         self.assertTrue((folha / "design.md").is_file())
         self.assertIn("AC-0001-01", (folha / "acceptance.md").read_text(encoding="utf-8"))

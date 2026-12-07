@@ -1,6 +1,6 @@
 # Triagem da mudança
 
-Este arquivo é o corpo do passo 2 do comando `change`: siga-o inteiro antes de ir ao passo 3.
+Este arquivo é o corpo do passo 2 do comando `change`: siga-o inteiro antes de seguir para o passo que ele indicar.
 
 **Mudanças abertas.** Antes de reservar qualquer coisa, rode `git fetch origin` e veja as branches `change/*`, locais e remotas (`git branch -a --list "*change/*"`), e as cópias isoladas (`git worktree list`). Uma mudança `change/<id>` está aberta enquanto `git ls-tree --name-only origin/main changes/archive/` não lista uma pasta terminada em `-<id>`. Mudança terminada (já mesclada) não está em andamento.
 

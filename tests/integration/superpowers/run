@@ -98,9 +98,10 @@ def add_greeting(project):
     (project / "saudacao.py").write_text(GREETING, encoding="utf-8")
     # O projeto já passou da fundação, coerente com a mudança 0001 aberta: sem a marca de "não configurado"
     # a mudança nova é uma 0002-* comum, e não a fundação (a skill change decide pela marca em origin/main).
-    check = project / "scripts" / "check"
-    linhas = check.read_text(encoding="utf-8").splitlines(keepends=True)
-    check.write_text("".join(l for l in linhas if "nocode-sdd: nao-configurado" not in l), encoding="utf-8")
+    for nome in ("check", "test", "accept", "build"):
+        comando = project / "scripts" / nome
+        linhas = comando.read_text(encoding="utf-8").splitlines(keepends=True)
+        comando.write_text("".join(l for l in linhas if "nocode-sdd: nao-configurado" not in l), encoding="utf-8")
 
 
 def prepare(work):

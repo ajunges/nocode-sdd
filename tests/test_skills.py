@@ -264,15 +264,20 @@ class SkillsTest(unittest.TestCase):
         self.assertNotRegex(texto, r"/(Users|home)/")
 
     def secoes_do_change(self, com_arquivos_de_apoio=True):
-        """Passo -> texto. Por padrão é o que o agente acaba lendo: o corpo do passo em `SKILL.md` mais o
-        arquivo de apoio para o qual ele aponta (ARQUIVOS_DE_APOIO_DO_CHANGE)."""
+        """Passo -> texto. Por padrão é o que o agente acaba lendo: o corpo do passo em `SKILL.md` com o
+        arquivo de apoio para o qual ele aponta (ARQUIVOS_DE_APOIO_DO_CHANGE) inserido logo depois do parágrafo
+        que contém o ponteiro, que é onde o agente o lê."""
         texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
         partes = re.split(r"^## (\d+)\. ", texto, flags=re.MULTILINE)
         secoes = {int(n): corpo for n, corpo in zip(partes[1::2], partes[2::2])}
         if com_arquivos_de_apoio:
             for passo, nome in ARQUIVOS_DE_APOIO_DO_CHANGE.items():
                 apoio = (SKILLS / "change" / nome).read_text(encoding="utf-8")
-                secoes[passo] = secoes[passo].rstrip("\n") + "\n\n" + apoio
+                caminho = f"${{CLAUDE_PLUGIN_ROOT}}/skills/change/{nome}"
+                paragrafos = secoes[passo].rstrip("\n").split("\n\n")
+                onde = next(i for i, p in enumerate(paragrafos) if caminho in p)
+                paragrafos.insert(onde + 1, apoio.rstrip("\n"))
+                secoes[passo] = "\n\n".join(paragrafos) + "\n"
         return secoes
 
     def texto_do_change(self):
@@ -307,9 +312,22 @@ class SkillsTest(unittest.TestCase):
         # Ao fim da triagem a sessão tem de estar na cópia, com o id e o passo conhecidos (o resto da skill depende disso).
         for exigencia in ("dentro da cópia isolada da mudança", "identificador", "em que passo começar ou retomar"):
             self.assertIn(exigencia, bruto[2])
-        self.assertIn("antes de ir ao passo 3", bruto[2])
+        self.assertIn("antes de seguir para o passo que ele indicar", bruto[2])
+        self.assertNotIn("antes de ir ao passo", bruto[2])
         self.assertIn("Se a mudança é a fundação (`0001-fundacao`)", bruto[3])
-        self.assertIn("antes de ir ao passo 4", bruto[3])
+        self.assertIn("os pontos dele entram na conversa", bruto[3])
+
+    def test_change_aponta_a_fundacao_antes_de_invocar_o_brainstorming(self):
+        bruto = self.secoes_do_change(com_arquivos_de_apoio=False)
+        self.assertLess(bruto[3].index("fundacao.md"), bruto[3].index("superpowers:brainstorming"))
+        lido = self.secoes_do_change()[3]
+        self.assertLess(lido.index("# Pontos da fundação"), lido.index("superpowers:brainstorming"))
+
+    def test_change_nomeia_os_tres_arquivos_de_apoio_nas_regras_gerais(self):
+        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        regras = texto[:texto.index("\n## 1. ")]
+        for nome in ARQUIVOS_DE_APOIO_DO_CHANGE.values():
+            self.assertIn(f"`{nome}`", regras)
 
     def test_change_manda_reler_o_arquivo_toda_vez_tambem_depois_de_resumir_a_conversa(self):
         texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")

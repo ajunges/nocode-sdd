@@ -10,7 +10,7 @@ Este comando leva uma mudança do pedido à entrega: conversa, comportamento esp
 
 Regras que valem do início ao fim:
 
-- Os passos 2, 3 (na fundação) e 10 têm parte das instruções em arquivos ao lado deste: leia o arquivo toda vez que chegar ao passo, também quando a conversa foi resumida e você não tem mais o texto dele.
+- Os passos 2, 3 (na fundação) e 10 têm parte das instruções em arquivos ao lado deste (`triagem.md`, `fundacao.md`, `entrega.md`): leia o arquivo toda vez que chegar ao passo, também quando a conversa foi resumida e você não tem mais o texto dele.
 - A pessoa não programa. Fale em linguagem de negócio, faça uma pergunta de cada vez e nunca faça pergunta técnica: o que é técnico é decisão sua, explicada em uma frase. Termo de ferramenta (commit, branch, merge, pull request, nome de comando ou de biblioteca) não vai para a pessoa sozinho: diga o que aquilo faz por ela.
 - Nunca grave uma aprovação que a pessoa não deu e nunca edite `approvals.toml`.
 - Para mudar algo já aprovado, o caminho é a reabertura: `scripts/checks/approve reabertura <gate1|congelamento|gate2> --motivo "<o motivo, em uma frase>"`, que a pessoa confirma com um clique. Ela anula o estágio citado e os seguintes. O motivo não leva os caracteres `; | & < > $`, crase nem quebra de linha: com eles o comando é recusado.
@@ -28,17 +28,17 @@ Se faltar qualquer um: diga que o projeto não foi preparado com `/nocode-sdd:se
 
 ## 2. Triagem
 
-Leia o arquivo `${CLAUDE_PLUGIN_ROOT}/skills/change/triagem.md` com a ferramenta de leitura de arquivos e siga-o inteiro antes de ir ao passo 3. Quando terminar, a sessão tem de estar dentro da cópia isolada da mudança, o identificador dela (`<id>`) tem de ser conhecido e você tem de saber em que passo começar ou retomar.
+Leia o arquivo `${CLAUDE_PLUGIN_ROOT}/skills/change/triagem.md` com a ferramenta de leitura de arquivos e siga-o inteiro antes de seguir para o passo que ele indicar. Quando terminar, a sessão tem de estar dentro da cópia isolada da mudança, o identificador dela (`<id>`) tem de ser conhecido e você tem de saber em que passo começar ou retomar.
 
 ## 3. Descoberta
 
 Antes da conversa, rode `scripts/checks/profile rules` e leve as regras para o design. Se `scripts/checks/profile` não existir (projeto preparado antes das regras do perfil), siga sem as regras. Se o pedido contradiz uma resposta do perfil (por exemplo, um cadastro público num projeto cuja audiência é só a própria pessoa), diga isso à pessoa, em linguagem de negócio, e sugira `/nocode-sdd:profile` antes de seguir; quando a mudança de perfil entrar na versão principal, traga-a para esta cópia com `git fetch origin` e `git merge --no-edit origin/main`, e rode `scripts/checks/profile rules` de novo antes de seguir.
 
+Se a mudança é a fundação (`0001-fundacao`), leia o arquivo `${CLAUDE_PLUGIN_ROOT}/skills/change/fundacao.md` com a ferramenta de leitura de arquivos e siga-o inteiro: os pontos dele entram na conversa.
+
 Depois invoque `superpowers:brainstorming` com o pedido da pessoa (o argumento do comando, se houver).
 
 O design vai para `changes/<id>/design.md`: primeiro a parte de negócio (o que muda para quem usa, o que fica de fora, os riscos), depois a parte técnica, marcada como decisão sua.
-
-Se a mudança é a fundação (`0001-fundacao`), leia o arquivo `${CLAUDE_PLUGIN_ROOT}/skills/change/fundacao.md` com a ferramenta de leitura de arquivos e siga-o inteiro antes de ir ao passo 4.
 
 ## 4. Critérios de aceite
 
