@@ -1,0 +1,411 @@
+[
+ {
+  "nome": "tudo não",
+  "atributos": {
+   "audiencia": "eu",
+   "interface": false,
+   "dados_pessoais": false,
+   "alto_risco": false,
+   "multi_cliente": false,
+   "dinheiro": false,
+   "ia": "nao",
+   "disponibilidade": "nada",
+   "dados_insubstituiveis": false,
+   "distribuido": false,
+   "horizonte": "semanas",
+   "regulado": false
+  },
+  "componentes": [
+   "F-base"
+  ]
+ },
+ {
+  "nome": "exemplo da seção 01",
+  "atributos": {
+   "audiencia": "externa",
+   "interface": true,
+   "dados_pessoais": true,
+   "alto_risco": false,
+   "multi_cliente": true,
+   "dinheiro": false,
+   "ia": "exposta",
+   "disponibilidade": "incomodo",
+   "dados_insubstituiveis": true,
+   "distribuido": false,
+   "horizonte": "anos",
+   "regulado": false
+  },
+  "componentes": [
+   "F-base",
+   "F-priv",
+   "F-auth",
+   "F-tenant",
+   "F-dados",
+   "F-llm",
+   "F-ux",
+   "F-long"
+  ]
+ },
+ {
+  "nome": "só audiencia = externa",
+  "atributos": {
+   "audiencia": "externa",
+   "interface": false,
+   "dados_pessoais": false,
+   "alto_risco": false,
+   "multi_cliente": false,
+   "dinheiro": false,
+   "ia": "nao",
+   "disponibilidade": "nada",
+   "dados_insubstituiveis": false,
+   "distribuido": false,
+   "horizonte": "semanas",
+   "regulado": false
+  },
+  "componentes": [
+   "F-base",
+   "F-auth"
+  ]
+ },
+ {
+  "nome": "só interface",
+  "atributos": {
+   "audiencia": "eu",
+   "interface": true,
+   "dados_pessoais": false,
+   "alto_risco": false,
+   "multi_cliente": false,
+   "dinheiro": false,
+   "ia": "nao",
+   "disponibilidade": "nada",
+   "dados_insubstituiveis": false,
+   "distribuido": false,
+   "horizonte": "semanas",
+   "regulado": false
+  },
+  "componentes": [
+   "F-base",
+   "F-ux"
+  ]
+ },
+ {
+  "nome": "só dados_pessoais",
+  "atributos": {
+   "audiencia": "eu",
+   "interface": false,
+   "dados_pessoais": true,
+   "alto_risco": false,
+   "multi_cliente": false,
+   "dinheiro": false,
+   "ia": "nao",
+   "disponibilidade": "nada",
+   "dados_insubstituiveis": false,
+   "distribuido": false,
+   "horizonte": "semanas",
+   "regulado": false
+  },
+  "componentes": [
+   "F-base",
+   "F-priv"
+  ]
+ },
+ {
+  "nome": "só alto_risco",
+  "atributos": {
+   "audiencia": "eu",
+   "interface": false,
+   "dados_pessoais": false,
+   "alto_risco": true,
+   "multi_cliente": false,
+   "dinheiro": false,
+   "ia": "nao",
+   "disponibilidade": "nada",
+   "dados_insubstituiveis": false,
+   "distribuido": false,
+   "horizonte": "semanas",
+   "regulado": false
+  },
+  "componentes": [
+   "F-base",
+   "F-priv"
+  ]
+ },
+ {
+  "nome": "só multi_cliente",
+  "atributos": {
+   "audiencia": "eu",
+   "interface": false,
+   "dados_pessoais": false,
+   "alto_risco": false,
+   "multi_cliente": true,
+   "dinheiro": false,
+   "ia": "nao",
+   "disponibilidade": "nada",
+   "dados_insubstituiveis": false,
+   "distribuido": false,
+   "horizonte": "semanas",
+   "regulado": false
+  },
+  "componentes": [
+   "F-base",
+   "F-auth",
+   "F-tenant"
+  ]
+ },
+ {
+  "nome": "só dinheiro",
+  "atributos": {
+   "audiencia": "eu",
+   "interface": false,
+   "dados_pessoais": false,
+   "alto_risco": false,
+   "multi_cliente": false,
+   "dinheiro": true,
+   "ia": "nao",
+   "disponibilidade": "nada",
+   "dados_insubstituiveis": false,
+   "distribuido": false,
+   "horizonte": "semanas",
+   "regulado": false
+  },
+  "componentes": [
+   "F-base",
+   "F-auth",
+   "F-dados",
+   "F-money"
+  ]
+ },
+ {
+  "nome": "só ia = interna",
+  "atributos": {
+   "audiencia": "eu",
+   "interface": false,
+   "dados_pessoais": false,
+   "alto_risco": false,
+   "multi_cliente": false,
+   "dinheiro": false,
+   "ia": "interna",
+   "disponibilidade": "nada",
+   "dados_insubstituiveis": false,
+   "distribuido": false,
+   "horizonte": "semanas",
+   "regulado": false
+  },
+  "componentes": [
+   "F-base"
+  ]
+ },
+ {
+  "nome": "só ia = exposta",
+  "atributos": {
+   "audiencia": "eu",
+   "interface": false,
+   "dados_pessoais": false,
+   "alto_risco": false,
+   "multi_cliente": false,
+   "dinheiro": false,
+   "ia": "exposta",
+   "disponibilidade": "nada",
+   "dados_insubstituiveis": false,
+   "distribuido": false,
+   "horizonte": "semanas",
+   "regulado": false
+  },
+  "componentes": [
+   "F-base",
+   "F-llm"
+  ]
+ },
+ {
+  "nome": "só disponibilidade = incomodo",
+  "atributos": {
+   "audiencia": "eu",
+   "interface": false,
+   "dados_pessoais": false,
+   "alto_risco": false,
+   "multi_cliente": false,
+   "dinheiro": false,
+   "ia": "nao",
+   "disponibilidade": "incomodo",
+   "dados_insubstituiveis": false,
+   "distribuido": false,
+   "horizonte": "semanas",
+   "regulado": false
+  },
+  "componentes": [
+   "F-base"
+  ]
+ },
+ {
+  "nome": "só disponibilidade = critica",
+  "atributos": {
+   "audiencia": "eu",
+   "interface": false,
+   "dados_pessoais": false,
+   "alto_risco": false,
+   "multi_cliente": false,
+   "dinheiro": false,
+   "ia": "nao",
+   "disponibilidade": "critica",
+   "dados_insubstituiveis": false,
+   "distribuido": false,
+   "horizonte": "semanas",
+   "regulado": false
+  },
+  "componentes": [
+   "F-base",
+   "F-oper"
+  ]
+ },
+ {
+  "nome": "só dados_insubstituiveis",
+  "atributos": {
+   "audiencia": "eu",
+   "interface": false,
+   "dados_pessoais": false,
+   "alto_risco": false,
+   "multi_cliente": false,
+   "dinheiro": false,
+   "ia": "nao",
+   "disponibilidade": "nada",
+   "dados_insubstituiveis": true,
+   "distribuido": false,
+   "horizonte": "semanas",
+   "regulado": false
+  },
+  "componentes": [
+   "F-base",
+   "F-dados"
+  ]
+ },
+ {
+  "nome": "só distribuido",
+  "atributos": {
+   "audiencia": "eu",
+   "interface": false,
+   "dados_pessoais": false,
+   "alto_risco": false,
+   "multi_cliente": false,
+   "dinheiro": false,
+   "ia": "nao",
+   "disponibilidade": "nada",
+   "dados_insubstituiveis": false,
+   "distribuido": true,
+   "horizonte": "semanas",
+   "regulado": false
+  },
+  "componentes": [
+   "F-base",
+   "F-dist"
+  ]
+ },
+ {
+  "nome": "só horizonte = meses",
+  "atributos": {
+   "audiencia": "eu",
+   "interface": false,
+   "dados_pessoais": false,
+   "alto_risco": false,
+   "multi_cliente": false,
+   "dinheiro": false,
+   "ia": "nao",
+   "disponibilidade": "nada",
+   "dados_insubstituiveis": false,
+   "distribuido": false,
+   "horizonte": "meses",
+   "regulado": false
+  },
+  "componentes": [
+   "F-base",
+   "F-long"
+  ]
+ },
+ {
+  "nome": "só horizonte = anos",
+  "atributos": {
+   "audiencia": "eu",
+   "interface": false,
+   "dados_pessoais": false,
+   "alto_risco": false,
+   "multi_cliente": false,
+   "dinheiro": false,
+   "ia": "nao",
+   "disponibilidade": "nada",
+   "dados_insubstituiveis": false,
+   "distribuido": false,
+   "horizonte": "anos",
+   "regulado": false
+  },
+  "componentes": [
+   "F-base",
+   "F-long"
+  ]
+ },
+ {
+  "nome": "só regulado",
+  "atributos": {
+   "audiencia": "eu",
+   "interface": false,
+   "dados_pessoais": false,
+   "alto_risco": false,
+   "multi_cliente": false,
+   "dinheiro": false,
+   "ia": "nao",
+   "disponibilidade": "nada",
+   "dados_insubstituiveis": false,
+   "distribuido": false,
+   "horizonte": "semanas",
+   "regulado": true
+  },
+  "componentes": [
+   "F-base",
+   "F-dados",
+   "F-oper",
+   "F-reg"
+  ]
+ },
+ {
+  "nome": "equipe e critica",
+  "atributos": {
+   "audiencia": "equipe",
+   "interface": false,
+   "dados_pessoais": false,
+   "alto_risco": false,
+   "multi_cliente": false,
+   "dinheiro": false,
+   "ia": "nao",
+   "disponibilidade": "critica",
+   "dados_insubstituiveis": false,
+   "distribuido": false,
+   "horizonte": "semanas",
+   "regulado": false
+  },
+  "componentes": [
+   "F-base",
+   "F-oper"
+  ]
+ },
+ {
+  "nome": "externa e critica",
+  "atributos": {
+   "audiencia": "externa",
+   "interface": false,
+   "dados_pessoais": false,
+   "alto_risco": false,
+   "multi_cliente": false,
+   "dinheiro": false,
+   "ia": "nao",
+   "disponibilidade": "critica",
+   "dados_insubstituiveis": false,
+   "distribuido": false,
+   "horizonte": "semanas",
+   "regulado": false
+  },
+  "componentes": [
+   "F-base",
+   "F-auth",
+   "F-oper",
+   "F-perf"
+  ]
+ }
+]

@@ -35,8 +35,11 @@ COPIADOS = {
     "scripts/accept": ("commands/accept", True),
     "scripts/build": ("commands/build", True),
     "scripts/checks/_lib.py": ("checks/_lib.py", False),
+    "scripts/checks/_profile.py": ("checks/_profile.py", False),
+    "scripts/checks/questions.toml": ("checks/questions.toml", False),
+    "scripts/checks/rules.toml": ("checks/rules.toml", False),
     **{f"scripts/checks/{n}": (f"checks/{n}", True)
-       for n in ("guard", "pretool", "stop", "approve", "freeze", "archive", "verify")},
+       for n in ("guard", "pretool", "stop", "approve", "freeze", "archive", "verify", "profile")},
 }
 
 

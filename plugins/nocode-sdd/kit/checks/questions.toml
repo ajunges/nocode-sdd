@@ -1,0 +1,179 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 André Junges
+# Todo o texto abaixo é provisório: o autor ainda não escreveu a redação final das perguntas.
+
+# O agente repete o texto sem reescrever. O valor de cada opção é o que fica gravado no perfil e não aparece para a pessoa.
+
+[[pergunta]]
+numero = "1"
+atributo = "audiencia"
+texto = "Quem vai usar isto quando estiver pronto?"
+
+[[pergunta.opcao]]
+rotulo = "Só eu"
+valor = "eu"
+
+[[pergunta.opcao]]
+rotulo = "Eu e pessoas da minha equipe"
+valor = "equipe"
+
+[[pergunta.opcao]]
+rotulo = "Clientes, parceiros ou o público"
+valor = "externa"
+
+[[pergunta]]
+numero = "2"
+atributo = "interface"
+texto = "As pessoas vão usar por uma tela, como um site, um aplicativo ou um painel?"
+
+[[pergunta.opcao]]
+rotulo = "Sim, por uma tela"
+valor = true
+
+[[pergunta.opcao]]
+rotulo = "Não, roda sem tela (automação, integração, robô)"
+valor = false
+
+[[pergunta]]
+numero = "3"
+atributo = "dados_pessoais"
+texto = "Vai guardar ou usar dados de pessoas, como nome, e-mail, telefone, CPF ou registros de clientes?"
+
+[[pergunta.opcao]]
+rotulo = "Sim"
+valor = true
+
+[[pergunta.opcao]]
+rotulo = "Não"
+valor = false
+
+[[pergunta]]
+numero = "3b"
+atributo = "alto_risco"
+texto = "Esses dados incluem saúde, finanças, crianças ou idosos, ou o sistema decide algo sobre uma pessoa de forma automática?"
+so_se = { dados_pessoais = true }
+senao = false
+
+[[pergunta.opcao]]
+rotulo = "Sim"
+valor = true
+
+[[pergunta.opcao]]
+rotulo = "Não"
+valor = false
+
+[[pergunta]]
+numero = "4"
+atributo = "multi_cliente"
+texto = "Mais de uma empresa cliente vai usar a mesma instalação, cada uma vendo só os próprios dados?"
+
+[[pergunta.opcao]]
+rotulo = "Sim"
+valor = true
+
+[[pergunta.opcao]]
+rotulo = "Não"
+valor = false
+
+[[pergunta]]
+numero = "5"
+atributo = "dinheiro"
+texto = "Envolve dinheiro: cobrança, pagamento, preço, comissão ou crédito?"
+
+[[pergunta.opcao]]
+rotulo = "Sim"
+valor = true
+
+[[pergunta.opcao]]
+rotulo = "Não"
+valor = false
+
+[[pergunta]]
+numero = "6"
+atributo = "ia"
+texto = "Tem inteligência artificial generativa no caminho, como um assistente que escreve, responde ou decide?"
+
+[[pergunta.opcao]]
+rotulo = "Não"
+valor = "nao"
+
+[[pergunta.opcao]]
+rotulo = "Sim, mas ela só trabalha com conteúdo nosso e não executa nada sozinha"
+valor = "interna"
+
+[[pergunta.opcao]]
+rotulo = "Sim, e ela lê texto que vem de fora (usuários, e-mails, páginas, registros) ou pode executar ações (enviar, gravar, apagar)"
+valor = "exposta"
+
+[[pergunta]]
+numero = "7"
+atributo = "disponibilidade"
+texto = "Se isto ficar fora do ar por quatro horas num dia útil, o que acontece?"
+
+[[pergunta.opcao]]
+rotulo = "Nada"
+valor = "nada"
+
+[[pergunta.opcao]]
+rotulo = "Incômodo"
+valor = "incomodo"
+
+[[pergunta.opcao]]
+rotulo = "Perda de dinheiro ou de cliente"
+valor = "critica"
+
+[[pergunta]]
+numero = "8"
+atributo = "dados_insubstituiveis"
+texto = "Se os dados de ontem forem perdidos, dá para recriar?"
+
+[[pergunta.opcao]]
+rotulo = "Sim, dá para recriar"
+valor = false
+
+[[pergunta.opcao]]
+rotulo = "Não dá para recriar"
+valor = true
+
+[[pergunta]]
+numero = "9"
+atributo = "distribuido"
+texto = "Vai ser instalado ou distribuído para outras pessoas, por loja de aplicativos, plugin ou extensão?"
+
+[[pergunta.opcao]]
+rotulo = "Sim"
+valor = true
+
+[[pergunta.opcao]]
+rotulo = "Não"
+valor = false
+
+[[pergunta]]
+numero = "10"
+atributo = "horizonte"
+texto = "Por quanto tempo isto deve existir?"
+
+[[pergunta.opcao]]
+rotulo = "Semanas"
+valor = "semanas"
+
+[[pergunta.opcao]]
+rotulo = "Meses"
+valor = "meses"
+
+[[pergunta.opcao]]
+rotulo = "Anos"
+valor = "anos"
+
+[[pergunta]]
+numero = "11"
+atributo = "regulado"
+texto = "Algum contrato, cliente ou lei exige certificação ou auditoria?"
+
+[[pergunta.opcao]]
+rotulo = "Sim"
+valor = true
+
+[[pergunta.opcao]]
+rotulo = "Não"
+valor = false
