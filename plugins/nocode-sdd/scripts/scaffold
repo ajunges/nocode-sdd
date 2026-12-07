@@ -34,6 +34,9 @@ KIT = Path(__file__).resolve().parent.parent / "kit"
 # nenhum ficou de fora.
 KIT_FILES = [
     ("checks/_lib.py", "scripts/checks/_lib.py", 0o644),
+    ("checks/_profile.py", "scripts/checks/_profile.py", 0o644),
+    ("checks/questions.toml", "scripts/checks/questions.toml", 0o644),
+    ("checks/rules.toml", "scripts/checks/rules.toml", 0o644),
     ("checks/guard", "scripts/checks/guard", 0o755),
     ("checks/pretool", "scripts/checks/pretool", 0o755),
     ("checks/stop", "scripts/checks/stop", 0o755),

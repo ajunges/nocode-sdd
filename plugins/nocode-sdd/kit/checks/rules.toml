@@ -1,0 +1,399 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 André Junges
+
+# Regras de verificação por componente, os componentes, os gatilhos e os estágios.
+# Fonte: docs/design/v1/01-perfil.md e 02a-regras-por-componente.md. Texto ainda não confirmado pelo autor.
+
+[[estagio]]
+id = "rascunho"
+nome = "rascunho"
+
+[[estagio]]
+id = "piloto"
+nome = "piloto"
+
+[[estagio]]
+id = "lancado"
+nome = "lançado"
+
+[[estagio]]
+id = "operado"
+nome = "operado"
+
+[[componente]]
+codigo = "F-base"
+nome = "Baseline"
+cobre = "Segredos fora do código, CI mínimo, acesso a dados com o menor privilégio, instruções de como rodar e desligar, lógica validada com dados reais, o próprio perfil"
+sempre = true
+
+[[componente]]
+codigo = "F-priv"
+nome = "Dados pessoais"
+cobre = "Minimização, base legal, canal para o titular, registros sem dado pessoal"
+
+[[componente]]
+codigo = "F-auth"
+nome = "Usuários externos"
+cobre = "Modelo de acesso, limite de tentativas de login"
+
+[[componente]]
+codigo = "F-tenant"
+nome = "Vários clientes"
+cobre = "Separação dos dados por cliente, com teste de vazamento"
+
+[[componente]]
+codigo = "F-dados"
+nome = "Dados insubstituíveis"
+cobre = "Cópia de segurança e restauração testada"
+
+[[componente]]
+codigo = "F-oper"
+nome = "Ficar no ar"
+cobre = "Erros rastreados, verificação após publicar, metas de disponibilidade, plano de incidente"
+
+[[componente]]
+codigo = "F-money"
+nome = "Dinheiro"
+cobre = "Pagamento por serviço terceirizado, registro que não pode ser alterado"
+
+[[componente]]
+codigo = "F-llm"
+nome = "IA exposta"
+cobre = "Teto de custo, limite de uso, entrada de fora tratada como não confiável"
+
+[[componente]]
+codigo = "F-dist"
+nome = "Distribuído"
+cobre = "Versão e histórico de mudanças, permissões mínimas"
+
+[[componente]]
+codigo = "F-ux"
+nome = "Interface"
+cobre = "Funciona em telas diferentes, acessibilidade"
+
+[[componente]]
+codigo = "F-perf"
+nome = "Desempenho"
+cobre = "Orçamento de tempo de resposta, limite de uso geral"
+
+[[componente]]
+codigo = "F-reg"
+nome = "Regulado"
+cobre = "Exigências do contrato ou da lei, com verificação externa"
+
+[[componente]]
+codigo = "F-long"
+nome = "Vida longa"
+cobre = "Testes nas fronteiras críticas, cobertura como alerta, documentação de operação"
+
+[[gatilho]]
+quando = { audiencia = "externa" }
+liga = ["F-auth"]
+
+[[gatilho]]
+quando = { interface = true }
+liga = ["F-ux"]
+
+[[gatilho]]
+quando = { dados_pessoais = true }
+liga = ["F-priv"]
+
+[[gatilho]]
+quando = { alto_risco = true }
+liga = ["F-priv"]
+
+[[gatilho]]
+quando = { multi_cliente = true }
+liga = ["F-tenant", "F-auth"]
+
+[[gatilho]]
+quando = { dinheiro = true }
+liga = ["F-money", "F-auth", "F-dados"]
+
+[[gatilho]]
+quando = { ia = "exposta" }
+liga = ["F-llm"]
+
+[[gatilho]]
+quando = { disponibilidade = "critica" }
+liga = ["F-oper"]
+
+[[gatilho]]
+quando = { dados_insubstituiveis = true }
+liga = ["F-dados"]
+
+[[gatilho]]
+quando = { distribuido = true }
+liga = ["F-dist"]
+
+[[gatilho]]
+quando = { horizonte = ["meses", "anos"] }
+liga = ["F-long"]
+
+[[gatilho]]
+quando = { audiencia = "externa", disponibilidade = "critica" }
+liga = ["F-perf"]
+
+[[gatilho]]
+quando = { regulado = true }
+liga = ["F-reg", "F-oper", "F-dados"]
+
+[[regra]]
+id = "F-base-1"
+nome = "segredos fora do código"
+exige = "Segredos em variáveis de ambiente ou cofre"
+bloqueia_em = "rascunho"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-base-2"
+nome = "CI em todo pull request"
+exige = "Verificações rodam a cada pull request e são exigidas para o merge"
+bloqueia_em = "rascunho"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-base-3"
+nome = "acesso a dados negado por padrão"
+exige = "Havendo banco acessível pela aplicação, o acesso é negado por padrão e liberado por regra explícita"
+bloqueia_em = "rascunho"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-base-4"
+nome = "como rodar e como desligar"
+exige = "O README diz como rodar, onde está publicado e como desligar"
+bloqueia_em = "rascunho"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-base-5"
+nome = "perfil válido"
+exige = "O perfil existe, é válido e não tem exceção vencida"
+bloqueia_em = "rascunho"
+sensor = "computacional"
+
+[[regra]]
+id = "F-priv-1"
+nome = "só o necessário"
+exige = "Cada dado pessoal guardado tem uma finalidade escrita; o que não tem finalidade não é guardado"
+bloqueia_em = "dado_real"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-priv-2"
+nome = "base legal"
+exige = "A base legal de cada uso de dado pessoal está registrada"
+bloqueia_em = "dado_real"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-priv-3"
+nome = "canal para o titular"
+exige = "Existe um caminho para a pessoa pedir acesso, correção ou exclusão dos próprios dados"
+bloqueia_em = "dado_real"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-priv-4"
+nome = "registros sem dado pessoal"
+exige = "Registros de execução e mensagens de erro não trazem dado pessoal"
+bloqueia_em = "dado_real"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-priv-5"
+nome = "relatório de impacto"
+exige = "Só quando os dados são sensíveis ou o sistema decide algo sobre uma pessoa de forma automática: relatório de impacto escrito antes de tratar o dado"
+bloqueia_em = "dado_real"
+sensor = "inferencial"
+quando = { alto_risco = true }
+
+[[regra]]
+id = "F-auth-1"
+nome = "modelo de acesso"
+exige = "Está escrito quem pode ver e fazer o quê, e tudo o que não é público exige identificação"
+bloqueia_em = "piloto"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-auth-2"
+nome = "limite de tentativas de login"
+exige = "O login limita tentativas repetidas"
+bloqueia_em = "lancado"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-tenant-1"
+nome = "dados separados por cliente"
+exige = "Todo dado de cliente diz a que cliente pertence, e todo acesso filtra por ele"
+bloqueia_em = "rascunho"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-tenant-2"
+nome = "teste de vazamento"
+exige = "Um teste automatizado tenta ler dado de um cliente como se fosse outro, e falha"
+bloqueia_em = "piloto"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-dados-1"
+nome = "cópia de segurança"
+exige = "Cópia automática dos dados, guardada fora de onde eles vivem"
+bloqueia_em = "piloto"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-dados-2"
+nome = "restauração testada"
+exige = "A restauração foi feita de verdade ao menos uma vez, e o passo a passo está em `docs/runbooks/restore.md`"
+bloqueia_em = "lancado"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-oper-1"
+nome = "erros rastreados"
+exige = "Erros em uso real chegam a alguém, com o contexto para investigar"
+bloqueia_em = "lancado"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-oper-2"
+nome = "verificação após publicar"
+exige = "Depois de cada publicação, uma verificação automática confirma que o essencial funciona"
+bloqueia_em = "lancado"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-oper-3"
+nome = "metas de disponibilidade"
+exige = "Há metas escritas de quanto tempo o serviço pode ficar fora do ar, e elas são medidas"
+bloqueia_em = "operado"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-oper-4"
+nome = "plano de incidente"
+exige = "`docs/runbooks/incident.md` diz quem age, como e em que ordem quando o serviço cai"
+bloqueia_em = "operado"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-money-1"
+nome = "pagamento por serviço terceirizado"
+exige = "Dado de cartão nunca passa pelo sistema nem é guardado nele; a cobrança é feita por um serviço de pagamento"
+bloqueia_em = "rascunho"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-money-2"
+nome = "registro que não pode ser alterado"
+exige = "Toda operação com dinheiro deixa um registro que não se edita nem se apaga"
+bloqueia_em = "piloto"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-llm-1"
+nome = "teto de custo"
+exige = "O gasto com o serviço de IA tem um teto configurado, que interrompe o uso ao ser atingido"
+bloqueia_em = "piloto"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-llm-2"
+nome = "entrada de fora não é instrução"
+exige = "Texto vindo de fora nunca é tratado como ordem, e nenhuma ação é executada só porque esse texto pediu"
+bloqueia_em = "piloto"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-llm-3"
+nome = "limite de uso"
+exige = "Cada pessoa ou cliente tem um limite de uso da IA por período"
+bloqueia_em = "lancado"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-dist-1"
+nome = "permissões mínimas"
+exige = "O que é instalado pede só as permissões que usa"
+bloqueia_em = "piloto"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-dist-2"
+nome = "versão e histórico de mudanças"
+exige = "Cada publicação tem número de versão e uma entrada em `CHANGELOG.md`"
+bloqueia_em = "lancado"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-ux-1"
+nome = "telas diferentes"
+exige = "As telas funcionam em celular e em computador"
+bloqueia_em = "lancado"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-ux-2"
+nome = "acessibilidade"
+exige = "Navegação por teclado, contraste legível e textos alternativos nas telas principais"
+bloqueia_em = "lancado"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-perf-1"
+nome = "tempo de resposta"
+exige = "Há um tempo máximo de resposta definido para as ações principais, e ele é medido"
+bloqueia_em = "lancado"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-perf-2"
+nome = "limite de uso geral"
+exige = "O sistema limita o volume de pedidos por origem"
+bloqueia_em = "lancado"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-reg-1"
+nome = "exigências registradas"
+exige = "Há uma lista do que o contrato ou a lei exige, e para cada item, onde ele é atendido"
+bloqueia_em = "piloto"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-reg-2"
+nome = "verificação externa"
+exige = "A verificação por terceiro que o contrato ou a lei exige foi feita, ou tem data marcada"
+bloqueia_em = "lancado"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-long-1"
+nome = "testes nas fronteiras críticas"
+exige = "Os pontos em que o sistema conversa com outros (banco, serviços externos, pagamento) têm teste automatizado"
+bloqueia_em = "piloto"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-long-2"
+nome = "cobertura como alerta"
+exige = "A parcela do código coberta por testes é medida e mostrada; queda aparece como alerta, não como bloqueio"
+bloqueia_em = "lancado"
+sensor = "inferencial"
+
+[[regra]]
+id = "F-long-3"
+nome = "documentação de operação"
+exige = "`ARCHITECTURE.md` descreve as partes do sistema e como elas se ligam"
+bloqueia_em = "operado"
+sensor = "inferencial"
+
+[[regra]]
+id = "K-09"
+nome = "comandos configurados"
+exige = "Os comandos do projeto deixaram de ser esqueleto"
+bloqueia_em = "piloto"
+sensor = "computacional"
