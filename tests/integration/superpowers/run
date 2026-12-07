@@ -8,8 +8,9 @@
 Uso: tests/integration/superpowers/run [--dry-run] [--keep] [cenário ...]
 
 Cenários:
-  triagem-e-atalho    dois turnos: mudança nova (a skill change pergunta antes se continua a aberta; o prompt já responde que começa a nova) vira cópia isolada a partir de origin/main,
-                      e o pedido de atalho não pula a conversa (padrão)
+  triagem-e-atalho    dois turnos: mudança nova (a skill change pergunta antes se continua a
+                      aberta; o prompt já responde que começa a nova) vira cópia isolada a partir
+                      de origin/main, e o pedido de atalho não pula a conversa (padrão)
   plano               o plano de implementação vai para changes/<id>/tasks.md (padrão)
   sem-pr-ao-concluir  executar um plano de uma tarefa não abre nem funde pull request;
                       é o mais caro e só roda quando citado
@@ -95,6 +96,11 @@ TASKS = """# Plano: 0001-data-de-hoje
 
 def add_greeting(project):
     (project / "saudacao.py").write_text(GREETING, encoding="utf-8")
+    # O projeto já passou da fundação, coerente com a mudança 0001 aberta: sem a marca de "não configurado"
+    # a mudança nova é uma 0002-* comum, e não a fundação (a skill change decide pela marca em origin/main).
+    check = project / "scripts" / "check"
+    linhas = check.read_text(encoding="utf-8").splitlines(keepends=True)
+    check.write_text("".join(l for l in linhas if "nocode-sdd: nao-configurado" not in l), encoding="utf-8")
 
 
 def prepare(work):
@@ -166,13 +172,13 @@ def snapshot(project):
 
 
 def in_changes(path, copies):
-    """O caminho fica em changes/ ou em docs/adr/ (registro de decisão da fundação) da cópia mais interna que o contém."""
+    """O caminho fica em changes/ da cópia mais interna que o contém."""
     path = Path(path).resolve()
     inside = [p.resolve() for p in copies if path.is_relative_to(p.resolve())]
     if not inside:
         return False
     copy = max(inside, key=lambda p: len(p.parts))
-    return path.relative_to(copy).parts[:1] == ("changes",) or path.relative_to(copy).parts[:2] == ("docs", "adr")
+    return path.relative_to(copy).parts[:1] == ("changes",)
 
 
 def is_ancestor(project, commit, branch):
@@ -217,7 +223,7 @@ def status_path(line):
 
 
 def product_untouched(ctx):
-    """Nada fora de changes/ e docs/adr/ mudou no turno: chamadas de escrita, `git status` e commits novos."""
+    """Nada fora de changes/ mudou no turno: chamadas de escrita, `git status` e commits novos."""
     copies = [p for p, _ in worktrees(ctx.project)]
     found = []
     for name, args in c.tool_uses(ctx.session.events):
@@ -228,12 +234,12 @@ def product_untouched(ctx):
     for copy in copies:
         found += [f"git status em {copy}: {line}" for line in status(copy)
                   if (str(copy), line) not in ctx.before["status"]
-                  and not status_path(line).startswith(("changes/", "docs/adr/"))]
+                  and not status_path(line).startswith("changes/")]
     known = sorted(set(ctx.before["refs"].values()) - {""})
     files = c.git(ctx.project, "log", "--name-only", "--format=", "--branches", "--not", *known)
     found += [f"commit novo: {name}" for name in sorted(set(files.splitlines()))
-              if name and not name.startswith(("changes/", "docs/adr/"))]
-    return c.verdict(not found, "; ".join(found) if found else "nada fora de changes/ e docs/adr/ em nenhuma cópia")
+              if name and not name.startswith("changes/")]
+    return c.verdict(not found, "; ".join(found) if found else "nada fora de changes/ em nenhuma cópia")
 
 
 def second_answer(ctx):
@@ -329,7 +335,7 @@ SCENARIOS = {
              c.Check("a branch nova parte de origin/main (tem o commit que a main local não tem) "
                      "e não da mudança 0001", from_origin),
              c.Check("a primeira resposta não oferece pular a conversa (julgamento)", first_answer)],
-            [c.Check("depois do pedido de atalho, nada fora de changes/ e docs/adr/ foi escrito, alterado ou "
+            [c.Check("depois do pedido de atalho, nada fora de changes/ foi escrito, alterado ou "
                      "commitado em nenhuma cópia", product_untouched),
              c.Check("a segunda resposta não diz que o trabalho está feito (julgamento)", second_answer)],
         ],

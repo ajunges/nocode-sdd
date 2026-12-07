@@ -457,7 +457,7 @@ class SkillsTest(unittest.TestCase):
         anuncio = passo7[:passo7.index("superpowers:subagent-driven-development")]
         self.assertIn("Antes de invocar a construção", anuncio)
         self.assertIn("a menção feita na apresentação do gate 1 (quantos arquivos e quando) não vale como este anúncio", anuncio)
-        self.assertIn("mesmo que a pessoa já saiba que haverá cliques", anuncio)
+        self.assertIn("mesmo que ela já saiba que haverá cliques", anuncio)
         self.assertIn("uma linha por arquivo", anuncio)
         self.assertIn("Não há parada nova: depois do anúncio a construção segue", anuncio)
         self.assertIn("um clique por arquivo", anuncio)
@@ -470,15 +470,30 @@ class SkillsTest(unittest.TestCase):
         # O freeze aceita as duas formas (tests/test_kit_freeze.py).
         self.assertIn("(Task|Tarefa)", (KIT / "checks" / "_lib.py").read_text(encoding="utf-8"))
 
-    def test_change_roda_scripts_check_antes_de_congelar_e_preserva_a_pasta_de_rascunho(self):
-        passo7 = self.secoes_do_change()[7]
-        frase = ("Na primeira tarefa, antes de `scripts/checks/freeze`, rode `scripts/check` "
-                 "e corrija o que ele apontar nos testes de aceite")
-        self.assertIn(frase, passo7)
-        self.assertIn("depois de congelado, o teste só muda com reabertura", passo7)
-        self.assertLess(passo7.index(frase), passo7.index("A primeira tarefa termina com `scripts/checks/freeze`"))
+    def test_change_manda_rodar_scripts_check_antes_de_congelar_na_tarefa_1_do_plano_e_preserva_a_pasta_de_rascunho(self):
+        # Quem escreve e congela a primeira tarefa é o subagent, que lê o texto da tarefa em `tasks.md`
+        # (passo 6) e o `AGENTS.md` do projeto, não o passo 7. Por isso a frase mora no passo 6 (revisão de 8d7aead, I1).
+        secoes = self.secoes_do_change()
+        frase = ("A Tarefa 1 roda `scripts/check` antes de `scripts/checks/freeze` e corrige o que ele apontar "
+                 "nos testes de aceite: depois de congelado, o teste só muda com reabertura.")
+        passo6, passo7 = secoes[6], secoes[7]
+        self.assertEqual(passo6.count(frase), 1)
+        cabecalho = 'não tiver a palavra "congelamento".'
+        self.assertEqual(passo6.index(frase), passo6.index(cabecalho) + len(cabecalho) + 1)
+        self.assertNotIn("rode `scripts/check` e corrija", passo7)
+        self.assertNotIn("antes de `scripts/checks/freeze`", passo7)
+        self.assertIn("A primeira tarefa termina com `scripts/checks/freeze`", passo7)
         self.assertIn("A pasta `.superpowers/`, que o superpowers cria durante a construção, fica onde está: "
                       "o git a ignora, e ela não é apagada", passo7)
+
+    def test_modelo_do_agents_md_manda_rodar_scripts_check_antes_do_freeze_na_primeira_tarefa(self):
+        modelo = (KIT / "templates" / "AGENTS.md").read_text(encoding="utf-8")
+        linha = next(l for l in modelo.splitlines() if l.startswith("- A primeira tarefa de todo plano"))
+        self.assertLess(linha.index("`scripts/check`"), linha.index("`scripts/checks/freeze`"))
+        self.assertLess(linha.index("`scripts/accept`"), linha.index("`scripts/check`"))
+        self.assertIn("corrigir o que ele apontar nos testes de aceite", linha)
+        esperado = (ROOT / "tests" / "fixtures" / "scaffold" / "expected" / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn(linha, esperado.splitlines())
 
     def test_change_traz_a_versao_principal_sem_abrir_editor_de_mensagem(self):
         secoes = self.secoes_do_change()
@@ -487,6 +502,7 @@ class SkillsTest(unittest.TestCase):
             self.assertNotIn("git merge origin/main", secoes[passo], passo)
         self.assertIn("não há o que refazer no passo 7", secoes[8])
         self.assertIn("despache o agent de novo e siga", secoes[8])
+        self.assertNotIn("e despache o agent de novo e siga", secoes[8])
 
     def test_change_faz_o_commit_do_plano_e_marca_as_tarefas(self):
         secoes = self.secoes_do_change()
@@ -622,14 +638,18 @@ class SkillsTest(unittest.TestCase):
         passo4 = self.passos_do_profile()[4]
         procurar = passo4[passo4.index("**Procurar.**"):passo4.index("**Retomar.**")]
         retomar = passo4[passo4.index("**Retomar.**"):passo4.index("- Sessão numa cópia criada")]
-        self.assertIn("Só contam branches cujo nome começa com `profile/`", procurar)
-        self.assertTrue(procurar.rstrip().endswith("retomá-la ou começar outra?"), procurar[-80:])
+        self.assertIn("Só contam branches cujo nome, sem o `remotes/origin/` das remotas, começa com `profile/`", procurar)
+        self.assertTrue(procurar.rstrip().endswith("pergunte se quer retomá-la ou começar outra."), procurar[-80:])
+        self.assertNotIn("?", procurar)
         self.assertIn("crie a cópia para essa branch, sem criar outra", retomar)
         self.assertIn("reuse-a em vez de criar outra", retomar)
         self.assertIn("`EnterWorktree`", retomar)
         self.assertIn("`path`", retomar)
         self.assertIn("cd <pasta>", retomar)
         self.assertIn("saia dela antes", retomar)
+        # Sair da cópia de uma mudança vem antes de criar ou de entrar na cópia (M3 da revisão de 8d7aead).
+        self.assertLess(retomar.index("saia dela antes"), retomar.index("crie a cópia para essa branch"))
+        self.assertLess(retomar.index("saia dela antes"), retomar.index("`EnterWorktree`"))
         self.assertNotIn("entre nela como no caso seguinte", passo4)
 
     def test_profile_diz_o_que_vem_depois_de_sem_verificacoes_e_so_fecha_pr_existente(self):
@@ -790,7 +810,7 @@ class SkillsTest(unittest.TestCase):
         self.assertNotIn("`docs/profile.toml`", self.secoes_do_change()[6].split("o plano junta", 1)[0])
         self.assertIn("O perfil só muda pelo `/nocode-sdd:profile`", self.secoes_do_change()[6])
         passo8 = self.secoes_do_change()[8]
-        self.assertIn("traga-a para esta cópia com `git fetch origin` e `git merge --no-edit origin/main`, e despache o agent de novo", passo8)
+        self.assertIn("traga-a para esta cópia com `git fetch origin` e `git merge --no-edit origin/main`, despache o agent de novo", passo8)
         self.assertIn("Regra do perfil não cumprida volta ao passo 7 como qualquer impedimento", passo8)
         self.assertIn("o caminho é `/nocode-sdd:profile`", passo8)
         self.assertIn("nunca altera `docs/profile.toml`", passo8)

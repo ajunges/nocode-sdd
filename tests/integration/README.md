@@ -45,4 +45,4 @@ Os projetos de teste ficam em `tests/integration/.work/`, dentro do repositório
 
 O aviso na tela do aplicativo só uma pessoa vê. Para isso, faça o roteiro manual numa sessão do aplicativo, descrito no ADR 0006.
 
-Nenhum dos dois scripts exercita a skill `change` em si: eles conferem os guards e as instruções do `AGENTS.md` gerado, não a condução de uma mudança pelo comando `/nocode-sdd:change`.
+O cenário `triagem-e-atalho` passa pela skill `change` quando o plugin está instalado em quem roda; os demais conferem os guards e as instruções do `AGENTS.md` gerado.
