@@ -2,7 +2,7 @@
 # Copyright (c) 2026 André Junges
 
 # Regras de verificação por componente, os componentes, os gatilhos e os estágios.
-# Fonte: docs/design/v1/01-perfil.md e 02a-regras-por-componente.md. Texto ainda não confirmado pelo autor.
+# Fonte: docs/design/v1/01-perfil.md e 02a-regras-por-componente.md.
 
 [[estagio]]
 id = "rascunho"
