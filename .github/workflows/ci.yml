@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Disparo manual: roda os dois sistemas na branch escolhida.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,8 +17,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Os dois sistemas suportados na v1.
-        os: [ubuntu-latest, macos-latest]
+        # Os dois sistemas suportados na v1. Em pull request roda só o Ubuntu: a fila de
+        # máquinas macOS do GitHub atrasava cada PR. O macOS roda a cada envio à main e
+        # por disparo manual (ADR 0003, atualização de 2026-12-07).
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "macos-latest"]') }}
     steps:
       - uses: actions/checkout@v4
         with:

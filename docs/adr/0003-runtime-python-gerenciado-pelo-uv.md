@@ -59,3 +59,22 @@ Motivo: o aplicativo roda os comandos do agente numa área protegida que não de
 Sem dependências a instalar, o cache não guarda nada que estes scripts reaproveitem: o Python gerenciado pelo `uv` fica em outra pasta.
 
 Verificado: um teste da suíte roda um comando do kit e um guard com a pasta de cache só de leitura, e falhava com o cabeçalho antigo; rodados à mão em 2026-12-06, os testes de aprovação, dos guards e do ciclo passam dentro da área protegida da máquina do autor (86 testes, uv 0.13.12). Não verificado: a primeira execução numa máquina sem o Python 3.14, que precisa baixar o interpretador e não cabe na área protegida; o aviso do gate com a frase do guard gravando no primeiro clique, no aplicativo.
+
+## Atualização de 2026-12-07: o macOS sai dos pull requests
+
+Decisão do autor. O job `testes (macos-latest)` deixa de rodar em pull request e continua rodando a cada envio à `main`. O job `testes (ubuntu-latest)` segue nos dois eventos. O workflow ganha disparo manual (`workflow_dispatch`), que roda os dois sistemas na branch escolhida: é o caminho para conferir o macOS num pull request antes do merge, quando a mudança pedir.
+
+**Por quê.** A espera vinha da fila de máquinas macOS do GitHub, não dos testes. Levantamento de 2026-12-07 pela API do GitHub, nas 48 execuções do workflow que o repositório tinha:
+
+- nas execuções recentes, o job do macOS roda em 3,2 a 5,6 minutos, contra 1,3 a 1,9 do Ubuntu;
+- o Ubuntu nunca esperou mais que alguns segundos por uma máquina; o macOS esperou mais de cinco minutos em 14 de 47 jobs, e até dez;
+- em 2026-12-07 o job do macOS foi cancelado sem receber máquina, em tentativas seguidas, em dois pull requests; parte delas caiu num incidente do GitHub Actions (19:29 a 20:09 UTC), e a primeira foi antes dele;
+- nenhuma execução registrada mostra o macOS falhando em teste com o Ubuntu verde.
+
+Ressalva do levantamento: a API guarda só a última tentativa de cada execução.
+
+**O que se perde.** Um defeito que só aparece no macOS deixa de barrar o pull request: aparece depois do merge, na verificação da `main`, e a correção vira outro pull request. Quem desenvolve o plugin roda `scripts/check` num macOS antes de cada commit, o que cobre parte desse risco; quem contribuir a partir de Linux não tem essa cobertura até o merge.
+
+**Alternativas.** Manter os dois sistemas em todo pull request (a espera continua, e um pull request pode ficar parado por falta de máquina). Tirar o macOS de vez (a v1 suporta macOS e ninguém o verificaria).
+
+**Para quando a `main` for protegida.** A verificação exigida para o merge tem de ser só `testes (ubuntu-latest)`; exigir a do macOS travaria todo pull request, porque ela não roda mais neles.
