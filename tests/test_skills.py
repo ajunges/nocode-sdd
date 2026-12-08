@@ -358,8 +358,12 @@ class SkillsTest(unittest.TestCase):
                 self.assertIn(marco, secoes[passo], f"passo {passo}: {marco}")
                 posicoes.append(secoes[passo].index(marco))
             self.assertEqual(posicoes, sorted(posicoes), f"passo {passo}")
-        self.assertLess(secoes[10].index("gh pr create"), secoes[10].index("gh pr checks --watch"))
-        self.assertLess(secoes[10].index("gh pr checks --watch"), secoes[10].index("gh pr merge"))
+        # Atualizado na 0.2.7 (ADR 0011, achado 5): a espera é descrita pelo resultado; o comando é uma das formas.
+        espera = "Espere a verificação automática terminar no commit que você enviou"
+        self.assertLess(secoes[10].index("gh pr create"), secoes[10].index(espera))
+        self.assertLess(secoes[10].index(espera), secoes[10].index("gh pr merge"))
+        self.assertIn("gh pr checks --watch", secoes[10])
+        self.assertIn("confira uma vez com `gh pr checks` que o resultado é desse commit", secoes[10])
 
     def test_change_faz_a_triagem_no_passo_2(self):
         passo2 = self.secoes_do_change()[2]
@@ -459,26 +463,24 @@ class SkillsTest(unittest.TestCase):
         secoes = self.secoes_do_change()
         self.assertIn("numa tarefa só", secoes[6])
         self.assertIn("uma vez", secoes[6])
-        anuncio = secoes[7][:secoes[7].index("superpowers:subagent-driven-development")]
-        # Atualizado na 0.2.6 (ADR 0010, achado 1): o anúncio ganhou modelo fixo, de uma linha por arquivo.
-        self.assertIn("- <arquivo>: <papel dele em palavras simples>. Hoje: <como funciona>. "
-                      "Depois da mudança: <como vai funcionar>.", anuncio)
-        self.assertIn("que não estava no anúncio", secoes[7])
+        aviso = secoes[7][:secoes[7].index("superpowers:subagent-driven-development")]
+        self.assertIn("quantos são e em qual tarefa estão juntos", aviso)
+        self.assertIn("fora dessa tarefa, avise do mesmo jeito antes de alterar", aviso)
         # Quem edita são os subagents, que leem o AGENTS.md do projeto, não a skill.
         modelo = (KIT / "templates" / "AGENTS.md").read_text(encoding="utf-8")
         self.assertIn("numa tarefa só", modelo)
         self.assertIn("pare e devolva", modelo)
         self.assertIn("o plano diz qual e por quê", modelo)
 
-    def test_change_anuncia_os_arquivos_de_regras_com_modelo_fixo_logo_antes_da_construcao(self):
+    def test_change_avisa_dos_cliques_em_uma_frase_sem_a_lista_hoje_depois(self):
+        # Atualizado na 0.2.7 (ADR 0011, achado 1): a lista "hoje/depois" falhou em duas validações e saiu.
         passo7 = self.secoes_do_change()[7]
-        anuncio = passo7[:passo7.index("superpowers:subagent-driven-development")]
-        self.assertIn("Antes de invocar a construção", anuncio)
-        self.assertIn("a menção feita na apresentação do gate 1 (quantos arquivos e quando) não vale como este anúncio", anuncio)
-        self.assertIn("mesmo que ela já saiba que haverá cliques", anuncio)
-        self.assertIn("uma linha por arquivo", anuncio)
-        self.assertIn("Não há parada nova: depois do anúncio a construção segue", anuncio)
-        self.assertIn("um clique por arquivo", anuncio)
+        aviso = passo7[:passo7.index("superpowers:subagent-driven-development")]
+        self.assertIn("Antes de invocar a construção", aviso)
+        self.assertIn("em uma frase", aviso)
+        self.assertIn("cada arquivo pede um clique dela", aviso)
+        self.assertNotIn("Hoje:", self.texto_do_change())
+        self.assertNotIn("Depois da mudança:", self.texto_do_change())
 
     def test_change_usa_o_cabecalho_task_nas_tarefas_do_plano(self):
         passo6 = self.secoes_do_change()[6]
@@ -651,6 +653,19 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("reuse-a em vez de criar outra", passo4)
         self.assertLess(passo4.index('git branch -a --list "*profile/*"'), passo4.index("git branch -m"))
         self.assertLess(passo4.index('git branch -a --list "*profile/*"'), passo4.index("superpowers:using-git-worktrees"))
+
+    def test_ajustes_da_validacao_da_fase_3(self):
+        # ADR 0011, achados 2, 3, 4 e 6: o que as sessões do roteiro mostraram que faltava dizer.
+        passos = self.passos_do_profile()
+        self.assertIn("vale esta regra, não a de renomear", passos[4])
+        self.assertIn("Pergunte só o que a pessoa pediu para mudar", passos[5])
+        self.assertIn("não couber em nenhuma opção", passos[5])
+        self.assertIn("Chame cada regra pelo nome, sem o código", passos[6])
+        self.assertIn("Nunca peça à pessoa que rode um comando", self.texto_do_profile())
+        self.assertIn("Nunca peça à pessoa que rode um comando", self.texto_do_change())
+        self.assertIn("Branches `profile/*` são mudanças de perfil", self.secoes_do_change()[2])
+        self.assertIn("não couber em nenhuma opção", self.secoes_do_setup()[3])
+        self.assertNotIn("Co-Authored-By", (SKILLS / "setup" / "SKILL.md").read_text(encoding="utf-8"))
 
     def test_profile_separa_procurar_de_retomar_e_so_conta_branch_profile(self):
         passo4 = self.passos_do_profile()[4]

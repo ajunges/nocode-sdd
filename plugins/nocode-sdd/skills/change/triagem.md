@@ -2,7 +2,7 @@
 
 Este arquivo é o corpo do passo 2 do comando `change`: siga-o inteiro antes de seguir para o passo que ele indicar.
 
-**Mudanças abertas.** Antes de reservar qualquer coisa, rode `git fetch origin` e veja as branches `change/*`, locais e remotas (`git branch -a --list "*change/*"`), e as cópias isoladas (`git worktree list`). Uma mudança `change/<id>` está aberta enquanto `git ls-tree --name-only origin/main changes/archive/` não lista uma pasta terminada em `-<id>`. Mudança terminada (já mesclada) não está em andamento.
+**Mudanças abertas.** Antes de reservar qualquer coisa, rode `git fetch origin` e veja as branches `change/*`, locais e remotas (`git branch -a --list "*change/*"`), e as cópias isoladas (`git worktree list`). Uma mudança `change/<id>` está aberta enquanto `git ls-tree --name-only origin/main changes/archive/` não lista uma pasta terminada em `-<id>`. Mudança terminada (já mesclada) não está em andamento. Branches `profile/*` são mudanças de perfil, do `/nocode-sdd:profile`: não entram nesta triagem nem na conversa com a pessoa, e uma delas sem nada gravado é uma sobra vazia, deixada de propósito.
 
 - Fundação aberta (`change/0001-fundacao`): retome-a, sem perguntar. Nada mais anda antes dela; se o pedido é outro, diga em uma frase que ele vem logo depois.
 - Pedido de continuação ("continua", "onde paramos"): retome a mudança aberta da branch em que a sessão está; senão, a única aberta. Com mais de uma, pergunte qual, pelo nome curto, em linguagem de negócio.

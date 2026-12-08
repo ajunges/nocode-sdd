@@ -34,8 +34,9 @@ READ_MESSAGE = (
     "Se algum valor for necessário, a pessoa informa só o que precisa."
 )
 TERMINAL_MESSAGE = (
-    "O comando cita um arquivo de segredos. "
-    "Peça à pessoa que rode o comando ela mesma."
+    "O comando cita um arquivo de segredos, e o nome basta para a recusa, mesmo dentro de um "
+    "texto. Se o arquivo não é necessário, reescreva o comando sem o nome; se é, peça à pessoa "
+    "que rode o comando ela mesma."
 )
 
 _FILE_TOOLS = {"Read": "file_path", "Edit": "file_path", "Write": "file_path",
@@ -263,7 +264,9 @@ REOPEN_STAGES = {"gate1": "o gate 1", "congelamento": "o congelamento do aceite"
                  "gate2": "o gate 2"}
 APPROVE_ALONE_MESSAGE = (
     "O comando de aprovação roda sozinho, sem outros comandos na mesma linha e sem os "
-    "caracteres ; | & < > $ nem crase: scripts/checks/approve gate1."
+    "caracteres ; | & < > $ nem crase: scripts/checks/approve gate1. "
+    "Citar o arquivo dele num comando já conta: para ler ou buscar, use as ferramentas de "
+    "leitura e de busca de arquivos."
 )
 APPROVE_PLACE_MESSAGE = (
     "O comando de aprovação roda a partir da pasta da mudança: "

@@ -14,7 +14,7 @@ rotulo = "Só eu"
 valor = "eu"
 
 [[pergunta.opcao]]
-rotulo = "Eu e pessoas da minha equipe"
+rotulo = "Eu e pessoas próximas: equipe, família ou amigos"
 valor = "equipe"
 
 [[pergunta.opcao]]
