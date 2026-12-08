@@ -12,7 +12,9 @@ from kit_helpers import (  # noqa: E402
 
 RODA_SOZINHO = (
     "O comando de aprovação roda sozinho, sem outros comandos na mesma linha e sem os "
-    "caracteres ; | & < > $ nem crase: scripts/checks/approve gate1."
+    "caracteres ; | & < > $ nem crase: scripts/checks/approve gate1. "
+    "Citar o arquivo dele num comando já conta: para ler ou buscar, use as ferramentas de "
+    "leitura e de busca de arquivos."
 )
 LUGAR_ERRADO = (
     "O comando de aprovação roda a partir da pasta da mudança: "

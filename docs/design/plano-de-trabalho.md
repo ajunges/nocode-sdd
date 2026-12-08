@@ -133,13 +133,15 @@ Trechos curtos em que o seu conhecimento de negócio define o resultado. Eu prep
 - **`uv` como pré-requisito** de todo projeto gerado; o setup confere a presença. Na máquina do autor, um hook disparado pelo aplicativo Desktop encontrou o `uv` (ADR 0006); em outras máquinas isso depende de o perfil do shell expor o `uv` (ADR 0003).
 - **Verificação de pacotes agnóstica de stack** significa vários gerenciadores. A v1 cobre um conjunto limitado e declarado.
 
-## Proposta surgida na demonstração da fase 2 (não decidida)
+## Proposta surgida na demonstração da fase 2 (adiada em 2026-12-08)
 
 A lista de arquivos de regras que uma mudança altera, cada um com "hoje funciona assim, depois funcionará assim", passaria a fazer parte do que a pessoa aprova no gate 1. O guard diria, em cada aviso, se o arquivo estava previsto na aprovação, e o clique por arquivo poderia ser dispensado para os previstos. A favor: o porquê de cada alteração deixa de ser só texto do agente, e a fundação pede menos atenção. Contra: muda o formato do que é aprovado e o guard, e a pessoa deixa de ver cada alteração. A demonstração mediu o problema só na fundação, que acontece uma vez por projeto (ADR 0009).
 
+Decisão do autor em 2026-12-08: o assunto sai do radar da v1. A lista "hoje/depois" pedida em texto na skill `change` falhou nas validações da 0.2.1 e da 0.2.6 e foi retirada na 0.2.7 (ADR 0011); ficou o aviso em uma frase, de quantos arquivos mudam e em qual tarefa. A proposta acima vai para o backlog, para ser avaliada de outro jeito quando o plugin estiver robusto.
+
 ## Backlog (fora da v1)
 
-Windows nativo, trilha brownfield com aplicação em repo existente, padrões por tipo de projeto, auditoria convertida em CI, porte do plugin para outras ferramentas, adaptadores não validados, Gherkin executável, `mise`, doc-gardening, agent readiness.
+A lista de arquivos de regras com "hoje/depois" como parte da aprovação do gate 1 (ver a proposta adiada, acima), Windows nativo, trilha brownfield com aplicação em repo existente, padrões por tipo de projeto, auditoria convertida em CI, porte do plugin para outras ferramentas, adaptadores não validados, Gherkin executável, `mise`, doc-gardening, agent readiness.
 
 ## Verificação de ponta a ponta
 

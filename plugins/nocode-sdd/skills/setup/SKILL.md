@@ -44,7 +44,7 @@ Faça cinco perguntas, uma de cada vez, nesta ordem:
 <!-- texto provisório: o aviso do repositório privado -->
 Se a pessoa escolher privado, avise, em palavras simples: hoje a escolha não muda o funcionamento, porque esta versão ainda não configura no GitHub a trava da versão principal, nem em repositório público nem em privado. A diferença aparece quando essa trava existir: numa conta gratuita do GitHub, ela só pode ser ligada em repositório público. Sem a trava, o que impede uma alteração direta na versão principal são as proteções deste projeto no computador dela, não o GitHub. Pergunte se ela mantém a escolha.
 
-Depois, faça as perguntas que descrevem o tipo de projeto. Elas ficam no kit, não aqui: rode `"${CLAUDE_PLUGIN_ROOT}/kit/checks/profile" questions` e faça cada pergunta exatamente como está impressa, com as opções que ela lista, uma de cada vez, sem reescrever. Uma pergunta que o comando marca com "Só se pergunta quando..." só se faz quando essa condição vale, e os números dali são os que o comando imprime, não os da lista acima; quando a condição não vale, não a faça e deixe a resposta dela fora do arquivo, porque o kit a preenche. Guarde cada resposta pelo nome entre parênteses e, nas perguntas de opções, pelo valor entre colchetes. Não pergunte nada além do que o comando imprime.
+Depois, faça as perguntas que descrevem o tipo de projeto. Elas ficam no kit, não aqui: rode `"${CLAUDE_PLUGIN_ROOT}/kit/checks/profile" questions` e faça cada pergunta exatamente como está impressa, com as opções que ela lista, uma de cada vez, sem reescrever. Uma pergunta que o comando marca com "Só se pergunta quando..." só se faz quando essa condição vale, e os números dali são os que o comando imprime, não os da lista acima; quando a condição não vale, não a faça e deixe a resposta dela fora do arquivo, porque o kit a preenche. Guarde cada resposta pelo nome entre parênteses e, nas perguntas de opções, pelo valor entre colchetes. Não pergunte nada além do que o comando imprime. Se a resposta da pessoa não couber em nenhuma opção, diga qual opção você entendeu e por quê, e só guarde com a confirmação dela.
 
 Derive o nome do repositório do nome do projeto: só letras minúsculas sem acento, números e hífens, palavras unidas por hífen. Exemplo: "Agenda da Clínica São João" vira `agenda-da-clinica-sao-joao`. Se não sobrar nada, peça à pessoa um nome curto.
 
@@ -62,7 +62,7 @@ Saída 0: apague o arquivo temporário num comando só para isso, sem juntar com
 
 ## 5. Guardar o ponto de partida
 
-Rode `git init -b main`, `git add -A` e `git commit -m "Inicia o projeto com o NoCode SDD"`. Sem linha `Co-Authored-By`.
+Rode `git init -b main`, `git add -A` e `git commit -m "Inicia o projeto com o NoCode SDD"`.
 
 - O commit falhou porque o git não sabe quem é a pessoa (a mensagem pede `user.name` e `user.email`): pergunte o nome e o e-mail dela, configure só neste projeto com `git config user.name "<nome>"` e `git config user.email "<e-mail>"`, e repita o commit.
 - Qualquer outra falha: explique em palavras simples e pare, dizendo que digitar `/nocode-sdd:setup` de novo nesta pasta retoma daqui.
