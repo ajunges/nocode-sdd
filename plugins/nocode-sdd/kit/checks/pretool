@@ -93,6 +93,7 @@ HOOKS_MESSAGE = (
     "agente não faz isso. Se um commit foi barrado, corrija o que a verificação apontou."
 )
 _HOOKS_ALLOWED = ("git config core.hooksPath .githooks", "git config --get core.hooksPath")
+_SHELLS = ("bash", "sh", "zsh", "dash")
 _SHORT_OPTIONS = re.compile(r"^-[A-Za-z]+$")
 
 
@@ -109,10 +110,17 @@ def _command_tokens(command: str) -> list[str]:
 
 def _skips_commit_hooks(tokens: list[str]) -> bool:
     """Algum `git ... commit` com um grupo de opções curtas que contém `n` (`-n`, `-nm`, `-anm`)."""
-    # Um argumento com espaço que cita `git` pode ser um comando embrulhado (`bash -c "..."`, `eval "..."`).
-    if any(" " in token and "git" in token and _skips_commit_hooks(_command_tokens(token))
-           for token in tokens):
-        return True
+    # O texto depois de `-c` de um shell, ou de `eval`, é um comando embrulhado; qualquer outro argumento é só texto.
+    for i, token in enumerate(tokens):
+        if token == "-c" and i > 0 and tokens[i - 1].rsplit("/", 1)[-1] in _SHELLS and i + 1 < len(tokens):
+            wrapped = tokens[i + 1]
+        elif token.rsplit("/", 1)[-1] == "eval":
+            end = next((j for j in range(i + 1, len(tokens)) if set(tokens[j]) <= set(";|&()<>")), len(tokens))
+            wrapped = " ".join(tokens[i + 1:end])
+        else:
+            continue
+        if _skips_commit_hooks(_command_tokens(wrapped)):
+            return True
     segment: list[str] = []
     for token in [*tokens, ";"]:
         if token and set(token) <= set(";|&()<>"):
