@@ -98,6 +98,7 @@ _SHORT_OPTIONS = re.compile(r"^-[A-Za-z]+$")
 
 def _command_tokens(command: str) -> list[str]:
     """Palavras do comando, com os operadores do shell (`;`, `|`, `&&`...) como palavras à parte."""
+    command = command.replace("`", " ; ")  # a crase abre e fecha um comando, como o `;`
     lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
     try:
@@ -108,6 +109,10 @@ def _command_tokens(command: str) -> list[str]:
 
 def _skips_commit_hooks(tokens: list[str]) -> bool:
     """Algum `git ... commit` com um grupo de opções curtas que contém `n` (`-n`, `-nm`, `-anm`)."""
+    # Um argumento com espaço que cita `git` pode ser um comando embrulhado (`bash -c "..."`, `eval "..."`).
+    if any(" " in token and "git" in token and _skips_commit_hooks(_command_tokens(token))
+           for token in tokens):
+        return True
     segment: list[str] = []
     for token in [*tokens, ";"]:
         if token and set(token) <= set(";|&()<>"):

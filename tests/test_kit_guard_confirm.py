@@ -49,6 +49,19 @@ class ConfirmRuleTest(unittest.TestCase):
             self.assertEqual(decisao, "deny", comando)
             self.assertIn("pula ou desliga as verificações que rodam a cada commit", motivo)
 
+    def test_nega_o_commit_que_pula_os_hooks_dentro_de_um_comando_embrulhado(self):
+        for comando in ('bash -c "git commit -nm x"', "sh -c 'git commit -n -m x'",
+                        'zsh -c "git commit -nm x"', 'eval "git commit -anm x"',
+                        "echo `git commit -n -m x`", "echo $(git commit -nm x)"):
+            decisao, motivo = pretool(self.p, "Bash", {"command": comando})
+            self.assertEqual(decisao, "deny", comando)
+            self.assertIn("pula ou desliga as verificações que rodam a cada commit", motivo)
+
+    def test_nao_nega_o_embrulhado_que_so_parece(self):
+        for comando in ('bash -c "git log -n 5"', 'git commit -m "rodei bash -c com -n"',
+                        "sh -c 'npm run build -- -n'", 'bash -c "git commit -m x"'):
+            self.assertIsNone(pretool(self.p, "Bash", {"command": comando})[0], comando)
+
     def test_nao_nega_o_que_so_parece(self):
         for comando in ("git log -n 5", "git commit -m 'explica a opção -n'",
                         "git config core.hooksPath .githooks", "git config --get core.hooksPath",
