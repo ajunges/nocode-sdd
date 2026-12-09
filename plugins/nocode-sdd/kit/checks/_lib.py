@@ -18,14 +18,52 @@ _CHANGE_BRANCH = re.compile(r"^change/(\d{4}-[a-z0-9][a-z0-9-]*)$")
 _ARCHIVE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}-(.+)$")
 
 
+# Variáveis que o git define ao rodar um hook e que apontam para o repositório de quem
+# chamou (`git rev-parse --local-env-vars`). Herdadas, desviariam o git do kit.
+GIT_LOCAL_VARS = (
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT", "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE",
+    "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE", "GIT_COMMON_DIR",
+)
+
+
+def git_env(keep_index=False):
+    """Ambiente atual sem as variáveis que prendem o git a outro repositório.
+
+    Com `keep_index`, mantém `GIT_INDEX_FILE`, para o git ver o índice de um commit em curso.
+    """
+    return {
+        k: v for k, v in os.environ.items()
+        if k not in GIT_LOCAL_VARS or (keep_index and k == "GIT_INDEX_FILE")
+    }
+
+
+def network_env():
+    """`git_env()` para o git que fala com o remoto: nunca pede senha nem abre janela."""
+    return {
+        **git_env(), "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "",
+        "SSH_ASKPASS_REQUIRE": "never", "GCM_INTERACTIVE": "never",
+    }
+
+
 def _git(folder, *args):
     """Roda git em `folder`; devolve a saída sem quebra de linha, ou None se falhar."""
     result = subprocess.run(
-        ["git", "-C", str(folder), *args], capture_output=True, text=True,
+        ["git", "-C", str(folder), *args], capture_output=True, text=True, env=git_env(),
     )
     if result.returncode != 0:
         return None
     return result.stdout.strip()
+
+
+def main_folder(folder):
+    """Pasta principal do repositório de `folder`: a primeira de `git worktree list`."""
+    listing = _git(folder, "worktree", "list", "--porcelain") or ""
+    for line in listing.splitlines():
+        if line.startswith("worktree "):
+            return Path(line.removeprefix("worktree "))
+    return None
 
 
 def copy_root(path):
@@ -44,9 +82,9 @@ def copy_root(path):
 
 def current_branch(root):
     """Branch atual; com HEAD destacado, GITHUB_HEAD_REF (CI) se definido; senão None."""
-    branch = _git(root, "symbolic-ref", "--short", "-q", "HEAD")
-    if branch:
-        return branch
+    ref = _git(root, "symbolic-ref", "-q", "HEAD")
+    if ref and ref.startswith("refs/heads/"):
+        return ref.removeprefix("refs/heads/")
     return os.environ.get("GITHUB_HEAD_REF") or None
 
 

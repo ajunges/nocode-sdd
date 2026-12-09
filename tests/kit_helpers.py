@@ -9,6 +9,12 @@ from datetime import date
 from pathlib import Path
 from xml.sax.saxutils import quoteattr
 
+# Os testes não herdam a configuração do git da máquina (hooks de commit, assinatura,
+# aliases): ela mudaria o resultado de uma máquina para outra.
+_EMPTY_GIT_CONFIG = tempfile.NamedTemporaryFile(prefix="gitconfig-vazio-", delete=True)
+os.environ["GIT_CONFIG_GLOBAL"] = _EMPTY_GIT_CONFIG.name
+os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
+
 ROOT = Path(__file__).resolve().parent.parent
 KIT = ROOT / "plugins" / "nocode-sdd" / "kit"
 
@@ -123,6 +129,8 @@ def run_guard(project, name, stdin, env=None):
     home = None
     if env is not None:
         child_env = dict(env)
+        for var in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"):
+            child_env.setdefault(var, os.environ[var])
         if "HOME" not in child_env:
             home = tempfile.TemporaryDirectory()
             child_env["HOME"] = home.name
@@ -248,7 +256,7 @@ def push_from_clone(origin, name="f.txt", content="novo\n"):
     (clone / name).write_text(content, encoding="utf-8")
     git(clone, "add", "-A")
     git(clone, "commit", "-m", "Mudança entregue por outro caminho")
-    git(clone, "push", "origin", "HEAD:main")
+    git(clone, "push", "origin", "HEAD:refs/heads/main")
     return git(clone, "rev-parse", "HEAD").stdout.strip()
 
 

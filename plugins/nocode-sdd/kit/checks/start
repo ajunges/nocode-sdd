@@ -28,6 +28,8 @@ import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _lib as lib  # noqa: E402
 
 DEFAULT_TIMEOUT = 15  # segundos para a busca na rede
 MERGE_WAIT = 3  # segundos de espera pela gravação, que segue sozinha depois disso
@@ -42,15 +44,6 @@ def timeout_seconds() -> int:
     return value if value > 0 else DEFAULT_TIMEOUT
 
 
-def git(folder: Path, *args: str) -> str | None:
-    """Roda git em `folder`; devolve a saída sem quebra de linha, ou None se falhar."""
-    result = subprocess.run(
-        ["git", "-C", str(folder), *args],
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-    )
-    return result.stdout.strip() if result.returncode == 0 else None
-
-
 def session_folder() -> Path:
     """Pasta da sessão: o `cwd` do evento; sem evento legível, a pasta em que o hook roda."""
     try:
@@ -61,27 +54,18 @@ def session_folder() -> Path:
     return Path(cwd) if isinstance(cwd, str) and cwd else Path.cwd()
 
 
-def main_folder(folder: Path) -> Path | None:
-    """Pasta principal do repositório de `folder`: a primeira de `git worktree list`."""
-    listing = git(folder, "worktree", "list", "--porcelain") or ""
-    for line in listing.splitlines():
-        if line.startswith("worktree "):
-            return Path(line.removeprefix("worktree "))
-    return None
-
-
 def detached(root: Path, *args: str) -> subprocess.Popen:
     """Inicia git em `root`, mudo e em grupo de processos próprio."""
     return subprocess.Popen(
         ["git", "-C", str(root), *args],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, start_new_session=True,
+        env=lib.network_env(), start_new_session=True,
     )
 
 
 def fetch(root: Path, seconds: int) -> bool:
     """Busca a `main` de `origin`; passado o limite, encerra o git e os filhos dele."""
-    process = detached(root, "fetch", "--quiet", "origin", "main")
+    process = detached(root, "fetch", "--quiet", "origin", "refs/heads/main")
     try:
         return process.wait(timeout=seconds) == 0
     except subprocess.TimeoutExpired:
@@ -106,12 +90,12 @@ def fast_forward(root: Path) -> None:
 
 def main() -> int:
     try:
-        root = main_folder(session_folder())
+        root = lib.main_folder(session_folder())
         if root is None:
             return 0
-        if git(root, "symbolic-ref", "--short", "-q", "HEAD") != "main":
+        if lib._git(root, "symbolic-ref", "-q", "HEAD") != "refs/heads/main":
             return 0
-        if git(root, "remote", "get-url", "origin") is None:
+        if lib._git(root, "remote", "get-url", "origin") is None:
             return 0
         if fetch(root, timeout_seconds()):
             fast_forward(root)
