@@ -141,7 +141,7 @@ Decisão do autor em 2026-12-08: o assunto sai do radar da v1. A lista "hoje/dep
 
 ## Backlog (fora da v1)
 
-A lista de arquivos de regras com "hoje/depois" como parte da aprovação do gate 1 (ver a proposta adiada, acima), Windows nativo, trilha brownfield com aplicação em repo existente, padrões por tipo de projeto, auditoria convertida em CI, porte do plugin para outras ferramentas, adaptadores não validados, Gherkin executável, `mise`, doc-gardening, agent readiness.
+A lista de arquivos de regras com "hoje/depois" como parte da aprovação do gate 1 (ver a proposta adiada, acima), Windows nativo, trilha brownfield com aplicação em repo existente, padrões por tipo de projeto, auditoria convertida em CI, porte do plugin para outras ferramentas, adaptadores não validados, Gherkin executável, `mise`, doc-gardening, agent readiness, e a revisão de quais guards deveriam viver no plugin e quais no projeto (levantada no plano da fase 4, quando o clique da atualização do kit foi para um hook do plugin: hoje todo guard vive no projeto, para valer em qualquer ferramenta e sem o plugin instalado; no plugin, o guard se atualiza junto com ele e não depende do kit que o projeto tem).
 
 ## Verificação de ponta a ponta
 
