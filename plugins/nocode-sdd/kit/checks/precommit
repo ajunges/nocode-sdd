@@ -54,9 +54,22 @@ def git_bytes(root: Path, *args: str) -> bytes:
 
 def staged_files(root: Path) -> list[tuple[str, bytes]]:
     """Caminho e conteúdo, no índice, de cada arquivo que o commit grava ou altera."""
-    listing = git_bytes(root, "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR")
-    names = sorted(set(listing.decode("utf-8", errors="surrogateescape").split("\0")) - {""})
-    return [(name, git_bytes(root, "show", f":{name}")) for name in names]
+    # `--raw -z`: `:<modo antigo> <modo novo> <hash antigo> <hash novo> <estado>`, e o caminho (dois,
+    # no renomeado e no copiado, e vale o último) em campos separados. Submódulo (modo 160000) não tem
+    # conteúdo a varrer e faria o `git show` falhar.
+    listing = git_bytes(root, "diff", "--cached", "--raw", "-z", "--diff-filter=ACMR")
+    fields = listing.decode("utf-8", errors="surrogateescape").split("\0")
+    names, i = set(), 0
+    while i < len(fields):
+        if not fields[i].startswith(":"):
+            i += 1
+            continue
+        columns = fields[i].split()
+        paths = 2 if columns[4][:1] in ("R", "C") else 1
+        if columns[1] != "160000" and i + paths < len(fields):
+            names.add(fields[i + paths])
+        i += 1 + paths
+    return [(name, git_bytes(root, "show", f":{name}")) for name in sorted(names - {""})]
 
 
 def gitleaks_path() -> str | None:
@@ -76,8 +89,8 @@ def gitleaks_problems(root: Path) -> tuple[list[str], list[str]]:
         config.write_text(GITLEAKS_CONFIG, encoding="utf-8")
         try:
             result = subprocess.run(
-                [program, "git", "--pre-commit", "--staged", "--redact", "--no-banner",
-                 "--exit-code", str(GITLEAKS_FOUND), "--config", str(config)],
+                [program, "git", "--pre-commit", "--staged", "--redact", "-v", "--no-color",
+                 "--no-banner", "--exit-code", str(GITLEAKS_FOUND), "--config", str(config)],
                 cwd=root, capture_output=True, text=True, errors="replace",
                 stdin=subprocess.DEVNULL,
             )
@@ -86,7 +99,9 @@ def gitleaks_problems(root: Path) -> tuple[list[str], list[str]]:
     if result.returncode == 0:
         return [], []
     if result.returncode == GITLEAKS_FOUND:
-        print((result.stdout + result.stderr).strip(), file=sys.stderr)  # já sem os valores (--redact)
+        # Com `-v` a saída diz o arquivo e a linha do achado (o que o `gitleaks:allow` exige); com
+        # `--redact`, o valor continua oculto.
+        print((result.stdout + result.stderr).strip(), file=sys.stderr)
         return [GITLEAKS_PROBLEM], []
     return [], [f"o gitleaks terminou com erro (saída {result.returncode}); a varredura dele ficou de fora."]
 

@@ -335,8 +335,11 @@ class ScaffoldTest(unittest.TestCase):
                 self.assertIn("$RUNNER_TEMP", linha, linha)
         self.assertIn('"$RUNNER_TEMP/gitleaks" git', texto)
 
-    def test_varredura_do_ci_nao_mostra_o_valor(self):
-        self.assertIn("--redact", self.secrets_yml())
+    def test_varredura_do_ci_nao_mostra_o_valor_e_diz_onde_esta_o_achado(self):
+        texto = self.secrets_yml()
+        linha = next(l for l in texto.splitlines() if 'gitleaks" git' in l)
+        for opcao in ("--redact", "-v", "--no-color"):
+            self.assertRegex(linha, rf"\s{opcao}(\s|$)", opcao)
 
     def test_recusa_destino_que_e_um_arquivo(self):
         self.dest.write_text("x", encoding="utf-8")

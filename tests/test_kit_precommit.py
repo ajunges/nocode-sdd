@@ -206,7 +206,8 @@ class PrecommitTest(unittest.TestCase):
         self.assertIn("gitleaks", r.stderr)
         self.assertEqual(head(self.p), antes)
         recebidos = Path(f"{achou}.args").read_text(encoding="utf-8").split()
-        for opcao in ("git", "--pre-commit", "--staged", "--redact", "--no-banner", "--exit-code", "3", "--config"):
+        for opcao in ("git", "--pre-commit", "--staged", "--redact", "--no-banner", "--exit-code", "3", "--config",
+                      "-v", "--no-color"):
             self.assertIn(opcao, recebidos)
 
     def test_gitleaks_com_saida_zero_passa(self):
@@ -227,6 +228,29 @@ class PrecommitTest(unittest.TestCase):
         self.stage_nota()
         r = commit(self.p, "-m", "Nota", env={"NOCODE_SDD_GITLEAKS": str(self.tmp / "nao-existe")})
         self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Aviso: o gitleaks não pôde ser executado", r.stderr)
+
+    def test_submodulo_preparado_nao_barra_o_commit(self):
+        self.stage_nota()
+        # O objeto de um submódulo não está no repositório de fora: `git show :sub` falha.
+        git(self.p, "update-index", "--add", "--cacheinfo", "160000,1234567890abcdef1234567890abcdef12345678,sub")
+        antes = head(self.p)
+        r = commit(self.p, "-m", "Nota e submódulo")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotEqual(head(self.p), antes)
+        self.assertIn("160000", git(self.p, "ls-tree", "HEAD", "sub").stdout)
+
+    def test_arquivo_renomeado_e_lido_pelo_nome_novo(self):
+        (self.p / "velho.txt").write_text("conteudo comum para o git ver a renomeacao\n" * 3, encoding="utf-8")
+        git(self.p, "add", "velho.txt")
+        self.assertEqual(commit(self.p, "-m", "Velho").returncode, 0)
+        git(self.p, "mv", "velho.txt", "novo.txt")
+        (self.p / "novo.txt").write_text("conteudo comum para o git ver a renomeacao\n" * 3
+                                         + f"chave = {SEGREDO}\n", encoding="utf-8")
+        git(self.p, "add", "novo.txt")
+        r = commit(self.p, "-m", "Renomeia")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("novo.txt:4", r.stderr)
 
     def test_config_do_gitleaks_ignora_o_do_projeto(self):
         self.stage_nota()
