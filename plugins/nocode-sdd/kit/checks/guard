@@ -5,11 +5,13 @@
 # Uso: guard <nome do script>, com a entrada do hook em stdin.
 # Saída do script 0 ou 2: repassada (no `stop`, só 0). Qualquer outra, script ou uv ausente: o guard de
 # encerramento (`stop`) só avisa e sai com 0; os demais bloqueiam (saída 2).
+# O guard de início de sessão (`start`) nunca bloqueia e nunca fala: sai sempre com 0 e sem texto.
 
 name=$1
 dir=$(dirname "$0")
 
 falha() {
+  [ "$name" = start ] && exit 0
   if [ "$name" = stop ]; then
     printf '{"systemMessage": "%s"}\n' "$1"
     exit 0
@@ -43,6 +45,12 @@ fi
 
 PATH="$(dirname "$uv"):$PATH"
 export PATH
+
+# A saída de um hook de início de sessão entra no contexto do agente: nada passa.
+if [ "$name" = start ]; then
+  "$uv" run --no-cache --script "$dir/$name" >/dev/null 2>&1
+  exit 0
+fi
 
 "$uv" run --no-cache --script "$dir/$name"
 codigo=$?

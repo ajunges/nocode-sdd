@@ -226,6 +226,45 @@ def stop_hook(project, cwd=None, stop_hook_active=False, env=None):
     )
 
 
+def add_origin(project):
+    """Cria `<pai>/origin.git` a partir do projeto, registra-o como `origin` e busca."""
+    project = Path(project)
+    origin = project.parent / "origin.git"
+    subprocess.run(["git", "clone", "-q", "--bare", str(project), str(origin)],
+                   check=True, capture_output=True, text=True)
+    git(project, "remote", "add", "origin", str(origin))
+    git(project, "fetch", "origin")
+    return origin
+
+
+def push_from_clone(origin, name="f.txt", content="novo\n"):
+    """Envia à `main` de `origin` um commit feito num clone à parte; devolve o hash."""
+    origin = Path(origin)
+    clone = Path(tempfile.mkdtemp(dir=origin.parent, prefix="clone-"))
+    subprocess.run(["git", "clone", "-q", str(origin), str(clone)],
+                   check=True, capture_output=True, text=True)
+    git(clone, "config", "user.name", "Teste")
+    git(clone, "config", "user.email", "teste@example.invalid")
+    (clone / name).write_text(content, encoding="utf-8")
+    git(clone, "add", "-A")
+    git(clone, "commit", "-m", "Mudança entregue por outro caminho")
+    git(clone, "push", "origin", "HEAD:main")
+    return git(clone, "rev-parse", "HEAD").stdout.strip()
+
+
+def start_hook(project, cwd=None, env=None, stdin=None):
+    """Roda `guard start` com um evento SessionStart (ou com `stdin`); `env` é somado ao herdado."""
+    cwd = Path(cwd) if cwd else Path(project)
+    if stdin is None:
+        stdin = json.dumps({"hook_event_name": "SessionStart", "source": "startup", "cwd": str(cwd)})
+    child_env = {k: v for k, v in os.environ.items() if k != "GITHUB_HEAD_REF"}
+    child_env.update(env or {})
+    return subprocess.run(
+        [str(Path(project) / "scripts" / "checks" / "guard"), "start"],
+        input=stdin, cwd=cwd, env=child_env, capture_output=True, text=True,
+    )
+
+
 SCAFFOLD = ROOT / "plugins" / "nocode-sdd" / "scripts" / "scaffold"
 
 

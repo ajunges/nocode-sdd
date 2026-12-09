@@ -1,0 +1,124 @@
+#!/usr/bin/env -S uv run --no-cache --script
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 André Junges
+# /// script
+# requires-python = "==3.14.*"
+# dependencies = []
+# ///
+"""Guard de início de sessão: avança a `main` da pasta principal do projeto até a
+`origin/main`, para a pessoa ver ali o que já foi entregue.
+
+Só avanço direto (`git merge --ff-only`, sem guardar e reaplicar alterações): se a `main`
+local tem commits próprios, ou se uma alteração pendente seria sobrescrita, o git recusa e
+nada muda. Não age se a pasta principal está em outra branch ou se o repositório não tem o
+remoto `origin`.
+
+A busca na rede tem limite de tempo e pode ser interrompida. A gravação dos arquivos não:
+interrompida no meio, deixaria a pasta travada ou pela metade. Se ela demora, o guard para
+de esperar e ela termina sozinha.
+
+É uma conveniência, não uma proteção: nunca bloqueia e nunca fala. Sai sempre com 0 e
+sem texto, porque a saída de um hook de início de sessão entra no contexto do agente.
+"""
+import json
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+DEFAULT_TIMEOUT = 15  # segundos para a busca na rede
+MERGE_WAIT = 3  # segundos de espera pela gravação, que segue sozinha depois disso
+TERM_WAIT = 2  # segundos entre pedir que a busca pare e matá-la
+
+
+def timeout_seconds() -> int:
+    try:
+        value = int(os.environ.get("NOCODE_SDD_START_TIMEOUT", ""))
+    except ValueError:
+        return DEFAULT_TIMEOUT
+    return value if value > 0 else DEFAULT_TIMEOUT
+
+
+def git(folder: Path, *args: str) -> str | None:
+    """Roda git em `folder`; devolve a saída sem quebra de linha, ou None se falhar."""
+    result = subprocess.run(
+        ["git", "-C", str(folder), *args],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+    )
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def session_folder() -> Path:
+    """Pasta da sessão: o `cwd` do evento; sem evento legível, a pasta em que o hook roda."""
+    try:
+        event = json.load(sys.stdin)
+    except ValueError:
+        event = None
+    cwd = event.get("cwd") if isinstance(event, dict) else None
+    return Path(cwd) if isinstance(cwd, str) and cwd else Path.cwd()
+
+
+def main_folder(folder: Path) -> Path | None:
+    """Pasta principal do repositório de `folder`: a primeira de `git worktree list`."""
+    listing = git(folder, "worktree", "list", "--porcelain") or ""
+    for line in listing.splitlines():
+        if line.startswith("worktree "):
+            return Path(line.removeprefix("worktree "))
+    return None
+
+
+def detached(root: Path, *args: str) -> subprocess.Popen:
+    """Inicia git em `root`, mudo e em grupo de processos próprio."""
+    return subprocess.Popen(
+        ["git", "-C", str(root), *args],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, start_new_session=True,
+    )
+
+
+def fetch(root: Path, seconds: int) -> bool:
+    """Busca a `main` de `origin`; passado o limite, encerra o git e os filhos dele."""
+    process = detached(root, "fetch", "--quiet", "origin", "main")
+    try:
+        return process.wait(timeout=seconds) == 0
+    except subprocess.TimeoutExpired:
+        # Primeiro pede para parar, para o git desfazer o que deixou pela metade.
+        os.killpg(process.pid, signal.SIGTERM)
+        try:
+            process.wait(timeout=TERM_WAIT)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+        return False
+
+
+def fast_forward(root: Path) -> None:
+    """Avanço direto até o que a busca trouxe. Nunca é interrompido: se demora, segue sozinho."""
+    process = detached(root, "merge", "--ff-only", "--no-autostash", "--quiet", "FETCH_HEAD")
+    try:
+        process.wait(timeout=MERGE_WAIT)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def main() -> int:
+    try:
+        root = main_folder(session_folder())
+        if root is None:
+            return 0
+        if git(root, "symbolic-ref", "--short", "-q", "HEAD") != "main":
+            return 0
+        if git(root, "remote", "get-url", "origin") is None:
+            return 0
+        if fetch(root, timeout_seconds()):
+            fast_forward(root)
+    except OSError:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
