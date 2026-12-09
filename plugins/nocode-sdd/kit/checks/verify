@@ -20,7 +20,9 @@ docs/product.md têm as seções exigidas (F-base-4, K-08) e os links e os coman
 citados nos .md da raiz e de docs/ existem (K-08); o perfil (docs/profile.toml) vale; nenhum arquivo do projeto traz segredo (F-base-1) nem
 texto oculto em arquivo de instrução (K-04); e os comandos de
 scripts/ que ainda são esqueleto (K-09), que avisam no estágio rascunho e bloqueiam a
-partir de piloto. Com --entrega (CI do pull request), também:
+partir de piloto; e a versão do runtime em uso (Node, Python sem uv.lock, Ruby) contra a
+fixada em .nvmrc, .node-version, .python-version, .ruby-version ou .tool-versions (K-11),
+que só avisa na máquina e bloqueia com --entrega. Com --entrega (CI do pull request), também:
 nenhuma pasta de mudança está aberta (todas arquivadas) e a mudança da branch
 tem gate 2 válido; existe o relatório dos testes de aceite quando há
 congelamento válido; todo critério congelado tem teste e todos os testes
@@ -42,6 +44,7 @@ import _docs as docs  # noqa: E402
 import _kit as kit  # noqa: E402
 import _lib as lib  # noqa: E402
 import _profile as prof  # noqa: E402
+import _runtime as runtime  # noqa: E402
 import _scan as scan  # noqa: E402
 
 CHECK = "scripts/check"
@@ -120,6 +123,13 @@ def main(args):
 
     warnings = []
     problems.extend(profile_problems(root, warnings))
+
+    # K-11: na máquina o agente não troca a versão instalada, então só avisa; no CI reprova.
+    versions = runtime.findings(root)
+    if delivery:
+        problems.extend(f"projeto: {found}" for found in versions)
+    else:
+        warnings.extend(f"AVISO: {found}" for found in versions)
 
     records = {}  # id da mudança -> registros, ou None se ilegível
     for folder in lib.all_change_dirs(root):
