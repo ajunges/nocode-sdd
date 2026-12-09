@@ -103,9 +103,12 @@ O kit fica em `scripts/checks/`: os guards, os sensores, os comandos do ciclo e 
 | Antes de rodar comando | Leitura de segredos pelo terminal; opções que pulam os git hooks | Nega |
 | Antes de rodar comando | Comandos do kit que gravam aprovação; instalação de pacote não registrado | Pede a confirmação da pessoa |
 | Ao encerrar | Roda `scripts/check` | Bloqueia se falhar |
+| Ao abrir ou retomar a sessão | Avança a `main` da pasta principal até a versão entregue | Não bloqueia nem fala |
 | Quando as instruções carregam | Registra quais arquivos de instrução entraram na sessão | (só registra) |
 
 Onde o modo de permissão da sessão não mostra avisos, "pede a confirmação" vira "nega". Nos testes do ADR 0006 nenhum modo deixou o pedido passar em silêncio; no aplicativo, o aviso foi visto em Manual, Aceitar edições e Automático, e falta o modo Sem permissões.
+
+Sobre a linha do início de sessão: a pasta principal é onde a pessoa vê o resultado entregue, e uma mescla feita fora do último passo da entrega a deixaria para trás. O guard só faz avanço direto, e só quando a pasta está na `main` e o repositório tem o remoto `origin`; nos demais casos, nada muda (ADR 0012).
 
 Sobre a última linha: o evento é assíncrono e não devolve resposta, então não dá para depender dele no primeiro guard da sessão. A regra K-01 é conferida no encerramento e pelo comando `status`: se o `AGENTS.md` não estiver na lista, a sessão é avisada de que está rodando sem as instruções do projeto. O evento não dispara quando o `AGENTS.md` é lido sem `CLAUDE.md`, o que reforça a decisão pelo `CLAUDE.md` que importa.
 

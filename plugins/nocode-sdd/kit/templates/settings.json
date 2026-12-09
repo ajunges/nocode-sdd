@@ -8,6 +8,12 @@
     ],
     "Stop": [
       {"hooks": [{"type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/scripts/checks/guard stop"}]}
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [{"type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/scripts/checks/guard start", "timeout": 20}]
+      }
     ]
   }
 }

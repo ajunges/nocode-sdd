@@ -17,4 +17,6 @@ Plano de implementação da fase 2: [plano-fase-2.md](plano-fase-2.md). Traz as 
 
 Plano de implementação da fase 3: [plano-fase-3.md](plano-fase-3.md), com as decisões que pede ao autor e as escolhas que o design não cobre. Aguarda a aprovação do autor. A redação das onze perguntas é pedida em [perguntas-do-perfil.md](perguntas-do-perfil.md), folha de trabalho que sai do repositório quando o texto entrar no kit.
 
+Plano do guard de início de sessão: [plano-inicio-de-sessao.md](plano-inicio-de-sessao.md), que implementa o [ADR 0012](../../adr/0012-main-local-em-dia-por-hook-de-inicio-de-sessao.md). Design aprovado pelo autor e plano executado em 2026-12-08, na versão 0.2.8.
+
 Convenção: o que foi decidido pelo autor aparece como texto normal. O que é proposta ainda não confirmada vem marcado com **Proposta**. O que depende de decisão vem marcado com **Pendente**.

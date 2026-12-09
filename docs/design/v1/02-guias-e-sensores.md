@@ -73,10 +73,11 @@ K-08 resolve o ponto em aberto sobre documentação em prosa. Ciclo de teste-ant
 
 Se o `uv` faltar, o script do guard nem começa. Pela documentação de hooks do Claude Code (consultada em 2026-12-02), um hook que não consegue iniciar, ou que sai com código diferente de 0 e de 2, é um erro que não bloqueia: aparece um aviso e o trabalho segue. Sem tratamento, a falta do `uv` desligaria todos os guards em silêncio.
 
-Decisão: quando o guard não inicia, ele bloqueia toda ação a que está ligado, com a instrução de instalação na mensagem. Um guard sem o seu script não consegue ser seletivo: ou bloqueia tudo a que está ligado, ou libera tudo. Duas ressalvas:
+Decisão: quando o guard não inicia, ele bloqueia toda ação a que está ligado, com a instrução de instalação na mensagem. Um guard sem o seu script não consegue ser seletivo: ou bloqueia tudo a que está ligado, ou libera tudo. Três ressalvas:
 
 - antes de bloquear, o guard procura o `uv` nos locais usuais de instalação, para evitar parada total por falso alarme;
-- o guard de encerramento avisa em vez de bloquear, porque sem o `uv` o agente não tem como corrigir nada e ficaria preso até o limite de tentativas.
+- o guard de encerramento avisa em vez de bloquear, porque sem o `uv` o agente não tem como corrigir nada e ficaria preso até o limite de tentativas;
+- o guard de início de sessão não bloqueia nem avisa: ele é uma conveniência, não uma proteção, e a falta do `uv` já é dita pelo guard do primeiro comando (ADR 0012).
 
 O mecanismo é um invólucro mínimo em shell em torno de cada guard. A opção nativa de marcar um hook como "falha bloqueia a ação" não basta: ela não procura o `uv` e não vale para o guard de encerramento.
 

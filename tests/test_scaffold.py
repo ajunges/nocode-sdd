@@ -10,7 +10,8 @@ import unittest
 from pathlib import Path
 
 from kit_helpers import (
-    KIT, SCAFFOLD, add_worktree, init_git, pretool, profile_cli, run, save_profile, scaffold, stop_hook, tree,
+    KIT, SCAFFOLD, add_origin, add_worktree, git, init_git, pretool, profile_cli, push_from_clone, run, save_profile,
+    scaffold, start_hook, stop_hook, tree,
 )
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "scaffold"
@@ -41,7 +42,7 @@ COPIADOS = {
     "scripts/checks/questions.toml": ("checks/questions.toml", False),
     "scripts/checks/rules.toml": ("checks/rules.toml", False),
     **{f"scripts/checks/{n}": (f"checks/{n}", True)
-       for n in ("guard", "pretool", "stop", "approve", "freeze", "archive", "verify", "profile")},
+       for n in ("guard", "pretool", "stop", "start", "approve", "freeze", "archive", "verify", "profile")},
 }
 
 
@@ -401,12 +402,25 @@ class ScaffoldTest(unittest.TestCase):
         for trecho in ("docs/profile.toml", "scripts/checks/profile rules", "/nocode-sdd:profile"):
             self.assertIn(trecho, texto)
 
-    def test_settings_json_liga_os_dois_guards(self):
+    def test_settings_json_liga_os_tres_guards(self):
         self.gera()
         hooks = json.loads((self.dest / ".claude/settings.json").read_text(encoding="utf-8"))["hooks"]
         self.assertEqual(hooks["PreToolUse"][0]["matcher"], "Read|Edit|Write|NotebookEdit|Grep|Bash")
         self.assertIn("guard pretool", hooks["PreToolUse"][0]["hooks"][0]["command"])
         self.assertIn("guard stop", hooks["Stop"][0]["hooks"][0]["command"])
+        inicio = hooks["SessionStart"][0]
+        self.assertEqual(inicio["matcher"], "startup|resume")
+        self.assertIn("guard start", inicio["hooks"][0]["command"])
+        self.assertEqual(inicio["hooks"][0]["timeout"], 20)
+        self.assertNotIn("async", inicio["hooks"][0])
+
+    def test_inicio_de_sessao_do_projeto_gerado_avanca_a_main(self):
+        self.gera()
+        init_git(self.dest)
+        enviado = push_from_clone(add_origin(self.dest))
+        r = start_hook(self.dest)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertEqual(git(self.dest, "rev-parse", "HEAD").stdout.strip(), enviado)
 
     def test_guards_do_projeto_gerado_respondem(self):
         self.gera()

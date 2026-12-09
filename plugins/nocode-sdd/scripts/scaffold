@@ -46,6 +46,7 @@ KIT_FILES = [
     ("checks/guard", "scripts/checks/guard", 0o755),
     ("checks/pretool", "scripts/checks/pretool", 0o755),
     ("checks/stop", "scripts/checks/stop", 0o755),
+    ("checks/start", "scripts/checks/start", 0o755),
     ("checks/approve", "scripts/checks/approve", 0o755),
     ("checks/freeze", "scripts/checks/freeze", 0o755),
     ("checks/archive", "scripts/checks/archive", 0o755),
