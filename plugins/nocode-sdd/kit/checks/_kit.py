@@ -24,7 +24,7 @@ AGENTS = "AGENTS.md"
 PREFIX = "K-05 (kit íntegro): "
 UPDATE = "Rode `/nocode-sdd:update`."
 RESTORE = "Restaure-o pelo git ou rode `/nocode-sdd:update`."
-_IGNORED = {"KIT.toml", ".DS_Store"}
+_IGNORED = {".DS_Store"}
 
 
 class KitError(Exception):
@@ -54,6 +54,16 @@ def render_stamp(version, files, executables, wiring):
     return "\n".join(lines) + "\n"
 
 
+def _valid_wiring(wiring):
+    """`ligacoes` é um dicionário de listas de grupos; cada grupo traz uma lista de hooks com `command` em texto."""
+    return isinstance(wiring, dict) and all(
+        isinstance(groups, list) and all(
+            isinstance(group, dict) and isinstance(group.get("hooks"), list) and all(
+                isinstance(hook, dict) and isinstance(hook.get("command"), str) for hook in group["hooks"])
+            for group in groups)
+        for groups in wiring.values())
+
+
 def load_stamp(root):
     """O carimbo do projeto como dicionário (`versao`, `arquivos`, `executaveis`, `ligacoes`)."""
     path = Path(root) / STAMP
@@ -64,7 +74,7 @@ def load_stamp(root):
         wiring = json.loads(data["ligacoes"])
         files, executables, version = data["arquivos"], data["executaveis"], data["versao"]
         valid = (
-            isinstance(version, str) and isinstance(wiring, dict)
+            isinstance(version, str) and _valid_wiring(wiring)
             and isinstance(files, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in files.items())
             and isinstance(executables, list) and all(isinstance(p, str) for p in executables)
         )
@@ -91,8 +101,24 @@ def imports_protocol(text):
     return False
 
 
+def _has_hook(groups, matcher, hook):
+    """Algum grupo de `groups` com o mesmo `matcher` traz um hook de mesmo `type` e `command`."""
+    for group in groups:
+        if not isinstance(group, dict) or group.get("matcher") != matcher or not isinstance(group.get("hooks"), list):
+            continue
+        for item in group["hooks"]:
+            if (isinstance(item, dict) and item.get("type") == hook.get("type")
+                    and item.get("command") == hook.get("command")):
+                return True
+    return False
+
+
 def missing_wiring(settings, wiring):
-    """(evento, comando) de cada grupo do carimbo que não está, igual, no evento de `settings`."""
+    """(evento, comando) de cada hook do carimbo que não está no evento de `settings`.
+
+    Confere presença, não igualdade: o mesmo `matcher` e um hook de mesmo `type` e `command`.
+    Campos a mais, hooks a mais no grupo e grupos a mais não contam.
+    """
     hooks = settings.get("hooks") if isinstance(settings, dict) else None
     hooks = hooks if isinstance(hooks, dict) else {}
     missing = []
@@ -100,9 +126,9 @@ def missing_wiring(settings, wiring):
         present = hooks.get(event)
         present = present if isinstance(present, list) else []
         for group in wiring[event]:
-            if group not in present:
-                command = ", ".join(h.get("command", "") for h in group.get("hooks", []))
-                missing.append((event, command))
+            for hook in group["hooks"]:
+                if not _has_hook(present, group.get("matcher"), hook):
+                    missing.append((event, hook["command"]))
     return missing
 
 
@@ -131,11 +157,11 @@ def _file_problems(root, stamp):
             continue
         for path in sorted(base.rglob("*")):
             rel = path.relative_to(root).as_posix()
-            if (not path.is_file() or path.name in _IGNORED or "__pycache__" in path.parts
-                    or rel in known):
+            if (not path.is_file() or path.name in _IGNORED or path.name.startswith("._")
+                    or "__pycache__" in path.parts or rel in known or rel == STAMP):
                 continue
             found.append(f"{rel} não faz parte do kit {stamp['versao']}. "
-                         f"Se é do kit, {UPDATE} Se é seu, mova-o para fora de {folder}/.")
+                         f"Se é do kit, {UPDATE[0].lower() + UPDATE[1:]} Se é seu, mova-o para fora de {folder}/.")
     return found
 
 
@@ -144,12 +170,13 @@ def _settings_problems(root, wiring):
     if not path.is_file():
         return [f"{SETTINGS} não existe. Restaure-o pelo git."]
     try:
-        settings = json.loads(path.read_text(encoding="utf-8"))
+        settings = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError, ValueError) as error:
         return [f"não consegui ler {SETTINGS}: {error}. Restaure-o pelo git."]
     if not isinstance(settings, dict):
         return [f"{SETTINGS} não é um objeto JSON. Restaure-o pelo git."]
-    return [f"{SETTINGS} perdeu a ligação do evento {event} ({command}). Restaure-a pelo git."
+    return [f"{SETTINGS} perdeu a ligação do evento {event} ({command}). "
+            f"Acrescente de volta, ao evento {event}, o hook `{command}`."
             for event, command in missing_wiring(settings, wiring)]
 
 

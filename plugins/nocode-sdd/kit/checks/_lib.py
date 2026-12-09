@@ -19,12 +19,14 @@ _ARCHIVE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}-(.+)$")
 
 
 # Variáveis que o git define ao rodar um hook e que apontam para o repositório de quem
-# chamou (`git rev-parse --local-env-vars`). Herdadas, desviariam o git do kit.
+# chamou (`git rev-parse --local-env-vars`). Herdadas, desviariam o git do kit. Ficam de fora
+# as de configuração (GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT, GIT_CONFIG_KEY_n, GIT_CONFIG_VALUE_n):
+# a área protegida do aplicativo entrega por elas o proxy de rede e o safe.directory.
 GIT_LOCAL_VARS = (
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
-    "GIT_CONFIG_COUNT", "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE",
-    "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS",
-    "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE", "GIT_COMMON_DIR",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_OBJECT_DIRECTORY", "GIT_DIR",
+    "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE", "GIT_INDEX_FILE",
+    "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE",
+    "GIT_COMMON_DIR",
 )
 
 
@@ -47,10 +49,10 @@ def network_env():
     }
 
 
-def _git(folder, *args):
+def git_output(folder, *args):
     """Roda git em `folder`; devolve a saída sem quebra de linha, ou None se falhar."""
     result = subprocess.run(
-        ["git", "-C", str(folder), *args], capture_output=True, text=True, env=git_env(),
+        ["git", "-C", str(folder), *args], capture_output=True, text=True, env=git_env(), stdin=subprocess.DEVNULL,
     )
     if result.returncode != 0:
         return None
@@ -59,7 +61,7 @@ def _git(folder, *args):
 
 def main_folder(folder):
     """Pasta principal do repositório de `folder`: a primeira de `git worktree list`."""
-    listing = _git(folder, "worktree", "list", "--porcelain") or ""
+    listing = git_output(folder, "worktree", "list", "--porcelain") or ""
     for line in listing.splitlines():
         if line.startswith("worktree "):
             return Path(line.removeprefix("worktree "))
@@ -76,13 +78,13 @@ def copy_root(path):
         if folder.parent == folder:
             return None
         folder = folder.parent
-    top = _git(folder, "rev-parse", "--show-toplevel")
+    top = git_output(folder, "rev-parse", "--show-toplevel")
     return Path(top).resolve() if top else None
 
 
 def current_branch(root):
     """Branch atual; com HEAD destacado, GITHUB_HEAD_REF (CI) se definido; senão None."""
-    ref = _git(root, "symbolic-ref", "-q", "HEAD")
+    ref = git_output(root, "symbolic-ref", "-q", "HEAD")
     if ref and ref.startswith("refs/heads/"):
         return ref.removeprefix("refs/heads/")
     return os.environ.get("GITHUB_HEAD_REF") or None

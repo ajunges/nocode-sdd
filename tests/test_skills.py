@@ -526,7 +526,11 @@ class SkillsTest(unittest.TestCase):
         for antiga in ("`AGENTS.md` do projeto já fixa", "o `AGENTS.md` do projeto está", "regra do `AGENTS.md`",
                        "o `AGENTS.md` manda"):
             self.assertNotIn(antiga, texto)
-        self.assertEqual(texto.count("protocolo do projeto"), 4)
+        for nova in ("O protocolo do projeto já fixa as respostas de sempre",
+                     "Confirme que o protocolo do projeto está no seu contexto",
+                     "pela regra do protocolo do projeto",
+                     "como o protocolo do projeto manda"):
+            self.assertIn(nova, texto)
 
     def test_change_traz_a_versao_principal_sem_abrir_editor_de_mensagem(self):
         secoes = self.secoes_do_change()

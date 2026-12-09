@@ -13,6 +13,10 @@ from kit_helpers import KIT, PLUGIN, install, make_project, run  # noqa: E402
 PLUGIN_JSON = PLUGIN / ".claude-plugin" / "plugin.json"
 
 
+def _carimbo_com_ligacoes(ligacoes):
+    return ('versao = "1"\nexecutaveis = []\nligacoes = \'' + ligacoes + '\'\n[arquivos]\n').encode()
+
+
 class KitStampTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -37,6 +41,7 @@ class KitStampTest(unittest.TestCase):
         r = self.verify()
         self.assertEqual(r.returncode, 1)
         self.assertIn("projeto: K-05 (kit íntegro): scripts/checks/stop", r.stderr)
+        self.assertIn("Restaure-o pelo git ou rode `/nocode-sdd:update`.", r.stderr)
 
     def test_protocolo_alterado_e_apontado(self):
         caminho = self.p / "scripts/checks/protocol.md"
@@ -45,6 +50,7 @@ class KitStampTest(unittest.TestCase):
         r = self.verify()
         self.assertEqual(r.returncode, 1)
         self.assertIn("K-05 (kit íntegro): scripts/checks/protocol.md", r.stderr)
+        self.assertIn("Restaure-o pelo git ou rode `/nocode-sdd:update`.", r.stderr)
 
     def test_arquivo_ausente_arquivo_a_mais_e_sem_permissao_de_execucao(self):
         (self.p / "scripts/checks/freeze").unlink()
@@ -69,7 +75,11 @@ class KitStampTest(unittest.TestCase):
         self.assertIn("/nocode-sdd:update", r.stderr)
 
     def test_carimbo_ilegivel_vira_frase_sem_traceback(self):
-        for conteudo in (b"isto = [nao fecha", b"\xff\xfe", b'versao = 3\n', b'versao = "1"\nligacoes = "{"\n'):
+        for conteudo in (b"isto = [nao fecha", b"\xff\xfe", b'versao = 3\n', b'versao = "1"\nligacoes = "{"\n',
+                         _carimbo_com_ligacoes('{"Stop":3}'), _carimbo_com_ligacoes('{"Stop":[3]}'),
+                         _carimbo_com_ligacoes('{"Stop":[{"hooks":3}]}'),
+                         _carimbo_com_ligacoes('{"Stop":[{"hooks":[3]}]}'),
+                         _carimbo_com_ligacoes('{"Stop":[{"hooks":[{"type":"command","command":3}]}]}')):
             with self.subTest(conteudo=conteudo):
                 (self.p / "scripts/checks/KIT.toml").write_bytes(conteudo)
                 r = self.verify()
@@ -84,6 +94,9 @@ class KitStampTest(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("K-05 (kit íntegro)", r.stderr)
         self.assertIn("Stop", r.stderr)
+        self.assertIn(f"({install.wiring()['Stop'][0]['hooks'][0]['command']})", r.stderr)
+        self.assertIn("Acrescente de volta", r.stderr)
+        self.assertNotIn("pelo git", [l for l in r.stderr.splitlines() if "ligação" in l][0])
 
     def test_settings_ausente_ou_invalido_e_apontado(self):
         caminho = self.p / ".claude/settings.json"
@@ -99,6 +112,35 @@ class KitStampTest(unittest.TestCase):
         r = self.verify()
         self.assertEqual(r.returncode, 1)
         self.assertIn("PreToolUse", r.stderr)
+
+    def test_hook_proprio_dentro_do_grupo_do_kit_confere(self):
+        self.settings(lambda d: d["hooks"]["Stop"][0]["hooks"].append({"type": "command", "command": "meu"}))
+        self.assertEqual(self.verify().returncode, 0)
+
+    def test_campo_a_mais_na_ligacao_do_kit_confere(self):
+        self.settings(lambda d: d["hooks"]["Stop"][0]["hooks"][0].update(timeout=30))
+        self.assertEqual(self.verify().returncode, 0)
+
+    def test_settings_com_marca_de_ordem_de_bytes_confere(self):
+        caminho = self.p / ".claude/settings.json"
+        caminho.write_bytes(b"\xef\xbb\xbf" + caminho.read_bytes())
+        self.assertEqual(self.verify().returncode, 0)
+
+    def test_carimbo_so_e_ignorado_no_caminho_exato(self):
+        (self.p / "scripts/checks/sub").mkdir()
+        (self.p / "scripts/checks/sub/KIT.toml").write_text("x = 1\n", encoding="utf-8")
+        r = self.verify()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("scripts/checks/sub/KIT.toml não faz parte do kit", r.stderr)
+
+    def test_metadados_do_macos_sao_ignorados(self):
+        (self.p / "scripts/checks/._verify").write_bytes(b"x")
+        self.assertEqual(self.verify().returncode, 0)
+
+    def test_frase_de_arquivo_a_mais_manda_rodar_com_minuscula(self):
+        (self.p / "scripts/checks/meu_script.py").write_text("x = 1\n", encoding="utf-8")
+        r = self.verify()
+        self.assertIn("Se é do kit, rode `/nocode-sdd:update`.", r.stderr)
 
     def test_settings_com_chaves_e_hooks_proprios_confere(self):
         def mudar(d):

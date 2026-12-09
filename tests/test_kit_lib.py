@@ -96,7 +96,27 @@ class KitLibTest(unittest.TestCase):
 
     def test_variaveis_limpas_cobrem_as_que_o_git_declara(self):
         declaradas = git(self.p, "rev-parse", "--local-env-vars").stdout.split()
-        self.assertLessEqual(set(declaradas), set(lib.GIT_LOCAL_VARS))
+        # As de configuração (GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT...) ficam: é por elas que a
+        # área protegida do aplicativo entrega o proxy e o safe.directory.
+        esperadas = {v for v in declaradas if not v.startswith("GIT_CONFIG_")}
+        self.assertLessEqual(esperadas, set(lib.GIT_LOCAL_VARS))
+        self.assertFalse({v for v in lib.GIT_LOCAL_VARS if v.startswith("GIT_CONFIG_")})
+
+    def test_git_do_kit_e_publico_e_nao_le_a_entrada_padrao(self):
+        self.assertFalse(hasattr(lib, "_git"))
+        self.assertEqual(lib.git_output(self.p, "symbolic-ref", "-q", "HEAD"), "refs/heads/main")
+        with mock.patch("subprocess.run") as run:
+            run.return_value.returncode, run.return_value.stdout = 0, ""
+            lib.git_output(self.p, "status")
+        self.assertEqual(run.call_args.kwargs["stdin"], subprocess.DEVNULL)
+
+    def test_variaveis_de_configuracao_do_git_sobrevivem(self):
+        config = {"GIT_CONFIG_PARAMETERS": "'a.b=c'", "GIT_CONFIG_COUNT": "1",
+                  "GIT_CONFIG_KEY_0": "a.b", "GIT_CONFIG_VALUE_0": "c"}
+        with mock.patch.dict(os.environ, config):
+            for env in (lib.git_env(), lib.network_env()):
+                for nome, valor in config.items():
+                    self.assertEqual(env.get(nome), valor, nome)
 
     def test_git_env_tira_as_variaveis_locais_e_pode_manter_o_indice(self):
         herdado = {"GIT_DIR": "/x", "GIT_INDEX_FILE": "/y", "FICA": "1"}
