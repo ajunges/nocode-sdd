@@ -72,7 +72,13 @@ def parse_args(description, positional, choices, default):
                         help="monta o projeto e mostra o que rodaria, sem iniciar nenhuma sessão")
     parser.add_argument("--keep", action="store_true",
                         help="não apaga a pasta de trabalho ao fim")
+    parser.add_argument("--work", metavar="PASTA", type=Path,
+                        help="só com --dry-run: monta o projeto de teste dentro de PASTA, "
+                             "em vez de tests/integration/.work")
     args = parser.parse_args()
+    if args.work and not args.dry_run:
+        # Sessão real fora do repositório não carrega o CLAUDE.md nem o AGENTS.md do projeto.
+        parser.error("--work só vale com --dry-run")
     for item in args.itens:
         if item not in choices:
             parser.error(f"{positional} desconhecido: {item}. Possíveis: {', '.join(choices)}")
@@ -97,10 +103,13 @@ def commit_all(project, message):
     git(project, "commit", "-m", message)
 
 
-def new_work_dir(name):
-    """Pasta própria desta execução: duas execuções ao mesmo tempo não se pisam."""
+def new_work_dir(name, base=None):
+    """Pasta própria desta execução: duas execuções ao mesmo tempo não se pisam.
+
+    `base` troca `tests/integration/.work` por outra pasta; só o `--dry-run` a usa.
+    """
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    work = WORK / f"{name}-{stamp}-{os.getpid()}"
+    work = (base or WORK) / f"{name}-{stamp}-{os.getpid()}"
     work.mkdir(parents=True)
     return work
 

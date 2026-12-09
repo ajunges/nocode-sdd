@@ -14,7 +14,7 @@ require uv "Instale em https://docs.astral.sh/uv/ (no macOS: brew install uv)."
 
 echo "== Testes =="
 # O uv usa a versão de Python fixada em .python-version e a baixa se faltar.
-uv run --no-project python -m unittest discover -s tests
+uv run --no-cache --no-project python -m unittest discover -s tests
 
 echo "== Manifestos =="
 require claude "Os manifestos não foram validados."

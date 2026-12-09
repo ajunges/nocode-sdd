@@ -5,7 +5,7 @@
 # ///
 """Repete a matriz do ADR 0006 com os guards reais do kit.
 
-Uso: tests/integration/permissions/run [--dry-run] [--keep] [modo ...]
+Uso: tests/integration/permissions/run [--dry-run [--work PASTA]] [--keep] [modo ...]
 
 Gera um projeto com o `scaffold` e, em cada modo de permissão, roda três sessões
 `claude -p`: sem host de permissão, com host que nega e com host que permite. Em cada uma
@@ -245,7 +245,7 @@ def main():
     args = c.parse_args(__doc__.split("\n", 1)[0], "modo", MODES, MODES)
     if not args.dry_run:
         c.require_claude()
-    work = c.new_work_dir("permissions")
+    work = c.new_work_dir("permissions", args.work)
     c.announce_work_dir(work)
     base = c.build_project(work)
     prepare_change(base)
