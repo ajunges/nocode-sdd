@@ -31,6 +31,11 @@ Enquanto um comando de `scripts/` trouxer a marca `nocode-sdd: nao-configurado`,
 - R-11 (mesmas palavras): os termos do negócio aparecem iguais nos documentos, no código e na tela.
 - R-12 (segurança por padrão): segredo nunca no código, na tela ou em registro; ação destrutiva só com confirmação.
 
+## Commits e hooks
+
+- Todo commit passa pelas verificações de `.githooks/`. Nunca use `--no-verify` nem troque `core.hooksPath`; não instale outro gerenciador de git hooks.
+- Commit barrado: corrija o que a verificação apontou e tente de novo.
+
 ## Perfil
 
 - `docs/profile.toml` guarda as respostas sobre o tipo deste projeto (quem usa, que dados guarda, quanto não pode parar) e o estágio em que ele está.

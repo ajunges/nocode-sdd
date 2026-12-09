@@ -5,8 +5,9 @@
 # requires-python = "==3.14.*"
 # dependencies = []
 # ///
-"""Guard de início de sessão: avança a `main` da pasta principal do projeto até a
-`origin/main`, para a pessoa ver ali o que já foi entregue.
+"""Guard de início de sessão: liga os hooks de git da pasta principal, se estiverem desligados
+(`core.hooksPath` sem valor; um valor que aponta para outro lugar nunca é trocado), e avança a
+`main` dela até a `origin/main`, para a pessoa ver ali o que já foi entregue.
 
 Só avanço direto (`git merge --ff-only`, sem guardar e reaplicar alterações): se a `main`
 local tem commits próprios, ou se uma alteração pendente seria sobrescrita, o git recusa e
@@ -93,6 +94,8 @@ def main() -> int:
         root = lib.main_folder(session_folder())
         if root is None:
             return 0
+        if lib.hooks_state(root) == "desligados":
+            lib.git_output(root, "config", "core.hooksPath", ".githooks")
         if lib.git_output(root, "symbolic-ref", "-q", "HEAD") != "refs/heads/main":
             return 0
         if lib.git_output(root, "remote", "get-url", "origin") is None:

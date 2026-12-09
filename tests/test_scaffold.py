@@ -48,11 +48,13 @@ COPIADOS = {
     "scripts/checks/questions.toml": ("checks/questions.toml", False),
     "scripts/checks/rules.toml": ("checks/rules.toml", False),
     **{f"scripts/checks/{n}": (f"checks/{n}", True)
-       for n in ("guard", "pretool", "stop", "start", "approve", "freeze", "archive", "verify", "profile")},
+       for n in ("guard", "pretool", "stop", "start", "approve", "freeze", "archive", "verify", "profile",
+                 "precommit")},
     ".github/workflows/secrets.yml": ("workflows/secrets.yml", False),
+    ".githooks/pre-commit": ("githooks/pre-commit", True),
 }
 # Cópia pura (classe `kit`) fora de scripts/checks/: destinos listados um a um.
-KIT_FORA_DE_CHECKS = {".github/workflows/secrets.yml"}
+KIT_FORA_DE_CHECKS = {".github/workflows/secrets.yml", ".githooks/pre-commit"}
 
 
 class ScaffoldTest(unittest.TestCase):
@@ -395,7 +397,7 @@ class ScaffoldTest(unittest.TestCase):
         fontes = [origem for origem, _, _, _ in install.KIT_FILES]
         existentes = {
             f.relative_to(KIT).as_posix()
-            for d in ("checks", "commands", "templates", "workflows") for f in (KIT / d).rglob("*")
+            for d in ("checks", "commands", "githooks", "templates", "workflows") for f in (KIT / d).rglob("*")
             if f.is_file() and "__pycache__" not in f.parts
         }
         self.assertEqual(len(fontes), len(set(fontes)))

@@ -40,6 +40,8 @@ KIT_FILES = [
     ("checks/archive", "scripts/checks/archive", 0o755, "kit"),
     ("checks/verify", "scripts/checks/verify", 0o755, "kit"),
     ("checks/profile", "scripts/checks/profile", 0o755, "kit"),
+    ("checks/precommit", "scripts/checks/precommit", 0o755, "kit"),
+    ("githooks/pre-commit", ".githooks/pre-commit", 0o755, "kit"),
     ("workflows/secrets.yml", ".github/workflows/secrets.yml", 0o644, "kit"),
     ("commands/check", "scripts/check", 0o755, "modelo"),
     ("commands/test", "scripts/test", 0o755, "modelo"),

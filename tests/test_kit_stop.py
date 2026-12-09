@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from kit_helpers import add_worktree, make_project, stop_hook, write_check  # noqa: E402
+from kit_helpers import add_worktree, git, make_project, stop_hook, write_check  # noqa: E402
 
 PRIMEIRA_FRASE = "scripts/check falhou. Corrija antes de encerrar."
 
@@ -18,10 +18,36 @@ class StopTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name).resolve()
-        self.p = make_project(self.tmp)
+        self.p = make_project(self.tmp, hooks=True)
 
     def test_check_verde_deixa_encerrar(self):
         write_check(self.p, "exit 0")
+        r = stop_hook(self.p)
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(r.stdout.strip(), "")
+
+    def test_stop_bloqueia_com_hooks_desligados_e_diz_o_comando(self):
+        write_check(self.p, "exit 0")
+        git(self.p, "config", "--unset", "core.hooksPath")
+        r = stop_hook(self.p)
+        self.assertEqual(r.returncode, 0)
+        saida = json.loads(r.stdout)
+        self.assertEqual(saida["decision"], "block")
+        self.assertIn("K-10", saida["reason"])
+        self.assertIn("git config core.hooksPath .githooks", saida["reason"])
+
+    def test_stop_bloqueia_com_hookspath_em_outro_lugar_e_diz_o_valor(self):
+        write_check(self.p, "exit 0")
+        git(self.p, "config", "core.hooksPath", "outra")
+        saida = json.loads(stop_hook(self.p).stdout)
+        self.assertEqual(saida["decision"], "block")
+        self.assertIn("K-10", saida["reason"])
+        self.assertIn("outra", saida["reason"])
+
+    def test_projeto_sem_githooks_nao_e_cobrado(self):
+        write_check(self.p, "exit 0")
+        git(self.p, "config", "--unset", "core.hooksPath")
+        (self.p / ".githooks" / "pre-commit").unlink()
         r = stop_hook(self.p)
         self.assertEqual(r.returncode, 0)
         self.assertEqual(r.stdout.strip(), "")

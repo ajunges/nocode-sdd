@@ -23,7 +23,7 @@ class CycleTest(unittest.TestCase):
     def test_ciclo_completo_de_duas_mudancas(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        p = make_project(Path(tmp.name).resolve(), branch="change/0001-a")
+        p = make_project(Path(tmp.name).resolve(), branch="change/0001-a", hooks=True)
 
         # 1. gate 1, teste de aceite vermelho e congelamento
         c1 = add_change(p, "0001-a")

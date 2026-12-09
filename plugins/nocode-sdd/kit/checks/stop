@@ -5,8 +5,8 @@
 # requires-python = "==3.14.*"
 # dependencies = []
 # ///
-"""Guard de Stop: antes de o agente encerrar o turno, roda `scripts/check` da cópia
-em que a sessão está. Se falhar, manda o agente continuar; se passar do limite de
+"""Guard de Stop: antes de o agente encerrar o turno, confere que os hooks de git estão
+ligados (K-10) e roda `scripts/check` da cópia em que a sessão está. Se falhar, manda o agente continuar; se passar do limite de
 tempo, só avisa a pessoa. Sempre sai com 0 (a saída 2 também bloquearia).
 
 Sem texto na saída, o turno termina. Não bloqueia de novo quando o turno já foi
@@ -27,6 +27,15 @@ DEFAULT_TIMEOUT = 300
 FAILED_MESSAGE = "scripts/check falhou. Corrija antes de encerrar."
 NOT_RUNNABLE_MESSAGE = "scripts/check não pôde ser executado. Restaure-o pelo git."
 TAIL_LINES = 40
+HOOKS_OFF_MESSAGE = (
+    "K-10 (hooks ligados): as verificações que rodam a cada commit estão desligadas neste projeto. "
+    "Rode `git config core.hooksPath .githooks` e confira de novo."
+)
+HOOKS_OTHER_MESSAGE = (
+    "K-10 (hooks ligados): `core.hooksPath` aponta para `{}` e não para `.githooks`, e as "
+    "verificações que rodam a cada commit deste projeto não rodam. O agente não troca esse valor: "
+    "avise a pessoa para decidir."
+)
 
 
 def timeout_seconds() -> int:
@@ -75,6 +84,13 @@ def main() -> int:
         return 0
     root = lib.copy_root(Path(event["cwd"]))
     if root is None or not (root / "scripts" / "check").is_file():
+        return 0
+    state = lib.hooks_state(root)
+    if state == "desligados":
+        say({"decision": "block", "reason": HOOKS_OFF_MESSAGE})
+        return 0
+    if state.startswith("outro:"):
+        say({"decision": "block", "reason": HOOKS_OTHER_MESSAGE.format(state.removeprefix("outro:"))})
         return 0
     seconds = timeout_seconds()
     try:

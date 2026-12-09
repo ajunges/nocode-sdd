@@ -87,6 +87,56 @@ def secret_rule(event: dict) -> tuple[str, str] | None:
     return None
 
 
+HOOKS_MESSAGE = (
+    "Este comando pula ou desliga as verificações que rodam a cada commit deste projeto, e o "
+    "agente não faz isso. Se um commit foi barrado, corrija o que a verificação apontou."
+)
+_HOOKS_ALLOWED = ("git config core.hooksPath .githooks", "git config --get core.hooksPath")
+_SHORT_OPTIONS = re.compile(r"^-[A-Za-z]+$")
+
+
+def _command_tokens(command: str) -> list[str]:
+    """Palavras do comando, com os operadores do shell (`;`, `|`, `&&`...) como palavras à parte."""
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    try:
+        return list(lexer)
+    except ValueError:
+        return command.split()
+
+
+def _skips_commit_hooks(tokens: list[str]) -> bool:
+    """Algum `git ... commit` com um grupo de opções curtas que contém `n` (`-n`, `-nm`, `-anm`)."""
+    segment: list[str] = []
+    for token in [*tokens, ";"]:
+        if token and set(token) <= set(";|&()<>"):
+            words = [word.rsplit("/", 1)[-1] if i == 0 else word for i, word in enumerate(segment)]
+            git = next((i for i, word in enumerate(words) if word == "git"), None)
+            if git is not None and "commit" in words[git + 1:]:
+                after = words[words.index("commit", git + 1) + 1:]
+                if any(_SHORT_OPTIONS.match(word) and "n" in word for word in after):
+                    return True
+            segment = []
+        else:
+            segment.append(token)
+    return False
+
+
+def hooks_rule(event: dict) -> tuple[str, str] | None:
+    """Nega o comando que pula (`--no-verify`, `git commit -n`) ou troca os hooks (`core.hooksPath`)."""
+    if event.get("tool_name") != "Bash":
+        return None
+    command = str((event.get("tool_input") or {}).get("command") or "")
+    tokens = _command_tokens(command)
+    if any(token.rsplit("/", 1)[-1] == "git" for token in tokens) and "--no-verify" in command:
+        return "deny", HOOKS_MESSAGE
+    if _skips_commit_hooks(tokens):
+        return "deny", HOOKS_MESSAGE
+    if "core.hookspath" in command.casefold() and command.strip() not in _HOOKS_ALLOWED:
+        return "deny", HOOKS_MESSAGE
+    return None
+
+
 APPROVALS_ONLY_MESSAGE = "O registro de aprovações só é gravado pelos comandos do kit."
 ARCHIVED_MESSAGE = (
     "Mudança arquivada não é alterada. Para mudar esse comportamento, abra uma mudança nova."
@@ -378,7 +428,7 @@ def confirm_rule(event: dict) -> tuple[str, str] | None:
     return None
 
 
-RULES = (secret_rule, frozen_rule, confirm_rule)
+RULES = (secret_rule, hooks_rule, frozen_rule, confirm_rule)
 
 
 def decide(event: dict) -> tuple[str, str] | None:

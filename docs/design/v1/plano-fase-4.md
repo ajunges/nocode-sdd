@@ -647,7 +647,7 @@ def test_versao_que_nao_e_numero_e_projeto_sem_arquivo_nao_dizem_nada(self):   #
 - `pretool`, regra nova `hooks_rule`, depois de `secret_rule` (D11). Nega, com a frase "Este comando pula ou desliga as verificações que rodam a cada commit deste projeto, e o agente não faz isso. Se um commit foi barrado, corrija o que a verificação apontou." (provisória): comando com `git` e `--no-verify`; `git ... commit` seguido de um grupo de opções curtas (`^-[A-Za-z]+$`) que contém `n`; e qualquer comando que cite `core.hooksPath`, sem diferenciar maiúsculas, fora das duas formas exatas `git config core.hooksPath .githooks` e `git config --get core.hooksPath`.
 - `protocol.md`: todo commit passa pelas verificações de `.githooks/`; nunca use `--no-verify` nem troque `core.hooksPath`; não instale outro gerenciador de git hooks.
 - Skill `setup`, passo 5: `git config core.hooksPath .githooks` entre o `git init` e o `git add`.
-- `tests/kit_helpers.py`: `enable_hooks(project)`; `make_project` passa a ligar os hooks.
+- `tests/kit_helpers.py`: `enable_hooks(project)`; `make_project(..., hooks=False)` liga os hooks só quando o teste pede. Ligam: os testes em que o hook é o objeto (commit, `start`, `stop`, `status`) e um do ciclo completo. Motivo: com os hooks ligados em todo projeto de teste, cada commit passa pelo `uv`, e a suíte foi de 6 para 13 minutos (medido na implementação).
 
 - [ ] **Passo 1: escrever os testes que falham.** Os de commit fazem `git commit` de verdade num projeto de teste.
 

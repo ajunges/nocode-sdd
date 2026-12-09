@@ -102,6 +102,26 @@ def project_files(root):
     return sorted(set(listing.split("\0")) - {""})
 
 
+def hooks_state(root):
+    """Estado dos hooks de git da cópia em `root`.
+
+    `"sem-hooks"`: a cópia não tem `.githooks/pre-commit`. `"ligados"`: `core.hooksPath`,
+    resolvido a partir da raiz da cópia, é a pasta `.githooks` dela. `"desligados"`: sem valor.
+    `"outro:<valor>"`: aponta para outro lugar.
+    """
+    root = Path(root)
+    if not (root / ".githooks" / "pre-commit").is_file():
+        return "sem-hooks"
+    value = git_output(root, "config", "--type=path", "--get", "core.hooksPath")
+    if not value:
+        return "desligados"
+    try:
+        ours = (root / value).resolve() == (root / ".githooks").resolve()
+    except (OSError, RuntimeError):
+        ours = False
+    return "ligados" if ours else f"outro:{value}"
+
+
 def main_folder(folder):
     """Pasta principal do repositório de `folder`: a primeira de `git worktree list`."""
     listing = git_output(folder, "worktree", "list", "--porcelain") or ""

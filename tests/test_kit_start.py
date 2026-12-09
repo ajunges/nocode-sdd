@@ -24,7 +24,7 @@ class StartTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name).resolve()
-        self.p = make_project(self.tmp)
+        self.p = make_project(self.tmp, hooks=True)
         self.origin = add_origin(self.p)
 
     def quieto(self, r):
@@ -32,6 +32,22 @@ class StartTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
         self.assertEqual(r.stdout, "")
         self.assertEqual(r.stderr, "")
+
+    def test_start_liga_os_hooks_desligados_e_continua_mudo(self):
+        git(self.p, "config", "--unset", "core.hooksPath")
+        self.quieto(start_hook(self.p))
+        self.assertEqual(git(self.p, "config", "--get", "core.hooksPath").stdout.strip(), ".githooks")
+
+    def test_start_liga_os_hooks_a_partir_de_uma_copia_isolada(self):
+        git(self.p, "config", "--unset", "core.hooksPath")
+        wt = add_worktree(self.p, "change/0002-x")
+        self.quieto(start_hook(self.p, cwd=wt))
+        self.assertEqual(git(self.p, "config", "--get", "core.hooksPath").stdout.strip(), ".githooks")
+
+    def test_start_nao_troca_um_hookspath_que_aponta_para_outro_lugar(self):
+        git(self.p, "config", "core.hooksPath", "outra")
+        self.quieto(start_hook(self.p))
+        self.assertEqual(git(self.p, "config", "--get", "core.hooksPath").stdout.strip(), "outra")
 
     def test_main_atras_avanca(self):
         enviado = push_from_clone(self.origin)

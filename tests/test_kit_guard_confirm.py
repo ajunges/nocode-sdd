@@ -37,6 +37,25 @@ class ConfirmRuleTest(unittest.TestCase):
         self.addCleanup(tmp3.cleanup)
         self.fora = Path(tmp3.name).resolve()
 
+    def test_nega_o_que_pula_ou_desliga_os_hooks(self):
+        for comando in ("git commit --no-verify -m x", "git commit -nm x", "git commit -anm x",
+                        "git push --no-verify", "git -c core.hooksPath=/dev/null commit -m x",
+                        "git config core.hooksPath outra", "git config --unset core.hooksPath",
+                        "git commit -m x -n", "git add -A && git commit -sn -m x",
+                        "git -c CORE.HOOKSPATH=/dev/null commit -m x",
+                        "git config core.hooksPath .githooks && rm -rf x",
+                        "git commit -m 'a; b' -n"):
+            decisao, motivo = pretool(self.p, "Bash", {"command": comando})
+            self.assertEqual(decisao, "deny", comando)
+            self.assertIn("pula ou desliga as verificações que rodam a cada commit", motivo)
+
+    def test_nao_nega_o_que_so_parece(self):
+        for comando in ("git log -n 5", "git commit -m 'explica a opção -n'",
+                        "git config core.hooksPath .githooks", "git config --get core.hooksPath",
+                        "npm run build -- -n", "git commit -am x", "git commit -m x && ls -n",
+                        "git status; git log -n 3"):
+            self.assertIsNone(pretool(self.p, "Bash", {"command": comando})[0], comando)
+
     def test_arquivos_sensiveis_pedem_confirmacao(self):
         p = self.p
         for rel in ("AGENTS.md", "CLAUDE.md", ".claude/settings.json", "scripts/check",

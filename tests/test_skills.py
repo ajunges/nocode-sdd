@@ -155,6 +155,13 @@ class SkillsTest(unittest.TestCase):
             self.assertIn(comando, secoes[passo], f"passo {passo}: {comando}")
         self.assertIn("gh run watch", secoes[7])
 
+    def test_setup_liga_os_hooks_no_passo_5_antes_do_primeiro_commit(self):
+        passo5 = self.secoes_do_setup()[5]
+        ligar = "git config core.hooksPath .githooks"
+        self.assertIn(ligar, passo5)
+        self.assertLess(passo5.index("git init -b main"), passo5.index(ligar))
+        self.assertLess(passo5.index(ligar), passo5.index("git add -A"))
+
     def test_setup_retoma_projeto_ja_preparado_no_passo_2(self):
         passo2 = self.secoes_do_setup()[2]
         for marcador in ("AGENTS.md", "scripts/checks/guard", "docs/profile.toml", "git remote"):
