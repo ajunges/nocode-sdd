@@ -27,8 +27,8 @@ As sessões gastam uso pago. Não rodam no CI nem na descoberta do `unittest`.
 ## Como rodar
 
 ```
-tests/integration/permissions/run [--dry-run] [--keep] [modo ...]
-tests/integration/superpowers/run [--dry-run] [--keep] [cenário ...]
+tests/integration/permissions/run [--dry-run [--work PASTA]] [--keep] [modo ...]
+tests/integration/superpowers/run [--dry-run [--work PASTA]] [--keep] [cenário ...]
 ```
 
 Sem argumentos, rodam os modos e os cenários padrão. `--keep` mantém a pasta de trabalho ao fim; sem ele, ela é apagada se tudo passou e mantida se algo falhou (o script diz onde). Saída: 0 se tudo passou, 1 se alguma verificação falhou, 2 se o uso estiver errado.
@@ -36,6 +36,8 @@ Sem argumentos, rodam os modos e os cenários padrão. `--keep` mantém a pasta 
 ## Onde as sessões rodam
 
 Os projetos de teste ficam em `tests/integration/.work/`, dentro do repositório e ignorada pelo git. Tem de ser dentro: o `claude -p` não carrega o `CLAUDE.md` nem o `AGENTS.md` de um projeto numa pasta temporária, e sem eles o teste não testa nada. Cada sessão começa numa cópia nova do projeto preparado e escreve só dentro dela.
+
+O `--dry-run` não inicia sessão, e por isso aceita `--work PASTA`, que monta o projeto de teste em outra pasta. Os testes do repositório usam uma pasta temporária: a área protegida do aplicativo não deixa criar um repositório git dentro da pasta de trabalho da sessão. Sem `--dry-run`, o `--work` é recusado como uso errado.
 
 ## O que vem da máquina de quem roda
 

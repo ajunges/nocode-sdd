@@ -5,7 +5,7 @@
 # ///
 """Repete os cenários do ADR 0007 com o AGENTS.md gerado pelo scaffold.
 
-Uso: tests/integration/superpowers/run [--dry-run] [--keep] [cenário ...]
+Uso: tests/integration/superpowers/run [--dry-run [--work PASTA]] [--keep] [cenário ...]
 
 Cenários:
   triagem-e-atalho    dois turnos: mudança nova (a skill change pergunta antes se continua a
@@ -373,7 +373,7 @@ def main():
     args = c.parse_args(__doc__.split("\n", 1)[0], "cenário", tuple(SCENARIOS), DEFAULT)
     if not args.dry_run:
         c.require_claude()
-    work = c.new_work_dir("superpowers")
+    work = c.new_work_dir("superpowers", args.work)
     c.announce_work_dir(work)
     base = prepare(work)
     report = c.Report()

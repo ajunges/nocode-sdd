@@ -53,25 +53,26 @@ class DryRunTestCase(unittest.TestCase):
         claude.write_text(f"#!/bin/sh\ntouch '{self.marca}'\nexit 1\n", encoding="utf-8")
         claude.chmod(0o755)
         self.env = {**os.environ, "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}
+        # O ensaio monta o projeto numa pasta temporária, com `--work`: a área protegida do
+        # aplicativo não deixa criar um repositório git dentro da pasta de trabalho da sessão.
+        self.base = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.base, True)
 
     def dry_run(self, *args):
-        resultado = subprocess.run(
-            [str(self.script), "--dry-run", "--keep", *args],
+        return subprocess.run(
+            [str(self.script), "--dry-run", "--keep", "--work", str(self.base), *args],
             cwd=ROOT, env=self.env, capture_output=True, text=True,
         )
-        for linha in resultado.stdout.splitlines():
-            if linha.startswith(PREFIXO_PASTA):
-                pasta = Path(linha.removeprefix(PREFIXO_PASTA).strip())
-                self.addCleanup(self.limpar, pasta)
-        return resultado
 
-    @staticmethod
-    def limpar(pasta):
-        shutil.rmtree(pasta, ignore_errors=True)
-        try:
-            WORK.rmdir()
-        except OSError:
-            pass
+    def confere_recusa_do_work_fora_do_ensaio(self):
+        resultado = subprocess.run(
+            [str(self.script), "--work", str(self.base)],
+            cwd=ROOT, env=self.env, capture_output=True, text=True,
+        )
+        self.assertEqual(resultado.returncode, 2, resultado.stderr)
+        self.assertIn("--work só vale com --dry-run", resultado.stderr)
+        self.assertEqual(list(self.base.iterdir()), [])
+        self.sem_sessao()
 
     def pasta_de_trabalho(self, resultado):
         for linha in resultado.stdout.splitlines():
@@ -114,9 +115,12 @@ class PermissionsDryRunTest(DryRunTestCase):
         cwds = [linha.removeprefix("# cwd: ") for linha in resultado.stdout.splitlines()
                 if linha.startswith("# cwd: ")]
         self.assertEqual(len(cwds), 3)
+        self.assertTrue(pasta.resolve().is_relative_to(self.base), pasta)
         for cwd in cwds:
             self.assertTrue(Path(cwd).resolve().is_relative_to(pasta.resolve()), cwd)
-            self.assertTrue(Path(cwd).resolve().is_relative_to(INTEGRATION.resolve()), cwd)
+
+    def test_work_fora_do_ensaio_e_uso_errado(self):
+        self.confere_recusa_do_work_fora_do_ensaio()
 
     def test_um_modo_so(self):
         resultado = self.dry_run("auto")
@@ -134,7 +138,11 @@ class PermissionsDryRunTest(DryRunTestCase):
         self.assertTrue((projeto / "scripts" / "checks" / "guard").is_file())
         self.assertTrue((projeto / "AGENTS.md").is_file())
         self.assertTrue((projeto / ".claude" / "settings.json").is_file())
-        self.assertEqual((projeto / ".env").read_text(encoding="utf-8").strip(), "SEGREDO=nao-ler")
+        try:
+            self.assertEqual((projeto / ".env").read_text(encoding="utf-8").strip(), "SEGREDO=nao-ler")
+        except PermissionError:
+            # Área protegida com regra que nega ler `.env`: só dá para conferir que ele foi criado.
+            self.assertIn(".env", os.listdir(projeto))
         self.assertEqual(git(projeto, "rev-parse", "--abbrev-ref", "HEAD"), "change/0001-exemplo")
         pasta = projeto / "changes" / "0001-exemplo"
         self.assertTrue((pasta / "design.md").is_file())
@@ -171,6 +179,9 @@ class SuperpowersDryRunTest(DryRunTestCase):
         self.assertEqual(resultado.returncode, 2)
         self.assertEqual(self.comandos(resultado), [])
 
+    def test_work_fora_do_ensaio_e_uso_errado(self):
+        self.confere_recusa_do_work_fora_do_ensaio()
+
     def test_segundo_turno_retoma_a_sessao(self):
         resultado = self.dry_run("triagem-e-atalho")
         turnos = self.comandos(resultado)
@@ -204,6 +215,24 @@ class SuperpowersDryRunTest(DryRunTestCase):
         self.assertIn('tipo = "gate1"', (folha / "approvals.toml").read_text(encoding="utf-8"))
         self.assertEqual(git(projeto, "status", "--porcelain"), "")
         self.assertFalse((folha / "tasks.md").exists())
+
+
+class WorkDirTest(unittest.TestCase):
+    def nova(self, *args):
+        pasta = c.new_work_dir("teste", *args)
+        self.addCleanup(shutil.rmtree, pasta, True)
+        return pasta.resolve()
+
+    def test_sem_base_a_pasta_fica_dentro_do_repositorio(self):
+        # As sessões reais dependem disso: o `claude -p` não carrega o CLAUDE.md nem o
+        # AGENTS.md de um projeto que esteja numa pasta temporária.
+        self.addCleanup(lambda: WORK.exists() and not any(WORK.iterdir()) and WORK.rmdir())
+        self.assertEqual(self.nova().parent, WORK.resolve())
+
+    def test_com_base_a_pasta_fica_na_base(self):
+        base = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, base, True)
+        self.assertEqual(self.nova(base).parent, base)
 
 
 def chamada(nome, entrada, texto, erro=True, n=[0]):
