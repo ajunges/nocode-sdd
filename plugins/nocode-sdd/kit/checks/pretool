@@ -25,9 +25,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _lib as lib  # noqa: E402
-
-SECRET_NAMES = (".env", ".env.*", "*.pem", "*.key")
-SECRET_EXCEPTIONS = (".env.example", ".env.sample", ".env.template")
+from _scan import SECRET_EXCEPTIONS, is_secret  # noqa: E402
 
 READ_MESSAGE = (
     "Arquivo de segredos: o agente não lê. "
@@ -43,14 +41,6 @@ _FILE_TOOLS = {"Read": "file_path", "Edit": "file_path", "Write": "file_path",
                "NotebookEdit": "notebook_path"}
 _CHUNK = re.compile(r"[A-Za-z0-9_.-]+")
 _SHELL_SEPARATORS = re.compile(r"[;|&()<>`$]")
-
-
-def is_secret(name: str) -> bool:
-    """Diz se o nome de arquivo é de segredos (vale o último componente do caminho)."""
-    name = name.strip().strip("'\"").replace("\\", "/").rsplit("/", 1)[-1].lower()
-    if name in SECRET_EXCEPTIONS:
-        return False
-    return any(fnmatch.fnmatchcase(name, pattern) for pattern in SECRET_NAMES)
 
 
 def _is_env_name(name: str) -> bool:

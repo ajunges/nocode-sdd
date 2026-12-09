@@ -59,6 +59,14 @@ def git_output(folder, *args):
     return result.stdout.strip()
 
 
+def project_files(root):
+    """Caminhos (relativos à raiz) rastreados e os não rastreados que o .gitignore não exclui."""
+    listing = git_output(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    if listing is None:
+        raise OSError("o git não respondeu à lista de arquivos")
+    return sorted(set(listing.split("\0")) - {""})
+
+
 def main_folder(folder):
     """Pasta principal do repositório de `folder`: a primeira de `git worktree list`."""
     listing = git_output(folder, "worktree", "list", "--porcelain") or ""

@@ -41,6 +41,7 @@ COPIADOS = {
     "scripts/checks/_kit.py": ("checks/_kit.py", False),
     "scripts/checks/_lib.py": ("checks/_lib.py", False),
     "scripts/checks/protocol.md": ("checks/protocol.md", False),
+    "scripts/checks/_scan.py": ("checks/_scan.py", False),
     "scripts/checks/_profile.py": ("checks/_profile.py", False),
     "scripts/checks/questions.toml": ("checks/questions.toml", False),
     "scripts/checks/rules.toml": ("checks/rules.toml", False),
