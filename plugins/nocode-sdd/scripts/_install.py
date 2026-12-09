@@ -24,7 +24,10 @@ import _lib  # noqa: E402
 KIT_FILES = [
     ("checks/_kit.py", "scripts/checks/_kit.py", 0o644, "kit"),
     ("checks/_lib.py", "scripts/checks/_lib.py", 0o644, "kit"),
+    ("checks/_scan.py", "scripts/checks/_scan.py", 0o644, "kit"),
     ("checks/_profile.py", "scripts/checks/_profile.py", 0o644, "kit"),
+    ("checks/_docs.py", "scripts/checks/_docs.py", 0o644, "kit"),
+    ("checks/_runtime.py", "scripts/checks/_runtime.py", 0o644, "kit"),
     ("checks/protocol.md", "scripts/checks/protocol.md", 0o644, "kit"),
     ("checks/questions.toml", "scripts/checks/questions.toml", 0o644, "kit"),
     ("checks/rules.toml", "scripts/checks/rules.toml", 0o644, "kit"),
@@ -37,6 +40,7 @@ KIT_FILES = [
     ("checks/archive", "scripts/checks/archive", 0o755, "kit"),
     ("checks/verify", "scripts/checks/verify", 0o755, "kit"),
     ("checks/profile", "scripts/checks/profile", 0o755, "kit"),
+    ("workflows/secrets.yml", ".github/workflows/secrets.yml", 0o644, "kit"),
     ("commands/check", "scripts/check", 0o755, "modelo"),
     ("commands/test", "scripts/test", 0o755, "modelo"),
     ("commands/accept", "scripts/accept", 0o755, "modelo"),

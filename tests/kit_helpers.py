@@ -62,8 +62,16 @@ def make_project(tmp, branch="main", stage="rascunho", configured=True):
     git(project, "init", "-b", "main")
     git(project, "config", "user.name", "Teste")
     git(project, "config", "user.email", "teste@example.invalid")
-    (project / "README.md").write_text("# Projeto de teste\n", encoding="utf-8")
     install.install_kit(project)
+    (project / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+    (project / "README.md").write_text(
+        "# Projeto de teste\n\n## Como rodar\n\nAinda não definido.\n\n"
+        "## Onde está publicado\n\nAinda não está publicado.\n\n"
+        "## Como desligar\n\nNão se aplica.\n", encoding="utf-8")
+    (project / "docs").mkdir(exist_ok=True)
+    (project / "docs" / "product.md").write_text(
+        "# O produto\n\n## Propósito\n\nTeste.\n\n## Para quem\n\nTestes.\n\n"
+        "## O que o produto nunca faz\n\nNada.\n", encoding="utf-8")
     _copy_files(KIT / "commands", project / "scripts")
     if configured:
         for name in (c.removeprefix("scripts/") for c in _profile.COMMANDS):

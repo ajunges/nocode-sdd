@@ -14,9 +14,15 @@ Sempre: scripts/check existe e chama scripts/checks/verify; em cada pasta de
 mudança, aberta ou arquivada, o registro de aprovações abre e nenhum arquivo de
 registro válido faltou ou mudou; o kit está íntegro (K-05: cada arquivo copiado confere
 com o carimbo scripts/checks/KIT.toml, as ligações dos hooks estão no settings.json e o
-AGENTS.md importa o protocolo); o perfil (docs/profile.toml) vale; e os comandos de
+AGENTS.md importa o protocolo); o CLAUDE.md só importa o AGENTS.md (K-02); as instruções
+(AGENTS.md mais o protocolo) cabem em 200 linhas e 16.000 bytes (K-03); o README e o
+docs/product.md têm as seções exigidas (F-base-4, K-08) e os links e os comandos scripts/
+citados nos .md da raiz e de docs/ existem (K-08); o perfil (docs/profile.toml) vale; nenhum arquivo do projeto traz segredo (F-base-1) nem
+texto oculto em arquivo de instrução (K-04); e os comandos de
 scripts/ que ainda são esqueleto (K-09), que avisam no estágio rascunho e bloqueiam a
-partir de piloto. Com --entrega (CI do pull request), também:
+partir de piloto; e a versão do runtime em uso (Node, Python sem uv.lock, Ruby) contra a
+fixada em .nvmrc, .node-version, .python-version, .ruby-version ou .tool-versions (K-11),
+que só avisa na máquina e bloqueia com --entrega. Com --entrega (CI do pull request), também:
 nenhuma pasta de mudança está aberta (todas arquivadas) e a mudança da branch
 tem gate 2 válido; existe o relatório dos testes de aceite quando há
 congelamento válido; todo critério congelado tem teste e todos os testes
@@ -34,9 +40,12 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _docs as docs  # noqa: E402
 import _kit as kit  # noqa: E402
 import _lib as lib  # noqa: E402
 import _profile as prof  # noqa: E402
+import _runtime as runtime  # noqa: E402
+import _scan as scan  # noqa: E402
 
 CHECK = "scripts/check"
 VERIFY = "scripts/checks/verify"
@@ -57,6 +66,31 @@ def profile_problems(root, warnings):
     blocks, notices = prof.sensors(root, profile, today)
     warnings.extend(f"AVISO: {notice}" for notice in notices)
     return [f"projeto: {block}" for block in blocks]
+
+
+def scan_problems(root):
+    """F-base-1 (segredos) e K-04 (texto oculto) nos arquivos do projeto que existem no disco."""
+    try:
+        names = lib.project_files(root)
+    except OSError as error:
+        return [f"projeto: não consegui listar os arquivos pelo git: {error}."]
+    problems = []
+
+    def contents():
+        for name in names:
+            path = root / name
+            if not path.is_file():
+                continue
+            try:
+                # Um byte a mais que o limite basta para `scan` saber que o arquivo é grande.
+                with path.open("rb") as handle:
+                    yield name, handle.read(scan.MAX_BYTES + 1)
+            except OSError as error:
+                problems.append(f"projeto: não consegui ler {name}: {error}.")
+
+    found = scan.problems(contents())
+    problems.extend(f"projeto: {problem}" for problem in found)
+    return problems
 
 
 def main(args):
@@ -84,9 +118,18 @@ def main(args):
                 problems.append(f"projeto: {CHECK} não chama {VERIFY}. Restaure {CHECK} pelo git.")
 
     problems.extend(f"projeto: {problem}" for problem in kit.problems(root))
+    problems.extend(scan_problems(root))
+    problems.extend(f"projeto: {problem}" for problem in docs.problems(root))
 
     warnings = []
     problems.extend(profile_problems(root, warnings))
+
+    # K-11: na máquina o agente não troca a versão instalada, então só avisa; no CI reprova.
+    versions = runtime.findings(root, delivery)
+    if delivery:
+        problems.extend(f"projeto: {found}" for found in versions)
+    else:
+        warnings.extend(f"AVISO: {found}" for found in versions)
 
     records = {}  # id da mudança -> registros, ou None se ilegível
     for folder in lib.all_change_dirs(root):

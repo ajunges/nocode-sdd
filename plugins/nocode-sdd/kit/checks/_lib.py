@@ -30,6 +30,36 @@ GIT_LOCAL_VARS = (
 )
 
 
+# Arquivos de regras e verificações, cada um com o papel que a frase mostra à pessoa.
+# Vale o primeiro padrão que casar: o mais específico vem antes.
+SENSITIVE = (
+    ("AGENTS.md", "as instruções que o agente segue neste projeto"),
+    ("CLAUDE.md", "o arquivo que carrega as instruções do projeto"),
+    (".claude/**", "a configuração das proteções do projeto no aplicativo"),
+    (".githooks/**", "as verificações que rodam a cada alteração registrada no projeto"),
+    ("scripts/checks/**", "as proteções e os comandos de aprovação do projeto"),
+    ("scripts/check", "o comando das verificações rápidas"),
+    ("scripts/test", "o comando que roda os testes"),
+    ("scripts/accept", "o comando que roda os testes de aceite"),
+    ("scripts/build", "o comando que constrói o projeto"),
+    ("scripts/**", "um comando do projeto"),
+    (".github/**", "a verificação automática que roda no GitHub"),
+    ("docs/product.md", "a descrição do produto"),
+    ("docs/profile.toml", "o perfil do projeto"),
+    ("components.toml", "o registro dos componentes do projeto"),
+    (".gitleaks.toml", "a configuração da varredura de segredos"),
+    (".gitleaksignore", "a lista do que a varredura de segredos deixa passar"),
+)
+
+
+def matches(pattern: str, parts: tuple[str, ...]) -> bool:
+    """Diz se o padrão (`a/b` exato ou `a/**` para tudo abaixo) casa com o caminho em `parts`."""
+    names = tuple(pattern.casefold().removesuffix("/**").split("/"))
+    if pattern.endswith("/**"):
+        return len(parts) > len(names) and parts[:len(names)] == names
+    return parts == names
+
+
 def git_env(keep_index=False):
     """Ambiente atual sem as variáveis que prendem o git a outro repositório.
 
@@ -57,6 +87,19 @@ def git_output(folder, *args):
     if result.returncode != 0:
         return None
     return result.stdout.strip()
+
+
+def project_files(root):
+    """Caminhos (relativos à raiz) rastreados e os não rastreados que o .gitignore não exclui."""
+    # Sem `strip` (um nome pode começar ou terminar por espaço) e sem exigir UTF-8 (nome em outra codificação).
+    result = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        capture_output=True, env=git_env(), stdin=subprocess.DEVNULL,
+    )
+    if result.returncode != 0:
+        raise OSError("o git não respondeu à lista de arquivos")
+    listing = result.stdout.decode("utf-8", errors="surrogateescape")
+    return sorted(set(listing.split("\0")) - {""})
 
 
 def main_folder(folder):

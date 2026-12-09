@@ -133,7 +133,7 @@ class CatalogoTest(unittest.TestCase):
 
     def test_so_e_conferida_por_script_a_regra_que_tem_script(self):
         self.assertEqual({r["id"] for r in p.catalog()["regras"] if r["sensor"] == "computacional"},
-                         {"F-base-5", "K-09"})
+                         {"F-base-4", "F-base-5", "K-09"})
         self.assertEqual({r["sensor"] for r in p.catalog()["regras"]}, {"computacional", "inferencial"})
 
     def test_estagios_fixados_pelo_design(self):

@@ -25,9 +25,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _lib as lib  # noqa: E402
-
-SECRET_NAMES = (".env", ".env.*", "*.pem", "*.key")
-SECRET_EXCEPTIONS = (".env.example", ".env.sample", ".env.template")
+from _scan import SECRET_EXCEPTIONS, is_secret  # noqa: E402
 
 READ_MESSAGE = (
     "Arquivo de segredos: o agente não lê. "
@@ -43,14 +41,6 @@ _FILE_TOOLS = {"Read": "file_path", "Edit": "file_path", "Write": "file_path",
                "NotebookEdit": "notebook_path"}
 _CHUNK = re.compile(r"[A-Za-z0-9_.-]+")
 _SHELL_SEPARATORS = re.compile(r"[;|&()<>`$]")
-
-
-def is_secret(name: str) -> bool:
-    """Diz se o nome de arquivo é de segredos (vale o último componente do caminho)."""
-    name = name.strip().strip("'\"").replace("\\", "/").rsplit("/", 1)[-1].lower()
-    if name in SECRET_EXCEPTIONS:
-        return False
-    return any(fnmatch.fnmatchcase(name, pattern) for pattern in SECRET_NAMES)
 
 
 def _is_env_name(name: str) -> bool:
@@ -277,24 +267,8 @@ NO_PROMPT_MESSAGE = (
     "Troque para Manual, Aceitar edições ou Automático e repita."
 )
 
-# Arquivos de regras e verificações, cada um com o papel que a frase mostra à pessoa.
-# Vale o primeiro padrão que casar: o mais específico vem antes.
-SENSITIVE = (
-    ("AGENTS.md", "as instruções que o agente segue neste projeto"),
-    ("CLAUDE.md", "o arquivo que carrega as instruções do projeto"),
-    (".claude/**", "a configuração das proteções do projeto no aplicativo"),
-    (".githooks/**", "as verificações que rodam a cada alteração registrada no projeto"),
-    ("scripts/checks/**", "as proteções e os comandos de aprovação do projeto"),
-    ("scripts/check", "o comando das verificações rápidas"),
-    ("scripts/test", "o comando que roda os testes"),
-    ("scripts/accept", "o comando que roda os testes de aceite"),
-    ("scripts/build", "o comando que constrói o projeto"),
-    ("scripts/**", "um comando do projeto"),
-    (".github/**", "a verificação automática que roda no GitHub"),
-    ("docs/product.md", "a descrição do produto"),
-    ("docs/profile.toml", "o perfil do projeto"),
-    ("components.toml", "o registro dos componentes do projeto"),
-)
+# Os arquivos de regras e verificações (`SENSITIVE`) moram em `_lib`, e a varredura de texto
+# oculto usa a mesma lista.
 SENSITIVE_EXCEPTION = ".claude/worktrees/**"
 # Só nestes modos o pedido de confirmação chega à pessoa; qualquer outro (ou nenhum) nega.
 PROMPT_MODES = ("default", "acceptEdits", "auto", "plan")
@@ -306,22 +280,15 @@ _APPROVE_CALL = re.compile(
 _APPROVE_UNSAFE = re.compile(r"[;|&<>$`\r\n]")
 
 
-def _matches(pattern: str, parts: tuple[str, ...]) -> bool:
-    names = tuple(pattern.casefold().removesuffix("/**").split("/"))
-    if pattern.endswith("/**"):
-        return len(parts) > len(names) and parts[:len(names)] == names
-    return parts == names
-
-
 def _sensitive_file_decision(event: dict) -> tuple[str, str] | None:
     located = _locate(event)
     if located is None:
         return _git_down(event)
     parts = tuple(part.casefold() for part in located[1].parts)
-    if _matches(SENSITIVE_EXCEPTION, parts):
+    if lib.matches(SENSITIVE_EXCEPTION, parts):
         return None
-    for pattern, role in SENSITIVE:
-        if _matches(pattern, parts):
+    for pattern, role in lib.SENSITIVE:
+        if lib.matches(pattern, parts):
             change = lib.active_change(located[0])
             context = IN_CHANGE.format(change) if change else NO_CHANGE
             if (located[1].as_posix().casefold() == "docs/profile.toml"
