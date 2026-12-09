@@ -12,7 +12,9 @@ Uso:
 
 Sempre: scripts/check existe e chama scripts/checks/verify; em cada pasta de
 mudança, aberta ou arquivada, o registro de aprovações abre e nenhum arquivo de
-registro válido faltou ou mudou; o perfil (docs/profile.toml) vale; e os comandos de
+registro válido faltou ou mudou; o kit está íntegro (K-05: cada arquivo copiado confere
+com o carimbo scripts/checks/KIT.toml, as ligações dos hooks estão no settings.json e o
+AGENTS.md importa o protocolo); o perfil (docs/profile.toml) vale; e os comandos de
 scripts/ que ainda são esqueleto (K-09), que avisam no estágio rascunho e bloqueiam a
 partir de piloto. Com --entrega (CI do pull request), também:
 nenhuma pasta de mudança está aberta (todas arquivadas) e a mudança da branch
@@ -32,6 +34,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _kit as kit  # noqa: E402
 import _lib as lib  # noqa: E402
 import _profile as prof  # noqa: E402
 
@@ -79,6 +82,8 @@ def main(args):
         else:
             if not calls_verify:
                 problems.append(f"projeto: {CHECK} não chama {VERIFY}. Restaure {CHECK} pelo git.")
+
+    problems.extend(f"projeto: {problem}" for problem in kit.problems(root))
 
     warnings = []
     problems.extend(profile_problems(root, warnings))

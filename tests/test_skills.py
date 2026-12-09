@@ -21,7 +21,7 @@ ARQUIVOS_DE_APOIO_DO_CHANGE = {2: "triagem.md", 3: "fundacao.md", 10: "entrega.m
 FRASES_DO_CHANGE = [
     "costuma dizer que a operação não é permitida, sem nenhuma das frases dos guards",
     "Se um passo falhar, pare e diga o que falhou. Não avance sobre ele.",
-    "Confirme que o `AGENTS.md` do projeto está no seu contexto",
+    "Confirme que o protocolo do projeto está no seu contexto",
     "Mudança terminada (já mesclada) não está em andamento.",
     "Fundação aberta (`change/0001-fundacao`): retome-a, sem perguntar.",
     "Uma reabertura anula o estágio que cita e os posteriores: volte ao passo 3 (gate 1), ao 7 (congelamento) ou ao 9 (gate 2).",
@@ -437,7 +437,7 @@ class SkillsTest(unittest.TestCase):
         for marcador in ("git worktree list", "git worktree add", "--state all"):
             self.assertIn(marcador, passo2)
         self.assertLess(passo2.index("git worktree list"), passo2.index("Reserve o identificador"))
-        self.assertLess(passo2.index("branch começa com `claude/`"), passo2.index("crie a cópia isolada como o `AGENTS.md` manda"))
+        self.assertLess(passo2.index("branch começa com `claude/`"), passo2.index("crie a cópia isolada como o protocolo do projeto manda"))
 
     def test_change_diz_como_reentrar_no_passo_7(self):
         secoes = self.secoes_do_change()
@@ -466,8 +466,8 @@ class SkillsTest(unittest.TestCase):
         aviso = secoes[7][:secoes[7].index("superpowers:subagent-driven-development")]
         self.assertIn("quantos são e em qual tarefa estão juntos", aviso)
         self.assertIn("fora dessa tarefa, avise do mesmo jeito antes de alterar", aviso)
-        # Quem edita são os subagents, que leem o AGENTS.md do projeto, não a skill.
-        modelo = (KIT / "templates" / "AGENTS.md").read_text(encoding="utf-8")
+        # Quem edita são os subagents, que leem o protocolo do projeto, não a skill.
+        modelo = (KIT / "checks" / "protocol.md").read_text(encoding="utf-8")
         self.assertIn("numa tarefa só", modelo)
         self.assertIn("pare e devolva", modelo)
         self.assertIn("o plano diz qual e por quê", modelo)
@@ -507,13 +507,21 @@ class SkillsTest(unittest.TestCase):
                       "o git a ignora, e ela não é apagada", passo7)
 
     def test_modelo_do_agents_md_manda_rodar_scripts_check_antes_do_freeze_na_primeira_tarefa(self):
-        modelo = (KIT / "templates" / "AGENTS.md").read_text(encoding="utf-8")
+        modelo = (KIT / "checks" / "protocol.md").read_text(encoding="utf-8")
         linha = next(l for l in modelo.splitlines() if l.startswith("- A primeira tarefa de todo plano"))
         self.assertLess(linha.index("`scripts/check`"), linha.index("`scripts/checks/freeze`"))
         self.assertLess(linha.index("`scripts/accept`"), linha.index("`scripts/check`"))
         self.assertIn("corrigir o que ele apontar nos testes de aceite", linha)
-        esperado = (ROOT / "tests" / "fixtures" / "scaffold" / "expected" / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertIn(linha, esperado.splitlines())
+
+    def test_skills_citam_o_protocolo_do_projeto_e_nao_o_agents_como_origem(self):
+        # O protocolo mora em scripts/checks/protocol.md, importado pelo AGENTS.md; em projeto antigo
+        # ele ainda está dentro do AGENTS.md. A skill fala do protocolo, não do arquivo que o carrega.
+        pasta = SKILLS / "change"
+        texto = "\n".join(p.read_text(encoding="utf-8") for p in sorted(pasta.glob("*.md")))
+        for antiga in ("`AGENTS.md` do projeto já fixa", "o `AGENTS.md` do projeto está", "regra do `AGENTS.md`",
+                       "o `AGENTS.md` manda"):
+            self.assertNotIn(antiga, texto)
+        self.assertEqual(texto.count("protocolo do projeto"), 4)
 
     def test_change_traz_a_versao_principal_sem_abrir_editor_de_mensagem(self):
         secoes = self.secoes_do_change()
@@ -549,7 +557,7 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("Daqui em diante, trabalhe e rode todos os comandos dentro dessa cópia", retomar)
         nova = passo2[passo2.index("**Mudança nova.**"):]
         self.assertIn("`ExitWorktree`", nova)
-        self.assertLess(nova.index("`ExitWorktree`"), nova.index("crie a cópia isolada como o `AGENTS.md` manda"))
+        self.assertLess(nova.index("`ExitWorktree`"), nova.index("crie a cópia isolada como o protocolo do projeto manda"))
 
     def test_change_preenche_como_rodar_na_fundacao(self):
         self.assertIn('"Como rodar"', self.secoes_do_change()[3])

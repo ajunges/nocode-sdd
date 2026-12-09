@@ -11,7 +11,7 @@ from pathlib import Path
 
 from kit_helpers import (
     KIT, SCAFFOLD, add_origin, add_worktree, git, init_git, pretool, profile_cli, push_from_clone, run, save_profile,
-    scaffold, start_hook, stop_hook, tree,
+    install, scaffold, start_hook, stop_hook, tree,
 )
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "scaffold"
@@ -31,13 +31,16 @@ MODELOS = {
 # nega ler arquivos chamados .env.*, então o fixture não leva o ponto.
 FIXTURE_DE = {rel: rel for rel in MODELOS}
 PERFIL = "docs/profile.toml"  # gravado pelo módulo `_profile`, não por um modelo
+CARIMBO = "scripts/checks/KIT.toml"  # gravado pelo gerador, a partir de `_install`
 FIXTURE_DE[".env.example"] = "env.example"
 COPIADOS = {
     "scripts/check": ("commands/check", True),
     "scripts/test": ("commands/test", True),
     "scripts/accept": ("commands/accept", True),
     "scripts/build": ("commands/build", True),
+    "scripts/checks/_kit.py": ("checks/_kit.py", False),
     "scripts/checks/_lib.py": ("checks/_lib.py", False),
+    "scripts/checks/protocol.md": ("checks/protocol.md", False),
     "scripts/checks/_profile.py": ("checks/_profile.py", False),
     "scripts/checks/questions.toml": ("checks/questions.toml", False),
     "scripts/checks/rules.toml": ("checks/rules.toml", False),
@@ -72,7 +75,7 @@ class ScaffoldTest(unittest.TestCase):
     def test_gera_a_arvore_esperada(self):
         r = self.gera()
         gerada = tree(self.dest)
-        self.assertEqual(set(gerada), set(MODELOS) | set(COPIADOS) | {PERFIL})
+        self.assertEqual(set(gerada), set(MODELOS) | set(COPIADOS) | {PERFIL, CARIMBO})
         for rel in MODELOS:
             with self.subTest(modelo=rel):
                 self.assertEqual(gerada[rel][0], (FIXTURES / "expected" / FIXTURE_DE[rel]).read_bytes())
@@ -82,6 +85,18 @@ class ScaffoldTest(unittest.TestCase):
                 self.assertEqual(gerada[rel][0], (KIT / origem).read_bytes())
                 self.assertEqual(gerada[rel][1], executavel)
         self.assertEqual(r.stdout.splitlines(), sorted(gerada))
+
+    def test_projeto_gerado_traz_o_carimbo_esperado(self):
+        self.gera()
+        self.assertEqual((self.dest / CARIMBO).read_text(encoding="utf-8"), install.expected_stamp())
+
+    def test_agents_gerado_importa_o_protocolo_e_nao_o_repete(self):
+        self.gera()
+        texto = (self.dest / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertTrue(texto.startswith("# Agenda da Clínica\n\nPermitir que pacientes"))
+        self.assertIn("\n@scripts/checks/protocol.md\n", texto)
+        self.assertNotIn("Como uma mudança anda", texto)
+        self.assertNotIn("R-01", texto)
 
     def test_duas_execucoes_dao_o_mesmo_resultado(self):
         outro = self.tmp / "outro"
@@ -99,7 +114,7 @@ class ScaffoldTest(unittest.TestCase):
         # O aplicativo Desktop cria .claude/.cc-writes, vazia, ao abrir a sessão.
         (self.dest / ".claude" / ".cc-writes").mkdir(parents=True)
         self.gera()
-        self.assertEqual(set(tree(self.dest)), set(MODELOS) | set(COPIADOS) | {PERFIL})
+        self.assertEqual(set(tree(self.dest)), set(MODELOS) | set(COPIADOS) | {PERFIL, CARIMBO})
         self.assertTrue((self.dest / ".claude" / ".cc-writes").is_dir())
         self.assertEqual([p.name for p in self.tmp.iterdir() if p.name.startswith(".")], [])
 
@@ -298,6 +313,8 @@ class ScaffoldTest(unittest.TestCase):
         plugin = self.tmp / "plugin"
         (plugin / "scripts").mkdir(parents=True)
         shutil.copy2(SCAFFOLD, plugin / "scripts" / "scaffold")
+        shutil.copy2(SCAFFOLD.parent / "_install.py", plugin / "scripts" / "_install.py")
+        shutil.copytree(SCAFFOLD.parent.parent / ".claude-plugin", plugin / ".claude-plugin")
         shutil.copytree(KIT, plugin / "kit")
         (plugin / "kit" / "checks" / "verify").unlink()
         copia = str(plugin / "scripts" / "scaffold")
@@ -318,16 +335,17 @@ class ScaffoldTest(unittest.TestCase):
                 self.assertEqual(list(dest.parent.iterdir()), [dest] if existe else [])
 
     def test_kit_files_cobre_todo_arquivo_do_kit(self):
-        carregado = {}
-        exec(compile(SCAFFOLD.read_text(encoding="utf-8"), str(SCAFFOLD), "exec"),
-             {"__name__": "scaffold_sob_teste", "__file__": str(SCAFFOLD)}, carregado)
-        fontes = {str(origem) for origem, _, _ in carregado["KIT_FILES"]}
+        fontes = [origem for origem, _, _, _ in install.KIT_FILES]
         existentes = {
             f.relative_to(KIT).as_posix()
             for d in ("checks", "commands", "templates") for f in (KIT / d).rglob("*")
-            if f.is_file()
+            if f.is_file() and "__pycache__" not in f.parts
         }
-        self.assertEqual(fontes, existentes)
+        self.assertEqual(len(fontes), len(set(fontes)))
+        self.assertEqual(set(fontes), existentes)
+        self.assertEqual({classe for _, _, _, classe in install.KIT_FILES}, {"kit", "modelo"})
+        for origem, destino, _, classe in install.KIT_FILES:
+            self.assertEqual(classe == "kit", destino.startswith("scripts/checks/"), destino)
 
     def test_projeto_gerado_passa_no_proprio_check_com_o_aviso_da_k09(self):
         self.gera()
@@ -386,9 +404,9 @@ class ScaffoldTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.strip(), "")
 
-    def test_agents_md_traz_as_doze_regras_e_o_protocolo(self):
+    def test_protocolo_gerado_traz_as_doze_regras_e_o_protocolo(self):
         self.gera()
-        texto = (self.dest / "AGENTS.md").read_text(encoding="utf-8")
+        texto = (self.dest / "scripts/checks/protocol.md").read_text(encoding="utf-8")
         for n in range(1, 13):
             self.assertIn(f"R-{n:02d}", texto)
         self.assertNotIn("Termine toda resposta", texto)
@@ -396,9 +414,9 @@ class ScaffoldTest(unittest.TestCase):
                        "scripts/checks/approve", "Não existe atalho", "Devolva o controle"):
             self.assertIn(trecho, texto)
 
-    def test_agents_md_gerado_explica_o_perfil(self):
+    def test_protocolo_gerado_explica_o_perfil(self):
         self.gera()
-        texto = (self.dest / "AGENTS.md").read_text(encoding="utf-8")
+        texto = (self.dest / "scripts/checks/protocol.md").read_text(encoding="utf-8")
         for trecho in ("docs/profile.toml", "scripts/checks/profile rules", "/nocode-sdd:profile"):
             self.assertIn(trecho, texto)
 

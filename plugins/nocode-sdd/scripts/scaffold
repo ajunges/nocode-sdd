@@ -34,37 +34,9 @@ KIT = Path(__file__).resolve().parent.parent / "kit"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(KIT / "checks"))
 import _profile  # noqa: E402
-
-# (origem no kit, destino no projeto, modo). Lista explícita: um
-# arquivo novo do kit só é copiado depois de entrar aqui, e um teste confere que
-# nenhum ficou de fora.
-KIT_FILES = [
-    ("checks/_lib.py", "scripts/checks/_lib.py", 0o644),
-    ("checks/_profile.py", "scripts/checks/_profile.py", 0o644),
-    ("checks/questions.toml", "scripts/checks/questions.toml", 0o644),
-    ("checks/rules.toml", "scripts/checks/rules.toml", 0o644),
-    ("checks/guard", "scripts/checks/guard", 0o755),
-    ("checks/pretool", "scripts/checks/pretool", 0o755),
-    ("checks/stop", "scripts/checks/stop", 0o755),
-    ("checks/start", "scripts/checks/start", 0o755),
-    ("checks/approve", "scripts/checks/approve", 0o755),
-    ("checks/freeze", "scripts/checks/freeze", 0o755),
-    ("checks/archive", "scripts/checks/archive", 0o755),
-    ("checks/verify", "scripts/checks/verify", 0o755),
-    ("checks/profile", "scripts/checks/profile", 0o755),
-    ("commands/check", "scripts/check", 0o755),
-    ("commands/test", "scripts/test", 0o755),
-    ("commands/accept", "scripts/accept", 0o755),
-    ("commands/build", "scripts/build", 0o755),
-    ("templates/AGENTS.md", "AGENTS.md", 0o644),
-    ("templates/CLAUDE.md", "CLAUDE.md", 0o644),
-    ("templates/README.md", "README.md", 0o644),
-    ("templates/product.md", "docs/product.md", 0o644),
-    ("templates/settings.json", ".claude/settings.json", 0o644),
-    ("templates/gitignore", ".gitignore", 0o644),
-    ("templates/env.example", ".env.example", 0o644),
-    ("templates/pr.yml", ".github/workflows/pr.yml", 0o644),
-]
+import _install  # noqa: E402
+import _kit  # noqa: E402
+from _install import KIT_FILES  # noqa: E402
 
 PROFILE_FILE = _profile.PROFILE
 
@@ -166,7 +138,7 @@ def render(text, answers):
 
 
 def generate(target, answers):
-    for source, destination, mode in KIT_FILES:
+    for source, destination, mode, _ in KIT_FILES:
         content = (KIT / source).read_bytes()
         if source.startswith("templates/"):
             content = render(content.decode("utf-8"), answers).encode("utf-8")
@@ -178,6 +150,9 @@ def generate(target, answers):
     profile.parent.mkdir(parents=True, exist_ok=True)
     profile.write_text(_profile.render(answers["perfil"]), encoding="utf-8")
     profile.chmod(0o644)
+    stamp = target / _kit.STAMP
+    stamp.write_text(_install.expected_stamp(), encoding="utf-8")
+    stamp.chmod(0o644)
 
 
 def main(argv):
@@ -206,7 +181,7 @@ def main(argv):
     except Refusal as refusal:
         print(refusal, file=sys.stderr)
         return refusal.code
-    for destination in sorted([item[1] for item in KIT_FILES] + [PROFILE_FILE]):
+    for destination in sorted([item[1] for item in KIT_FILES] + [PROFILE_FILE, _kit.STAMP]):
         print(destination)
     return 0
 

@@ -16,12 +16,15 @@ os.environ["GIT_CONFIG_GLOBAL"] = _EMPTY_GIT_CONFIG.name
 os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
 
 ROOT = Path(__file__).resolve().parent.parent
-KIT = ROOT / "plugins" / "nocode-sdd" / "kit"
+PLUGIN = ROOT / "plugins" / "nocode-sdd"
+KIT = PLUGIN / "kit"
 
 # Os testes importam `_lib` direto da pasta do kit; sem isto, o Python
 # deixaria um __pycache__ dentro do plugin.
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(KIT / "checks"))
+sys.path.insert(0, str(PLUGIN / "scripts"))
+import _install as install  # noqa: E402
 import _lib as lib  # noqa: E402
 import _profile  # noqa: E402
 
@@ -49,7 +52,7 @@ def write_check(project, body):
 
 
 def make_project(tmp, branch="main", stage="rascunho", configured=True):
-    """Cria um repositório com o kit instalado, tudo num commit, na branch pedida.
+    """Cria um repositório com o kit instalado (e carimbado), tudo num commit, na branch pedida.
 
     Grava um perfil válido no `stage`. Com `configured`, tira a marca de "não configurado"
     dos quatro comandos copiados, como a mudança de fundação fará.
@@ -60,7 +63,7 @@ def make_project(tmp, branch="main", stage="rascunho", configured=True):
     git(project, "config", "user.name", "Teste")
     git(project, "config", "user.email", "teste@example.invalid")
     (project / "README.md").write_text("# Projeto de teste\n", encoding="utf-8")
-    _copy_files(KIT / "checks", project / "scripts" / "checks")
+    install.install_kit(project)
     _copy_files(KIT / "commands", project / "scripts")
     if configured:
         for name in (c.removeprefix("scripts/") for c in _profile.COMMANDS):
