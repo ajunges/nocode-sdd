@@ -1,5 +1,6 @@
 """Testes da base do kit (_lib.py)."""
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -18,7 +19,8 @@ class KitLibTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.p = make_project(Path(tmp.name).resolve())
+        self.tmp_dir = Path(tmp.name).resolve()
+        self.p = make_project(self.tmp_dir)
         self.fora = Path(tmp.name).resolve() / "fora"
         self.fora.mkdir()
 
@@ -72,6 +74,80 @@ class KitLibTest(unittest.TestCase):
             lib.sha256_of(f),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
         )
+
+    def test_git_do_kit_ignora_o_repositorio_herdado_do_ambiente(self):
+        outro = make_project(self.tmp_dir / "outro", branch="change/0009-outro")
+        herdado = {"GIT_DIR": str(outro / ".git"), "GIT_WORK_TREE": str(outro),
+                   "GIT_INDEX_FILE": str(outro / ".git" / "index")}
+        with mock.patch.dict(os.environ, herdado):
+            self.assertEqual(lib.copy_root(self.p), self.p)
+            self.assertEqual(lib.current_branch(self.p), "main")
+
+    def test_tag_com_o_nome_da_branch_nao_esconde_a_mudanca_ativa(self):
+        git(self.p, "checkout", "-b", "change/0002-x")
+        git(self.p, "tag", "change/0002-x")
+        self.assertEqual(lib.active_change(self.p), "0002-x")
+
+    def test_referencia_que_nao_e_branch_nao_tem_nome(self):
+        git(self.p, "checkout", "--detach")
+        with mock.patch.dict(os.environ):
+            os.environ.pop("GITHUB_HEAD_REF", None)
+            self.assertIsNone(lib.current_branch(self.p))
+
+    def test_variaveis_limpas_cobrem_as_que_o_git_declara(self):
+        declaradas = git(self.p, "rev-parse", "--local-env-vars").stdout.split()
+        # As de configuração (GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT...) ficam: é por elas que a
+        # área protegida do aplicativo entrega o proxy e o safe.directory.
+        esperadas = {v for v in declaradas if not v.startswith("GIT_CONFIG_")}
+        self.assertLessEqual(esperadas, set(lib.GIT_LOCAL_VARS))
+        self.assertFalse({v for v in lib.GIT_LOCAL_VARS if v.startswith("GIT_CONFIG_")})
+
+    def test_git_do_kit_e_publico_e_nao_le_a_entrada_padrao(self):
+        self.assertFalse(hasattr(lib, "_git"))
+        self.assertEqual(lib.git_output(self.p, "symbolic-ref", "-q", "HEAD"), "refs/heads/main")
+        with mock.patch("subprocess.run") as run:
+            run.return_value.returncode, run.return_value.stdout = 0, ""
+            lib.git_output(self.p, "status")
+        self.assertEqual(run.call_args.kwargs["stdin"], subprocess.DEVNULL)
+
+    def test_variaveis_de_configuracao_do_git_sobrevivem(self):
+        config = {"GIT_CONFIG_PARAMETERS": "'a.b=c'", "GIT_CONFIG_COUNT": "1",
+                  "GIT_CONFIG_KEY_0": "a.b", "GIT_CONFIG_VALUE_0": "c"}
+        with mock.patch.dict(os.environ, config):
+            for env in (lib.git_env(), lib.network_env()):
+                for nome, valor in config.items():
+                    self.assertEqual(env.get(nome), valor, nome)
+
+    def test_git_env_tira_as_variaveis_locais_e_pode_manter_o_indice(self):
+        herdado = {"GIT_DIR": "/x", "GIT_INDEX_FILE": "/y", "FICA": "1"}
+        with mock.patch.dict(os.environ, herdado):
+            env = lib.git_env()
+            self.assertNotIn("GIT_DIR", env)
+            self.assertNotIn("GIT_INDEX_FILE", env)
+            self.assertEqual(env["FICA"], "1")
+            com_indice = lib.git_env(keep_index=True)
+            self.assertNotIn("GIT_DIR", com_indice)
+            self.assertEqual(com_indice["GIT_INDEX_FILE"], "/y")
+
+    def test_main_folder_e_a_primeira_da_lista_de_copias(self):
+        wt = add_worktree(self.p, "change/0002-x")
+        self.assertEqual(lib.main_folder(wt), self.p)
+        self.assertIsNone(lib.main_folder(self.fora))
+
+    def test_git_de_rede_nao_chama_programa_de_senha(self):
+        marca = self.tmp_dir / "marca"
+        askpass = self.tmp_dir / "askpass"
+        askpass.write_text(f"#!/bin/sh\ntouch '{marca}'\necho x\n", encoding="utf-8")
+        askpass.chmod(0o755)
+        herdado = {"GIT_ASKPASS": str(askpass), "SSH_ASKPASS": str(askpass)}
+        with mock.patch.dict(os.environ, herdado):
+            env = lib.network_env()
+        resultado = subprocess.run(
+            ["git", "credential", "fill"], input="protocol=https\nhost=exemplo.invalid\n",
+            env=env, capture_output=True, text=True, timeout=30,
+        )
+        self.assertNotEqual(resultado.returncode, 0)
+        self.assertFalse(marca.exists())
 
 
 if __name__ == "__main__":

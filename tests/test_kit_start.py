@@ -158,6 +158,21 @@ class StartTest(unittest.TestCase):
         (self.p / "scripts" / "checks" / "start").unlink()
         self.quieto(start_hook(self.p))
 
+    def test_tag_chamada_main_nao_impede_o_avanco(self):
+        git(self.p, "tag", "main")
+        git(self.origin, "tag", "main")
+        enviado = push_from_clone(self.origin)
+        self.quieto(start_hook(self.p))
+        self.assertEqual(head(self.p, "refs/heads/main"), enviado)
+
+    def test_git_dir_herdado_nao_desvia_o_guard(self):
+        outro = make_project(self.tmp / "outro")
+        enviado = push_from_clone(self.origin)
+        herdado = {"GIT_DIR": str(outro / ".git"), "GIT_WORK_TREE": str(outro),
+                   "GIT_INDEX_FILE": str(outro / ".git" / "index")}
+        self.quieto(start_hook(self.p, env=herdado))
+        self.assertEqual(head(self.p), enviado)
+
 
 if __name__ == "__main__":
     unittest.main()

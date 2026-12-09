@@ -1,6 +1,6 @@
 {
   "name": "nocode-sdd",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "description": "NoCode Spec Driven Development: conduz a construção de software com agentes de IA para quem aprova comportamento e evidência, não código.",
   "author": {
     "name": "André Junges"

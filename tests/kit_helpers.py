@@ -9,13 +9,22 @@ from datetime import date
 from pathlib import Path
 from xml.sax.saxutils import quoteattr
 
+# Os testes não herdam a configuração do git da máquina (hooks de commit, assinatura,
+# aliases): ela mudaria o resultado de uma máquina para outra.
+_EMPTY_GIT_CONFIG = tempfile.NamedTemporaryFile(prefix="gitconfig-vazio-", delete=True)
+os.environ["GIT_CONFIG_GLOBAL"] = _EMPTY_GIT_CONFIG.name
+os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
+
 ROOT = Path(__file__).resolve().parent.parent
-KIT = ROOT / "plugins" / "nocode-sdd" / "kit"
+PLUGIN = ROOT / "plugins" / "nocode-sdd"
+KIT = PLUGIN / "kit"
 
 # Os testes importam `_lib` direto da pasta do kit; sem isto, o Python
 # deixaria um __pycache__ dentro do plugin.
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(KIT / "checks"))
+sys.path.insert(0, str(PLUGIN / "scripts"))
+import _install as install  # noqa: E402
 import _lib as lib  # noqa: E402
 import _profile  # noqa: E402
 
@@ -43,7 +52,7 @@ def write_check(project, body):
 
 
 def make_project(tmp, branch="main", stage="rascunho", configured=True):
-    """Cria um repositório com o kit instalado, tudo num commit, na branch pedida.
+    """Cria um repositório com o kit instalado (e carimbado), tudo num commit, na branch pedida.
 
     Grava um perfil válido no `stage`. Com `configured`, tira a marca de "não configurado"
     dos quatro comandos copiados, como a mudança de fundação fará.
@@ -54,7 +63,7 @@ def make_project(tmp, branch="main", stage="rascunho", configured=True):
     git(project, "config", "user.name", "Teste")
     git(project, "config", "user.email", "teste@example.invalid")
     (project / "README.md").write_text("# Projeto de teste\n", encoding="utf-8")
-    _copy_files(KIT / "checks", project / "scripts" / "checks")
+    install.install_kit(project)
     _copy_files(KIT / "commands", project / "scripts")
     if configured:
         for name in (c.removeprefix("scripts/") for c in _profile.COMMANDS):
@@ -123,6 +132,8 @@ def run_guard(project, name, stdin, env=None):
     home = None
     if env is not None:
         child_env = dict(env)
+        for var in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"):
+            child_env.setdefault(var, os.environ[var])
         if "HOME" not in child_env:
             home = tempfile.TemporaryDirectory()
             child_env["HOME"] = home.name
@@ -248,7 +259,7 @@ def push_from_clone(origin, name="f.txt", content="novo\n"):
     (clone / name).write_text(content, encoding="utf-8")
     git(clone, "add", "-A")
     git(clone, "commit", "-m", "Mudança entregue por outro caminho")
-    git(clone, "push", "origin", "HEAD:main")
+    git(clone, "push", "origin", "HEAD:refs/heads/main")
     return git(clone, "rev-parse", "HEAD").stdout.strip()
 
 

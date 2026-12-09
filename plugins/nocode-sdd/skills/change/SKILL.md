@@ -6,7 +6,7 @@ argument-hint: "[o que você quer mudar]"
 
 # Conduzir uma mudança
 
-Este comando leva uma mudança do pedido à entrega: conversa, comportamento esperado aprovado pela pessoa (gate 1), construção, verificação, demonstração aprovada pela pessoa (gate 2) e entrega no GitHub. O `AGENTS.md` do projeto já fixa as respostas de sempre (onde a mudança vive, triagem, os dois gates, plano e execução); aqui você só conduz os passos, sem repetir essas regras.
+Este comando leva uma mudança do pedido à entrega: conversa, comportamento esperado aprovado pela pessoa (gate 1), construção, verificação, demonstração aprovada pela pessoa (gate 2) e entrega no GitHub. O protocolo do projeto já fixa as respostas de sempre (onde a mudança vive, triagem, os dois gates, plano e execução); aqui você só conduz os passos, sem repetir essas regras.
 
 Regras que valem do início ao fim:
 
@@ -22,7 +22,7 @@ Regras que valem do início ao fim:
 
 ## 1. Conferir as pré-condições
 
-Confirme que o `AGENTS.md` do projeto está no seu contexto, com a seção "Como uma mudança anda", e que `scripts/checks/verify` existe (use a busca de arquivos, não o terminal).
+Confirme que o protocolo do projeto está no seu contexto, com a seção "Como uma mudança anda", e que `scripts/checks/verify` existe (use a busca de arquivos, não o terminal).
 
 Se faltar qualquer um: diga que o projeto não foi preparado com `/nocode-sdd:setup`, ou que esta sessão começou antes da preparação e a pessoa deve abrir uma sessão nova na pasta do projeto. Pare.
 

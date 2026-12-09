@@ -220,7 +220,7 @@ Claude Code, páginas de hooks, skills, plugins e worktrees, lidas em 2026-12-08
 - `claude plugin list --json` dá a versão instalada e a origem de cada plugin. Não há comando que mostre a versão publicada de um plugin já instalado: daí o script `published-version` (Tarefa 10).
 - A doc diz que edições em `settings.json` valem na sessão corrente. O plano não depende disso: as skills continuam pedindo sessão nova depois do `setup` e do `update`.
 - gitleaks: a forma atual é `gitleaks git`; no hook, `gitleaks git --pre-commit --staged`; `protect` e `detect` saíram da ajuda. `--exit-code` define a saída quando há achado; erro de execução sai com 1.
-- Área protegida do aplicativo, sondada nesta máquina em 2026-12-09, numa cópia isolada deste repositório: um comando não consegue criar `.claude/settings.json`; consegue gravar em `.githooks/`, `.github/workflows/` e `scripts/`.
+- Área protegida do aplicativo, sondada nesta máquina em 2026-12-09, numa cópia isolada deste repositório: um comando não consegue criar `.claude/settings.json`; consegue gravar em `.githooks/`, `.github/workflows/` e `scripts/`. Ela também entrega ao git, por variáveis de ambiente de configuração, o proxy de rede e o `safe.directory`: sem elas, `git ls-remote` falha ali (medido na revisão do PR A).
 
 Não conferido em sessão real: tudo o que vem de documentação. O roteiro (Tarefa 14) cobre o registro de instruções, a importação do protocolo, os hooks na cópia isolada e o hook do plugin. A conferir na implementação: a versão e o hash atuais do gitleaks (Tarefa 4) e como um hook de plugin é carregado numa sessão de teste (Tarefa 12).
 
@@ -315,10 +315,10 @@ Entre os PRs A e E, um projeto antigo não tem como receber nada: o kit é copia
 - Modificar: `plugins/nocode-sdd/kit/checks/_lib.py`, `plugins/nocode-sdd/kit/checks/start`, `tests/kit_helpers.py`, `tests/test_kit_lib.py`, `tests/test_kit_start.py`
 
 **Interfaces** (em `_lib.py`):
-- `GIT_LOCAL_VARS: tuple[str, ...]`: as variáveis que `git rev-parse --local-env-vars` lista (entre elas `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, `GIT_PREFIX`, `GIT_CONFIG_PARAMETERS`).
+- `GIT_LOCAL_VARS: tuple[str, ...]`: as variáveis de `git rev-parse --local-env-vars` que apontam o git para outro repositório, outra pasta ou outro índice (entre elas `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, `GIT_PREFIX`). Ficam de fora, de propósito, as de configuração (`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT` e as `GIT_CONFIG_KEY_n` e `GIT_CONFIG_VALUE_n`): a área protegida do aplicativo passa por elas o proxy e o `safe.directory`, e sem elas o git de rede falha ali (achado da revisão do PR A).
 - `git_env(keep_index: bool = False) -> dict[str, str]`: o ambiente sem essas variáveis; com `keep_index`, mantém `GIT_INDEX_FILE`.
 - `network_env() -> dict[str, str]`: `git_env()` mais `GIT_TERMINAL_PROMPT=0`, `GIT_ASKPASS` vazio, `SSH_ASKPASS_REQUIRE=never` e `GCM_INTERACTIVE=never`. Se o teste mostrar que `GIT_ASKPASS` vazio não impede a chamada no git da máquina, o valor passa a ser um programa que falha.
-- `_git(folder, *args)` passa a usar `git_env()`.
+- `git_output(folder, *args)`, nome público do antigo `_git`: usa `git_env()` e fecha a entrada padrão. É por ele que os outros scripts do kit chamam o git.
 - `current_branch(root)`: lê `git symbolic-ref -q HEAD` e devolve o nome sem `refs/heads/`; referência que não é branch dá `None`. O retorno para o CI (`GITHUB_HEAD_REF`) não muda.
 - `main_folder(folder) -> Path | None`: sai do `start` para cá, sem mudar.
 - `start`: importa `_lib`; busca `refs/heads/main` em vez de `main`; só age se `HEAD` é `refs/heads/main`; a busca e o avanço usam `network_env()`.
@@ -404,8 +404,8 @@ def test_git_dir_herdado_nao_desvia_o_guard(self):          # GIT_DIR de outro r
   - `render_stamp(version: str, files: dict[str, str], executables: list[str], wiring: dict) -> str`.
   - `load_stamp(root) -> dict`, com as chaves `versao`, `arquivos`, `executaveis` e `ligacoes` (já como dicionário); levanta `KitError` com a frase pronta se o arquivo falta, não abre ou não tem o formato.
   - `imports_protocol(text: str) -> bool`: alguma linha, fora de bloco de código cercado, é exatamente `IMPORT_LINE` depois de tirar os espaços das pontas.
-  - `missing_wiring(settings: dict, wiring: dict) -> list[tuple[str, str]]`: (evento, comando) de cada grupo do carimbo que não está, igual, na lista do evento em `settings["hooks"]`. Grupos a mais no projeto não contam.
-  - `problems(root) -> list[str]`, cada frase começando por `K-05 (kit íntegro):`. Aponta: carimbo ausente ou ilegível (manda rodar `/nocode-sdd:update`); arquivo do carimbo ausente ou com outro hash; arquivo de `executaveis` sem permissão de execução; arquivo em `KIT_DIRS` que não está no carimbo (fora o próprio `KIT.toml`, `.DS_Store` e `__pycache__`); `.claude/settings.json` ausente, inválido ou sem uma ligação; `AGENTS.md` ausente ou sem a linha que importa o protocolo (a frase traz a linha a acrescentar).
+  - `missing_wiring(settings: dict, wiring: dict) -> list[tuple[str, str]]`: (evento, comando) de cada ligação do carimbo que não está presente em `settings["hooks"]`. Presente é: no evento, um grupo com o mesmo `matcher` (os dois sem `matcher` contam como iguais) que traga um hook com o mesmo `type` e o mesmo `command`. Campos a mais (como `timeout`), hooks a mais no grupo e grupos a mais não contam: a A6 pede presença, e não igualdade.
+  - `problems(root) -> list[str]`, cada frase começando por `K-05 (kit íntegro):`. Aponta: carimbo ausente ou ilegível (manda rodar `/nocode-sdd:update`); arquivo do carimbo ausente ou com outro hash; arquivo de `executaveis` sem permissão de execução; arquivo em `KIT_DIRS` que não está no carimbo (fora o próprio carimbo, `.DS_Store`, os `._*` do macOS e `__pycache__`); `.claude/settings.json` ausente, inválido ou sem uma ligação; `AGENTS.md` ausente ou sem a linha que importa o protocolo (a frase traz a linha a acrescentar).
 - Em `_install.py`:
   - `KIT_FILES: list[tuple[str, str, int, str]]`: origem no kit, destino no projeto, modo e classe (`"kit"`, cópia pura, ou `"modelo"`). A lista de hoje, com `scripts/checks/**` na classe `kit` e o resto em `modelo`.
   - `plugin_version() -> str`; `wiring() -> dict`; `expected_stamp() -> str`.
