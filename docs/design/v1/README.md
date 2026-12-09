@@ -19,4 +19,6 @@ Plano de implementação da fase 3: [plano-fase-3.md](plano-fase-3.md), com as d
 
 Plano do guard de início de sessão: [plano-inicio-de-sessao.md](plano-inicio-de-sessao.md), que implementa o [ADR 0012](../../adr/0012-main-local-em-dia-por-hook-de-inicio-de-sessao.md). Design aprovado pelo autor e plano executado em 2026-12-08, na versão 0.2.8.
 
+Plano de implementação da fase 4: [plano-fase-4.md](plano-fase-4.md), com as decisões do autor, fechadas em 2026-12-09, e as escolhas que o design não cobre. Aprovado pelo autor em 2026-12-09.
+
 Convenção: o que foi decidido pelo autor aparece como texto normal. O que é proposta ainda não confirmada vem marcado com **Proposta**. O que depende de decisão vem marcado com **Pendente**.
