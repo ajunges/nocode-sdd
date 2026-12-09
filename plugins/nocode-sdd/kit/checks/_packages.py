@@ -11,24 +11,22 @@ Limites conhecidos: só vê o comando escrito na linha (não um script, `make` n
 a instalação sem nome compara o manifesto da raiz da cópia, não o de uma subpasta; pacote
 antigo e malicioso passa.
 """
-import http.client
 import json
 import os
 import re
 import shlex
 import sys
-import tomllib
+import time
 from datetime import date, datetime
 from pathlib import Path
-from urllib.error import HTTPError, URLError
-from urllib.parse import quote
-from urllib.request import urlopen
+from typing import NamedTuple
 
 sys.dont_write_bytecode = True
 import _lib as lib  # noqa: E402
 
 YOUNG_DAYS = 90
-TIMEOUT = 5
+TIMEOUT = 5  # segundos, para a consulta inteira
+MAX_RESPONSE = 32 * 1024 * 1024  # bytes
 NPM_REGISTRY = "https://registry.npmjs.org"
 PYPI_REGISTRY = "https://pypi.org/pypi"
 REGISTRY_NAMES = {"npm": "npm", "pypi": "PyPI"}
@@ -51,19 +49,35 @@ _MONTHS = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", 
 # ---------------------------------------------------------------------------------------------
 # Reconhecimento dos comandos
 
-_NPM_VALUE = {"--prefix", "-C", "--registry", "--workspace", "-w", "--cwd", "--filter", "-F",
-              "--tag", "--cache", "--userconfig", "--loglevel", "--dir", "--store-dir", "--otp",
-              "--omit", "--include", "--save-prefix", "--install-strategy", "--before",
-              "--scope", "--location", "--lockfile-version"}
-_PY_VALUE = {"-r", "--requirement", "-c", "--constraint", "-i", "--index-url",
-             "--extra-index-url", "-f", "--find-links", "-t", "--target", "--prefix", "--root",
-             "--python", "--python-version", "--platform", "--implementation", "--abi",
-             "--proxy", "--cache-dir", "--index", "--default-index", "-e", "--editable",
-             "--group", "--optional", "--extra", "-p", "--only-binary", "--no-binary", "-P",
-             "--upgrade-package", "--config-settings", "-C", "--src", "--log", "--retries",
-             "--timeout", "--trusted-host", "--resolution", "--directory", "--project",
-             "--exclude-newer", "--index-strategy", "--keyring-provider", "--link-mode",
-             "--config-file", "-G", "--source", "--extras", "-E", "--with-requirements"}
+# Opções que pedem um valor, por programa: a mesma letra muda de sentido de um para outro
+# (`-w` é `--workspace <pasta>` no npm e `--workspace-root`, sem valor, no pnpm).
+_NODE_COMMON = {"--prefix", "--registry", "--cwd", "--tag", "--cache", "--userconfig",
+                "--loglevel", "--otp", "--omit", "--include", "--save-prefix",
+                "--install-strategy", "--before", "--scope", "--location", "--lockfile-version"}
+_VALUES = {
+    "npm": _NODE_COMMON | {"--workspace", "-w", "-C"},
+    "pnpm": _NODE_COMMON | {"--filter", "-F", "--dir", "-C", "--store-dir", "--workspace-dir"},
+    "yarn": _NODE_COMMON,
+    "bun": _NODE_COMMON | {"--config", "-c"},
+    "npx": _NODE_COMMON | {"--workspace", "-w", "-c", "--call"},
+}
+_VALUES["pnpx"] = _VALUES["bunx"] = _VALUES["npx"]
+_PIP_VALUE = {"-r", "--requirement", "-c", "--constraint", "-i", "--index-url",
+              "--extra-index-url", "-f", "--find-links", "-t", "--target", "--prefix", "--root",
+              "--python-version", "--platform", "--implementation", "--abi", "--proxy",
+              "--cache-dir", "-e", "--editable", "--only-binary", "--no-binary",
+              "--upgrade-package", "--config-settings", "-C", "--src", "--log", "--retries",
+              "--timeout", "--trusted-host"}
+_UV_VALUE = _PIP_VALUE | {"--python", "-p", "-P", "--index", "--default-index", "--group",
+                          "--optional", "--extra", "--resolution", "--directory", "--project",
+                          "--exclude-newer", "--index-strategy", "--keyring-provider",
+                          "--link-mode", "--config-file", "--with-requirements"}
+_VALUES["pip"] = _PIP_VALUE
+_VALUES["python"] = _PIP_VALUE
+_VALUES["uv"] = _VALUES["uvx"] = _UV_VALUE
+_VALUES["pipx"] = {"--python", "-p", "-i", "--index-url", "--pip-args", "--suffix"}
+_VALUES["poetry"] = {"-G", "--group", "--source", "-E", "--extras", "--python", "-C",
+                     "--directory", "-P", "--project"}
 _OTHER_VALUE = {"--path", "--git", "--branch", "--tag", "--rev", "--version", "-v", "--root",
                 "--features", "-F", "--registry", "--target", "--bin", "--example",
                 "--profile", "--manifest-path", "-p", "--package", "--rename", "-s", "--source",
@@ -192,9 +206,38 @@ def _other_name(token: str) -> str | None:
 _NAME_PARSERS = {"npm": _npm_name, "pypi": _pypi_name, "outro": _other_name}
 
 
-def _names(ecosystem: str, tokens) -> list[tuple[str, str]]:
+class _Item(NamedTuple):
+    ecosystem: str
+    name: str  # o nome do pacote, ou o alvo de fora do registro
+    remote: bool = False
+
+
+_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+")
+_HOSTED = re.compile(r"^(?:github|gitlab|bitbucket|gist):", re.I)
+_SHORTHAND = re.compile(r"^[A-Za-z0-9_][\w.-]*/[\w.-]+(?:#\S*)?$")
+
+
+def _remote_target(ecosystem: str, token: str) -> str | None:
+    """O alvo, se ele vem de fora do registro (endereço, `github:`, `usuario/repo` no npm)."""
+    found = _URL.search(token)
+    if found:
+        return None if found.group().lower().startswith("file:") else found.group()
+    if _HOSTED.match(token) or (ecosystem == "npm" and _SHORTHAND.match(token)
+                                and not _ARCHIVE.search(token.split("#")[0])):
+        return token
+    return None
+
+
+def _names(ecosystem: str, tokens) -> list[_Item]:
     parse = _NAME_PARSERS[ecosystem]
-    return [(ecosystem, name) for name in map(parse, tokens) if name]
+    items = []
+    for token in tokens:
+        target = _remote_target(ecosystem, token)
+        if target:
+            items.append(_Item(ecosystem, target, True))
+        elif name := parse(token):
+            items.append(_Item(ecosystem, name))
+    return items
 
 
 def _is_local_path(token: str) -> bool:
@@ -203,8 +246,10 @@ def _is_local_path(token: str) -> bool:
 
 
 def _node_command(program: str, args: list[str]):
-    """npm, pnpm, yarn, bun, npx, pnpx, bunx -> (nomes, instalação sem nome?)."""
-    positionals, explicit, _, _ = _split_args(args, _NPM_VALUE, replace=("--package", "-p"))
+    """npm, pnpm, yarn, bun, npx, pnpx, bunx -> (itens, instalação sem nome?)."""
+    # `-p`/`--package` nomeia o pacote a rodar só nos que rodam pacotes (`npx -p x cmd`).
+    runner = ("--package", "-p") if program in ("npx", "pnpx", "bunx") else ()
+    positionals, explicit, _, _ = _split_args(args, _VALUES[program], replace=runner)
     sub, rest = (positionals[0], positionals[1:]) if positionals else (None, [])
     if program in ("npx", "pnpx", "bunx"):
         return _names("npm", explicit or positionals[:1]), False
@@ -231,13 +276,15 @@ def _node_command(program: str, args: list[str]):
     return [], False
 
 
-def _pip_install(args: list[str]):
-    positionals, _, _, options = _split_args(args, _PY_VALUE)
+def _pip_install(args: list[str], values=_PIP_VALUE):
+    positionals, _, editables, options = _split_args(args, values, add=("-e", "--editable"))
     requirement = any(o in ("-r", "--requirement") or o.startswith("--requirement=")
                       or (o.startswith("-r") and not o.startswith("--")) for o in options)
     editable = any(o in ("-e", "--editable") or o.startswith("--editable=") for o in options)
     local = any(_is_local_path(token) for token in positionals)
-    return _names("pypi", positionals), requirement or editable or local
+    # `-e git+https://...` instala de fora do registro; `-e .` e `-e pasta` são locais.
+    remote = [item for item in _names("pypi", editables) if item.remote]
+    return _names("pypi", positionals) + remote, requirement or editable or local
 
 
 def _python_command(program: str, args: list[str]):
@@ -249,7 +296,7 @@ def _python_command(program: str, args: list[str]):
     if program == "pip":
         return _pip_install(args[1:]) if args[:1] == ["install"] else ([], False)
     positionals, explicit, with_values, _ = _split_args(
-        args, _PY_VALUE, replace=("--from", "--spec"), add=("--with",))
+        args, _VALUES[program], replace=("--from", "--spec"), add=("--with",))
     sub, rest = (positionals[0], positionals[1:]) if positionals else (None, [])
     if program == "uvx":
         return _names("pypi", (explicit or positionals[:1]) + with_values), False
@@ -257,7 +304,7 @@ def _python_command(program: str, args: list[str]):
         if sub == "add":
             return _names("pypi", rest), False
         if sub == "pip" and rest[:1] == ["install"]:
-            return _pip_install(args[args.index("install") + 1:])
+            return _pip_install(args[args.index("install") + 1:], _UV_VALUE)
         if sub in ("sync", "lock"):
             return [], True
         if sub == "tool" and rest[:1] in (["install"], ["run"]):
@@ -285,7 +332,7 @@ def _other_command(program: str, args: list[str]):
 
 
 def _commands(command: str):
-    """(nomes de pacote, ecossistema da instalação sem nome ou None) de cada comando simples."""
+    """(itens, ecossistema da instalação sem nome ou None) de cada comando simples."""
     for words in _segments(command):
         start = _find_program(words)
         if start is None:
@@ -308,7 +355,21 @@ def _commands(command: str):
 
 def installs(command: str) -> list[tuple[str, str]]:
     """Ecossistema e nome de cada pacote que a linha nomeia, sem versão, extras nem opções."""
-    return [item for names, _ in _commands(command) for item in names]
+    return [(item.ecosystem, item.name) for items, _ in _commands(command) for item in items
+            if not item.remote]
+
+
+def remote_sources(command: str) -> list[tuple[str, str]]:
+    """Ecossistema e alvo de cada instalação que vem de fora do registro oficial: endereço
+    (`https://`, `git+...`), `github:`/`gitlab:`/`bitbucket:` e, no npm, `usuario/repositorio`.
+    Caminho local (`./x`, `/x`, `file:`) não conta."""
+    return [(item.ecosystem, item.name) for items, _ in _commands(command) for item in items
+            if item.remote]
+
+
+def has_install(command: str) -> bool:
+    """A linha traz algum comando de instalação (com nome, sem nome ou de fora do registro)."""
+    return any(items or bare for items, bare in _commands(command))
 
 
 def _bare_ecosystems(command: str) -> list[str]:
@@ -370,6 +431,7 @@ def _pypi_declared(root: Path) -> set[str]:
     specs: list[str] = []
     path = Path(root) / "pyproject.toml"
     if path.is_file():
+        import tomllib  # só quando há um pyproject para ler
         try:
             data = tomllib.loads(_read(path))
         except tomllib.TOMLDecodeError as exc:
@@ -443,6 +505,7 @@ def known(root, ecosystem: str, name: str) -> bool:
 # Registro oficial
 
 def _registry_url(ecosystem: str, name: str) -> str:
+    from urllib.parse import quote
     if ecosystem == "npm":
         return (os.environ.get("NOCODE_SDD_NPM_REGISTRY") or NPM_REGISTRY).rstrip("/") \
             + "/" + quote(name, safe="@")
@@ -473,9 +536,23 @@ def registry_info(ecosystem: str, name: str) -> tuple[str, date | None]:
         return "sem_resposta", None
     if ecosystem == "pypi":
         name = re.sub(r"[-_.]+", "-", name).lower()
+    # Importados aqui: o `pretool` importa este módulo a cada ferramenta, e só uma consulta de
+    # registro precisa da rede.
+    import http.client
+    from urllib.error import HTTPError, URLError
+    from urllib.request import urlopen
     try:
+        deadline = time.monotonic() + TIMEOUT
+        chunks, size = [], 0
         with urlopen(_registry_url(ecosystem, name), timeout=TIMEOUT) as response:
-            data = json.load(response)
+            while chunk := response.read(65536):
+                size += len(chunk)
+                if size > MAX_RESPONSE:
+                    raise ValueError("resposta grande demais")
+                if time.monotonic() > deadline:
+                    raise TimeoutError("prazo total esgotado")
+                chunks.append(chunk)
+        data = json.loads(b"".join(chunks))
     except HTTPError as exc:
         return ("nao_existe" if exc.code == 404 else "sem_resposta"), None
     except URLError as exc:
@@ -499,6 +576,8 @@ UNCHECKED = "Não consegui conferir {} no registro oficial."
 NOT_CHECKED = "Este tipo de pacote não é conferido no registro."
 UNREADABLE = "Não consegui ler o arquivo {}, e sem ele não sei que pacotes a instalação traz."
 WANT_BARE = "O agente quer instalar as dependências do projeto."
+OUTSIDE = ("O agente quer instalar {}, que vem de fora do registro oficial de pacotes e não "
+           "pôde ser conferido.")
 CONFIRM = "Você confirma?"
 
 
@@ -524,10 +603,11 @@ def check(root, command: str) -> tuple[str, str] | None:
 
     Sai sem ler arquivo nem chamar o git quando a linha não traz comando de instalação.
     """
-    if not installs(command) and not bare_install(command):
+    if not has_install(command):
         return None
     new, unreadable = _new_packages(root, command)
-    if not new and not unreadable:
+    remote = list(dict.fromkeys(target for _, target in remote_sources(command)))
+    if not new and not unreadable and not remote:
         return None
     sentences, missing, silent = [], [], set()
     for ecosystem, name in new:
@@ -547,7 +627,14 @@ def check(root, command: str) -> tuple[str, str] | None:
             sentences.append(UNCHECKED.format(name))
     if missing:
         return "deny", " ".join(missing)
-    head = [WANT.format(_join([name for _, name in new]), "fazem" if len(new) > 1 else "faz")
-            if new else WANT_BARE]
+    head = []
+    if new:
+        head.append(WANT.format(_join([name for _, name in new]), "fazem" if len(new) > 1 else "faz"))
+    elif unreadable:
+        head.append(WANT_BARE)
     head += [UNREADABLE.format(name) for name in unreadable]
+    if remote:
+        # Sem credencial na frase: `https://usuario:senha@host/x` aparece como `https://host/x`.
+        shown = [re.sub(r"(://)[^/@\s]*@", r"\1", target) for target in remote]
+        sentences.append(OUTSIDE.format(_join(shown)))
     return "ask", " ".join([*head, *sentences, CONFIRM])

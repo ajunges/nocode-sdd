@@ -156,7 +156,7 @@ def package_rule(event: dict) -> tuple[str, str] | None:
     if event.get("tool_name") != "Bash":
         return None
     command = str((event.get("tool_input") or {}).get("command") or "")
-    if not _packages.installs(command) and not _packages.bare_install(command):
+    if not _packages.has_install(command):
         return None  # a maioria dos comandos termina aqui, sem ler arquivo nem chamar o git
     cwd = Path(str(event.get("cwd") or ".")).resolve()
     return _packages.check(lib.copy_root(cwd) or cwd, command)

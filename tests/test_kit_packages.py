@@ -1,13 +1,16 @@
 """Testes do guard de instalação de pacote (R-07): reconhecimento dos comandos, leitura dos
 manifestos e decisão do `pretool`. Nenhum teste acessa a rede: os registros apontam para pastas
 locais (`file://`)."""
+import itertools
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 from datetime import date, timedelta
+from urllib.error import HTTPError, URLError
 from pathlib import Path
 from unittest import mock
 
@@ -128,6 +131,45 @@ class InstallsTest(PackagesBase):
         }
         for comando, esperado in casos.items():
             self.assertEqual(pk.installs(comando), esperado, comando)
+
+    def test_opcoes_com_valor_sao_por_programa(self):
+        casos = {
+            "pnpm add -w x": [("npm", "x")],
+            "pnpm add -D -w typescript": [("npm", "typescript")],
+            "npm install -w app x": [("npm", "x")],
+            "npm install -p x": [("npm", "x")],
+            "npx -p x comando": [("npm", "x")],
+            "yarn add -W x": [("npm", "x")],
+            "pnpm --filter app add x": [("npm", "x")],
+            "bun add --cwd app x": [("npm", "x")],
+        }
+        for comando, esperado in casos.items():
+            self.assertEqual(pk.installs(comando), esperado, comando)
+
+    def test_remote_sources_reconhece_o_alvo_de_fora_do_registro(self):
+        url = "https://exemplo.invalid/a.tgz"
+        casos = {
+            "pip install git+https://exemplo.invalid/x.git": [("pypi", "git+https://exemplo.invalid/x.git")],
+            f"npm install {url}": [("npm", url)],
+            "npm install github:u/r": [("npm", "github:u/r")],
+            "npm install gitlab:u/r bitbucket:u/r": [("npm", "gitlab:u/r"), ("npm", "bitbucket:u/r")],
+            "npm install u/r": [("npm", "u/r")],
+            "uv add git+https://exemplo.invalid/x": [("pypi", "git+https://exemplo.invalid/x")],
+            "pip install -e git+ssh://exemplo.invalid/x#egg=y": [("pypi", "git+ssh://exemplo.invalid/x#egg=y")],
+            "pip install 'pkg @ https://exemplo.invalid/p.whl'": [("pypi", "https://exemplo.invalid/p.whl")],
+            "npm install git://exemplo.invalid/x.git ssh://exemplo.invalid/y": [
+                ("npm", "git://exemplo.invalid/x.git"), ("npm", "ssh://exemplo.invalid/y")],
+            "pnpm add -w github:u/r": [("npm", "github:u/r")],
+            "pip install ./pacote.whl": [], "npm install ./local": [], "pip install -e .": [],
+            "npm install ../x ~/x /x file:../x": [], "pip install /abs/x.whl file:///x.whl": [],
+            "npm install a b @s/p": [], "npm install ./dir/pacote.tgz dir/pacote.tgz": [],
+            "echo npm install u/r": [], "npm install": [],
+        }
+        for comando, esperado in casos.items():
+            self.assertEqual(pk.remote_sources(comando), esperado, comando)
+            if esperado:
+                self.assertEqual(pk.installs(comando), [i for i in pk.installs(comando)
+                                                         if i not in esperado], comando)
 
     def test_bare_install_reconhece_a_instalacao_sem_nome(self):
         casos = {
@@ -250,6 +292,58 @@ class RegistryTest(PackagesBase):
     def test_limite_de_cinco_segundos(self):
         self.assertEqual(pk.TIMEOUT, 5)
         self.assertEqual(pk.YOUNG_DAYS, 90)
+        self.assertEqual(pk.MAX_RESPONSE, 32 * 1024 * 1024)
+
+    def _resposta(self, partes):
+        class Resposta:
+            def __init__(self):
+                self.partes = list(partes)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, n=-1):
+                return self.partes.pop(0) if self.partes else b""
+        return Resposta()
+
+    def test_resposta_que_passa_do_prazo_total_vira_sem_resposta(self):
+        corpo = [b'{"time": ', b'{"created": ', b'"2015-03-10T12:00:00Z"}}']
+        relogio = itertools.count(0, 3)  # cada leitura "gasta" 3 s, sem dormir
+        with mock.patch("urllib.request.urlopen", return_value=self._resposta(corpo)), \
+                mock.patch.object(pk.time, "monotonic", side_effect=lambda: next(relogio)):
+            self.assertEqual(pk.registry_info("npm", "x"), ("sem_resposta", None))
+        relogio = itertools.count(0, 0)
+        with mock.patch("urllib.request.urlopen", return_value=self._resposta(corpo)), \
+                mock.patch.object(pk.time, "monotonic", side_effect=lambda: next(relogio)):
+            self.assertEqual(pk.registry_info("npm", "x"), ("existe", date(2015, 3, 10)))
+
+    def test_resposta_maior_que_o_teto_vira_sem_resposta(self):
+        corpo = [b'{"time": {"created": "2015-03-10T12:00:00Z"}', b'}' + b" " * 100]
+        with mock.patch("urllib.request.urlopen", return_value=self._resposta(corpo)), \
+                mock.patch.object(pk, "MAX_RESPONSE", 50):
+            self.assertEqual(pk.registry_info("npm", "x"), ("sem_resposta", None))
+
+    def test_erros_do_registro(self):
+        def erro(codigo):
+            return HTTPError("https://exemplo.invalid/x", codigo, "m", {}, None)
+        for causa, esperado in ((erro(404), "nao_existe"), (erro(500), "sem_resposta"),
+                                (URLError("sem rede"), "sem_resposta"),
+                                (TimeoutError(), "sem_resposta")):
+            with mock.patch("urllib.request.urlopen", side_effect=causa):
+                self.assertEqual(pk.registry_info("npm", "x"), (esperado, None), repr(causa))
+
+    def test_importar_o_modulo_nao_importa_a_rede(self):
+        kit = Path(__file__).resolve().parent.parent / "plugins" / "nocode-sdd" / "kit" / "checks"
+        codigo = ("import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); "
+                  "import _packages; "
+                  "bad = [m for m in ('urllib.request', 'http.client') if m in sys.modules]; "
+                  "sys.exit(1 if bad else 0)")
+        resultado = subprocess.run([sys.executable, "-I", "-c", codigo, str(kit)],
+                                   capture_output=True, text=True)
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
 
 
 class PackageRuleTest(PackagesBase):
@@ -359,6 +453,41 @@ class PackageRuleTest(PackagesBase):
                         "echo 'rode npm install depois'", "git commit -m 'uv add x'",
                         "pip install -r requirements.txt", "ls", "brew list"):
             self.assertEqual(self.bash(comando), (None, ""), comando)
+
+    def test_alvo_de_fora_do_registro_pede_confirmacao_com_a_frase(self):
+        for comando, alvo in (
+                ("pip install git+https://exemplo.invalid/x.git", "git+https://exemplo.invalid/x.git"),
+                ("npm install https://exemplo.invalid/a.tgz", "https://exemplo.invalid/a.tgz"),
+                ("npm install github:u/r", "github:u/r"), ("npm install u/r", "u/r"),
+                ("uv add git+https://exemplo.invalid/x", "git+https://exemplo.invalid/x")):
+            decisao, motivo = self.bash(comando)
+            self.assertEqual(decisao, "ask", comando)
+            self.assertEqual(
+                motivo, f"O agente quer instalar {alvo}, que vem de fora do registro oficial de "
+                        "pacotes e não pôde ser conferido. Você confirma?", comando)
+            self.assertEqual(self.bash(comando, mode="bypassPermissions")[0], "deny", comando)
+
+    def test_alvo_local_nao_vira_alvo_de_fora(self):
+        for comando in ("pip install ./pacote.whl", "npm install ./local", "pip install -e .",
+                        "npm install file:../x"):
+            self.assertEqual(self.bash(comando), (None, ""), comando)
+
+    def test_alvo_de_fora_junto_de_pacote_com_nome_na_mesma_confirmacao(self):
+        decisao, motivo = self.bash(f"npm install {ANTIGO} github:u/r")
+        self.assertEqual(decisao, "ask")
+        self.assertIn(f"{ANTIGO} existe no registro oficial desde março de 2015.", motivo)
+        self.assertIn("github:u/r, que vem de fora do registro oficial", motivo)
+        self.assertEqual(motivo.count("Você confirma?"), 1)
+        decisao, motivo = self.bash(f"npm install {INEXISTENTE} github:u/r")
+        self.assertEqual(decisao, "deny")
+        self.assertIn("não existe no registro oficial", motivo)
+
+    def test_alvo_de_fora_nao_mostra_credencial(self):
+        decisao, motivo = self.bash("npm install https://usuario:segredo@exemplo.invalid/a.tgz")
+        self.assertEqual(decisao, "ask")
+        self.assertIn("https://exemplo.invalid/a.tgz", motivo)
+        self.assertNotIn("segredo", motivo)
+        self.assertNotIn("usuario", motivo)
 
     def test_modo_sem_aviso_nega(self):
         decisao, motivo = self.bash(f"npm install {ANTIGO}", mode="bypassPermissions")
