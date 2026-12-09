@@ -5,7 +5,8 @@
 Módulo importado pelo `pretool`; não é executável. Só biblioteca padrão. Reconhece os comandos
 de instalação de uma linha de terminal, separa o que o projeto já tem do que é novo e, em npm e
 PyPI, consulta o registro oficial: nome que não existe é negado; os demais pedem a confirmação,
-com a idade do pacote na frase. A consulta tem limite de 5 segundos e nunca derruba o guard.
+com a idade do pacote na frase. Cada consulta tem limite de 5 segundos, as de uma mesma instalação
+rodam em paralelo com um prazo de 20 segundos para a regra inteira, e nada disso derruba o guard.
 
 Limites conhecidos: só vê o comando escrito na linha (não um script, `make` nem `npm run`);
 a instalação sem nome compara o manifesto da raiz da cópia, não o de uma subpasta; pacote
@@ -25,8 +26,11 @@ sys.dont_write_bytecode = True
 import _lib as lib  # noqa: E402
 
 YOUNG_DAYS = 90
-TIMEOUT = 5  # segundos, para a consulta inteira
-MAX_RESPONSE = 32 * 1024 * 1024  # bytes
+TIMEOUT = 5  # segundos, para cada consulta inteira
+RULE_LIMIT = 20  # segundos, para todas as consultas de uma instalação
+MAX_WORKERS = 8  # consultas ao mesmo tempo
+MAX_RESPONSE = 32 * 1024 * 1024  # bytes, da resposta já descomprimida
+LEFTOVER = False  # sobrou consulta em andamento depois do prazo (o `pretool` então encerra à força)
 NPM_REGISTRY = "https://registry.npmjs.org"
 PYPI_REGISTRY = "https://pypi.org/pypi"
 REGISTRY_NAMES = {"npm": "npm", "pypi": "PyPI"}
@@ -67,11 +71,12 @@ _PIP_VALUE = {"-r", "--requirement", "-c", "--constraint", "-i", "--index-url",
               "--python-version", "--platform", "--implementation", "--abi", "--proxy",
               "--cache-dir", "-e", "--editable", "--only-binary", "--no-binary",
               "--upgrade-package", "--config-settings", "-C", "--src", "--log", "--retries",
-              "--timeout", "--trusted-host"}
+              "--timeout", "--trusted-host", "--upgrade-strategy", "--progress-bar"}
 _UV_VALUE = _PIP_VALUE | {"--python", "-p", "-P", "--index", "--default-index", "--group",
                           "--optional", "--extra", "--resolution", "--directory", "--project",
                           "--exclude-newer", "--index-strategy", "--keyring-provider",
-                          "--link-mode", "--config-file", "--with-requirements"}
+                          "--link-mode", "--config-file", "--with-requirements",
+                          "--rev", "--tag", "--branch", "--git"}
 _VALUES["pip"] = _PIP_VALUE
 _VALUES["python"] = _PIP_VALUE
 _VALUES["uv"] = _VALUES["uvx"] = _UV_VALUE
@@ -83,6 +88,10 @@ _OTHER_VALUE = {"--path", "--git", "--branch", "--tag", "--rev", "--version", "-
                 "--profile", "--manifest-path", "-p", "--package", "--rename", "-s", "--source",
                 "-i", "--install-dir", "-n", "--bindir", "--platform", "-P", "--trust-policy",
                 "-g", "--group", "--require", "--github", "-d", "--working-dir", "--appdir"}
+# Opções cujo valor é um endereço de onde instalar, e não o registro oficial (`--registry x`).
+_NODE_MIRRORS = {"--registry"}
+_PY_MIRRORS = {"-i", "--index-url", "--extra-index-url", "--index", "--default-index"}
+_UV_RUN_SKIPS = {"--no-sync", "--frozen", "--no-project", "--script"}
 _WRAPPERS = {"sudo", "doas", "env", "command", "time", "nohup", "exec", "nice", "builtin"}
 _SHELLS = {"sh", "bash", "zsh", "dash"}
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
@@ -180,6 +189,8 @@ def _split_args(args, value_options, replace=(), add=()):
 
 
 def _npm_name(token: str) -> str | None:
+    if "@npm:" in token:  # apelido `x@npm:y`: o que se instala é `y`
+        token = token.split("@npm:", 1)[1]
     at = token.rfind("@")
     name = token[:at] if at > 0 else token
     if not _NPM_NAME.match(name) or _ARCHIVE.search(name):
@@ -258,21 +269,27 @@ def _node_command(program: str, args: list[str]):
             return [], True
         if sub in ("install", "i", "add"):
             return _names("npm", rest), not rest
+        if sub in ("update", "up", "upgrade"):
+            return [], True
     elif program == "pnpm":
         if sub == "dlx":
             return _names("npm", rest[:1]), False
         if sub in ("add", "install", "i"):
             return _names("npm", rest), sub != "add" and not rest
+        if sub in ("update", "up", "upgrade"):
+            return [], True
     elif program == "yarn":
         if sub == "dlx":
             return _names("npm", rest[:1]), False
         if sub == "add":
             return _names("npm", rest), False
-        if sub in (None, "install"):
+        if sub in (None, "install", "upgrade", "up"):
             return [], True
     elif program == "bun":
         if sub in ("add", "install", "i"):
             return _names("npm", rest), sub != "add" and not rest
+        if sub == "update":
+            return [], True
     return [], False
 
 
@@ -287,8 +304,35 @@ def _pip_install(args: list[str], values=_PIP_VALUE):
     return _names("pypi", positionals) + remote, requirement or editable or local
 
 
+def _uv_run_syncs(args: list[str]) -> bool:
+    """`uv run` (sem `--no-sync`, `--frozen`, `--no-project` nem `--script`) sincroniza o ambiente
+    com o `pyproject.toml` antes de rodar o comando."""
+    run = False
+    i = 0
+    while i < len(args):
+        token = args[i]
+        if token == "--":
+            break
+        if token.startswith("-") and len(token) > 1:
+            option, equals, _ = token.partition("=")
+            if option in _UV_RUN_SKIPS:
+                return False
+            if option in _UV_VALUE and not equals:
+                i += 1
+        elif not run:
+            if token != "run":
+                return False
+            run = True
+        else:
+            break  # o comando que `uv run` roda; o que vem depois é dele
+        i += 1
+    return run
+
+
 def _python_command(program: str, args: list[str]):
-    """pip, python -m pip, uv, uvx, pipx, poetry -> (nomes, instalação sem nome?)."""
+    """pip, python -m pip, uv, uvx, pipx, poetry -> (nomes, instalação sem nome?).
+
+    A instalação sem nome é `True`, ou `"uv-run"` quando só vale com um `pyproject.toml`."""
     if program == "python":
         if args[:2] == ["-m", "pip"] and args[2:3] == ["install"]:
             return _pip_install(args[3:])
@@ -307,6 +351,8 @@ def _python_command(program: str, args: list[str]):
             return _pip_install(args[args.index("install") + 1:], _UV_VALUE)
         if sub in ("sync", "lock"):
             return [], True
+        if sub == "run":
+            return [], "uv-run" if _uv_run_syncs(args) else False
         if sub == "tool" and rest[:1] in (["install"], ["run"]):
             return _names("pypi", (explicit or rest[1:2]) + with_values), False
     elif program == "pipx":
@@ -331,8 +377,23 @@ def _other_command(program: str, args: list[str]):
     return [], False
 
 
+def _mirrors(ecosystem: str, args: list[str], options: set[str]) -> list[_Item]:
+    """Alvo de fora do registro oficial de cada opção de registro (`--registry x`, `-i=x`)."""
+    found = []
+    for i, token in enumerate(args):
+        option, equals, value = token.partition("=")
+        if option in options:
+            if not equals:
+                value = args[i + 1] if i + 1 < len(args) else ""
+            if value:
+                found.append(_Item(ecosystem, value, True))
+    return found
+
+
 def _commands(command: str):
-    """(itens, ecossistema da instalação sem nome ou None) de cada comando simples."""
+    """(itens, ecossistema da instalação sem nome ou None) de cada comando simples.
+
+    A instalação sem nome é `"npm"`, `"pypi"` ou `"uv-run"` (`pypi`, se há `pyproject.toml`)."""
     for words in _segments(command):
         start = _find_program(words)
         if start is None:
@@ -345,10 +406,14 @@ def _commands(command: str):
                     break
         elif program in ("npm", "pnpm", "yarn", "bun", "npx", "pnpx", "bunx"):
             names, bare = _node_command(program, args)
+            if names or bare:
+                names = names + _mirrors("npm", args, _NODE_MIRRORS)
             yield names, "npm" if bare else None
         elif program in ("pip", "python", "uv", "uvx", "pipx", "poetry"):
             names, bare = _python_command(program, args)
-            yield names, "pypi" if bare else None
+            if names or bare:
+                names = names + _mirrors("pypi", args, _PY_MIRRORS | ({"--git"} if program == "uv" else set()))
+            yield names, "uv-run" if bare == "uv-run" else "pypi" if bare else None
         elif program in _OTHER_COMMANDS:
             yield _other_command(program, args)[0], None
 
@@ -372,13 +437,20 @@ def has_install(command: str) -> bool:
     return any(items or bare for items, bare in _commands(command))
 
 
-def _bare_ecosystems(command: str) -> list[str]:
-    found = [bare for _, bare in _commands(command) if bare]
+def _bare_ecosystems(command: str, root=None) -> list[str]:
+    """Ecossistemas das instalações sem nome. `uv run` só conta com um `pyproject.toml` na raiz
+    (sem `root`, conta sempre)."""
+    found = []
+    for _, bare in _commands(command):
+        if bare == "uv-run":
+            bare = "pypi" if root is None or (Path(root) / "pyproject.toml").is_file() else None
+        if bare:
+            found.append(bare)
     return list(dict.fromkeys(found))
 
 
 def bare_install(command: str) -> str | None:
-    """O ecossistema de uma instalação sem nome (`npm install`, `uv sync`), ou None."""
+    """O ecossistema de uma instalação sem nome (`npm install`, `uv sync`, `npm update`), ou None."""
     found = _bare_ecosystems(command)
     return found[0] if found else None
 
@@ -475,6 +547,10 @@ def _name_pattern(ecosystem: str, name: str) -> re.Pattern:
     return re.compile(rf"(?<![\w.@-]){text}(?!\w|[-.]\w)", re.I)
 
 
+# O que vem logo antes de um nome sem escopo que, na verdade, é o fim de `@escopo/nome`.
+_SCOPE_BEFORE = re.compile(r"@[a-z0-9][a-z0-9._~-]*/$", re.I)
+
+
 def _known_texts(root: Path, ecosystem: str):
     """Textos em que um nome conta como "já faz parte do projeto": os travamentos do disco e,
     do último commit, os manifestos e os travamentos (D12). O manifesto do disco não conta."""
@@ -495,10 +571,39 @@ def _known_texts(root: Path, ecosystem: str):
             yield text
 
 
-def known(root, ecosystem: str, name: str) -> bool:
-    """O projeto já tem o pacote: aparece, com limite de palavra, nos arquivos de `_known_texts`."""
+class _Texts:
+    """Os textos de `_known_texts`, lidos uma vez só e só até onde alguém precisar deles."""
+
+    def __init__(self, root: Path, ecosystem: str):
+        self._pending = _known_texts(Path(root), ecosystem)
+        self._read: list[str] = []
+
+    def __iter__(self):
+        i = 0
+        while True:
+            if i == len(self._read):
+                text = next(self._pending, None)
+                if text is None:
+                    return
+                self._read.append(text)
+            yield self._read[i]
+            i += 1
+
+
+def known(root, ecosystem: str, name: str, texts=None) -> bool:
+    """O projeto já tem o pacote: aparece, com limite de palavra, nos arquivos de `_known_texts`.
+
+    Um nome sem escopo (`react-dialog`) não conta quando só existe o pacote com escopo
+    (`@radix-ui/react-dialog`). `texts` (de `_Texts`) evita reler os arquivos a cada nome."""
     pattern = _name_pattern(ecosystem, name)
-    return any(pattern.search(text) for text in _known_texts(Path(root), ecosystem))
+    unscoped = ecosystem == "npm" and not name.startswith("@")
+    if texts is None:
+        texts = _known_texts(Path(root), ecosystem)
+    for text in texts:
+        for found in pattern.finditer(text):
+            if not unscoped or not _SCOPE_BEFORE.search(text[max(0, found.start() - 80):found.start()]):
+                return True
+    return False
 
 
 # ---------------------------------------------------------------------------------------------
@@ -526,41 +631,132 @@ def _first_published(ecosystem: str, data) -> date | None:
         return None
 
 
-def registry_info(ecosystem: str, name: str) -> tuple[str, date | None]:
-    """`("existe", primeira publicação)`, `("nao_existe", None)` ou `("sem_resposta", None)`.
+class _TooBig(Exception):
+    """A resposta, já descomprimida, passou de `MAX_RESPONSE`."""
 
-    Só `nao_existe` quando o registro diz que não há o nome (404; arquivo ausente em `file://`).
-    Falha de rede, tempo esgotado, resposta que não é JSON ou sem a data: `sem_resposta`.
-    """
+
+def _read_body(response, deadline: float) -> bytes:
+    """Lê a resposta aos poucos (o que já chegou), descomprimindo o gzip em fluxo. Levanta
+    `TimeoutError` passado o prazo e `_TooBig` passado o teto, medido depois de descomprimir."""
+    import zlib
+    headers = getattr(response, "headers", None)
+    gzipped = headers is not None and "gzip" in str(headers.get("Content-Encoding") or "").lower()
+    unzip = zlib.decompressobj(16 + zlib.MAX_WBITS) if gzipped else None
+    read = getattr(response, "read1", None) or response.read
+    chunks, size = [], 0
+    while chunk := read(65536):
+        if time.monotonic() > deadline:
+            raise TimeoutError("prazo esgotado")
+        if unzip:
+            chunk = unzip.decompress(chunk, MAX_RESPONSE - size + 1)
+        size += len(chunk)
+        if size > MAX_RESPONSE:
+            raise _TooBig
+        chunks.append(chunk)
+    if unzip:
+        chunks.append(unzip.flush())
+        if size + len(chunks[-1]) > MAX_RESPONSE:
+            raise _TooBig
+    return b"".join(chunks)
+
+
+def _registry_query(ecosystem: str, name: str, limit: float | None = None) -> tuple[str, date | None]:
+    """Como `registry_info`, com um quarto resultado, `("sem_conexao", None)`: não conectou, a
+    rede falhou antes da resposta ou o registro respondeu 5xx. É o único que cala o registro para
+    os demais nomes da chamada. `limit` é o instante (`time.monotonic`) em que a regra inteira
+    para de esperar."""
     if ecosystem not in REGISTRY_NAMES:
         return "sem_resposta", None
     if ecosystem == "pypi":
         name = re.sub(r"[-_.]+", "-", name).lower()
     # Importados aqui: o `pretool` importa este módulo a cada ferramenta, e só uma consulta de
-    # registro precisa da rede.
+    # registro precisa da rede, da compressão e (em `_lookup`) das threads.
     import http.client
+    import zlib
     from urllib.error import HTTPError, URLError
-    from urllib.request import urlopen
+    from urllib.request import Request, urlopen
+    deadline = time.monotonic() + TIMEOUT
+    if limit is not None:
+        deadline = min(deadline, limit)
     try:
-        deadline = time.monotonic() + TIMEOUT
-        chunks, size = [], 0
-        with urlopen(_registry_url(ecosystem, name), timeout=TIMEOUT) as response:
-            while chunk := response.read(65536):
-                size += len(chunk)
-                if size > MAX_RESPONSE:
-                    raise ValueError("resposta grande demais")
-                if time.monotonic() > deadline:
-                    raise TimeoutError("prazo total esgotado")
-                chunks.append(chunk)
-        data = json.loads(b"".join(chunks))
+        request = Request(_registry_url(ecosystem, name), headers={"Accept-Encoding": "gzip"})
+        with urlopen(request, timeout=max(0.1, min(TIMEOUT, deadline - time.monotonic()))) as response:
+            try:
+                body = _read_body(response, deadline)
+            except (TimeoutError, _TooBig):
+                # Chegou com sucesso, mas não deu para ler tudo: o pacote existe, a idade não foi vista.
+                return "existe", None
+            except (zlib.error, OSError, ValueError, http.client.HTTPException):
+                return "sem_resposta", None
+        data = json.loads(body)
     except HTTPError as exc:
-        return ("nao_existe" if exc.code == 404 else "sem_resposta"), None
+        exc.close()
+        if exc.code == 404:
+            return "nao_existe", None
+        return ("sem_conexao" if exc.code >= 500 else "sem_resposta"), None
     except URLError as exc:
-        return ("nao_existe" if isinstance(exc.reason, FileNotFoundError) else "sem_resposta"), None
-    except (OSError, ValueError, http.client.HTTPException):
+        return ("nao_existe" if isinstance(exc.reason, FileNotFoundError) else "sem_conexao"), None
+    except ValueError:  # endereço inválido, ou a resposta não é JSON
         return "sem_resposta", None
+    except (OSError, http.client.HTTPException):
+        return "sem_conexao", None
     created = _first_published(ecosystem, data)
     return ("existe", created) if created else ("sem_resposta", None)
+
+
+def registry_info(ecosystem: str, name: str) -> tuple[str, date | None]:
+    """`("existe", primeira publicação)`, `("existe", None)`, `("nao_existe", None)` ou
+    `("sem_resposta", None)`.
+
+    Só `nao_existe` quando o registro diz que não há o nome (404; arquivo ausente em `file://`).
+    `("existe", None)`: a resposta chegou com sucesso, mas passou do prazo ou do teto no meio
+    da leitura. Falha de rede, resposta que não é JSON ou sem a data: `sem_resposta`.
+    """
+    state, created = _registry_query(ecosystem, name)
+    return ("sem_resposta", None) if state == "sem_conexao" else (state, created)
+
+
+def _lookup(items: list[tuple[str, str]]) -> dict[tuple[str, str], tuple[str, date | None]]:
+    """Consulta o registro de cada (ecossistema, nome), até `MAX_WORKERS` ao mesmo tempo, com
+    `RULE_LIMIT` segundos para o conjunto. O que não terminou no prazo, ou deu erro, fica como
+    `sem_resposta`. Só uma falha de conexão cala o registro para os nomes seguintes."""
+    global LEFTOVER
+    LEFTOVER = False
+    deadline = time.monotonic() + RULE_LIMIT
+    results = {item: ("sem_resposta", None) for item in items}
+    silent: set[str] = set()
+
+    def one(item):
+        if item[0] in silent:
+            return "sem_resposta", None
+        state, created = _registry_query(item[0], item[1], deadline)
+        if state == "sem_conexao":
+            silent.add(item[0])
+            return "sem_resposta", None
+        return state, created
+
+    if len(items) == 1:
+        try:
+            results[items[0]] = one(items[0])
+        except Exception:  # a consulta nunca derruba o guard
+            pass
+        return results
+    from concurrent.futures import ThreadPoolExecutor, wait
+    pool = ThreadPoolExecutor(max_workers=max(1, min(MAX_WORKERS, len(items))))
+    try:
+        futures = {pool.submit(one, item): item for item in items}
+        done, pending = wait(futures, timeout=max(0.0, deadline - time.monotonic()))
+    except (RuntimeError, OSError):  # sem como criar a thread
+        pool.shutdown(wait=False, cancel_futures=True)
+        return results
+    for future in done:
+        try:
+            results[futures[future]] = future.result()
+        except Exception:
+            pass
+    pool.shutdown(wait=False, cancel_futures=True)
+    LEFTOVER = any(future.running() for future in pending)
+    return results
 
 
 # ---------------------------------------------------------------------------------------------
@@ -571,9 +767,12 @@ NOT_FOUND = ("O pacote {} não existe no registro oficial de {}. "
              "O nome pode ter sido inventado: confira antes de tentar de novo.")
 WANT = "O agente quer instalar {}, que ainda não {} parte do projeto."
 SINCE = "{} existe no registro oficial desde {}."
+OLD_ONE = "{} existe no registro oficial há mais de {} dias."
+OLD_MANY = "Existem no registro oficial há mais de {} dias: {}."
 YOUNG = "{} foi publicado há {} dias: pacote muito novo pede cuidado."
+NO_AGE = "{} existe no registro oficial; não consegui conferir há quanto tempo."
 UNCHECKED = "Não consegui conferir {} no registro oficial."
-NOT_CHECKED = "Este tipo de pacote não é conferido no registro."
+NOT_CHECKED = "Este tipo de pacote não é conferido no registro: {}."
 UNREADABLE = "Não consegui ler o arquivo {}, e sem ele não sei que pacotes a instalação traz."
 WANT_BARE = "O agente quer instalar as dependências do projeto."
 OUTSIDE = ("O agente quer instalar {}, que vem de fora do registro oficial de pacotes e não "
@@ -589,19 +788,23 @@ def _new_packages(root, command: str) -> tuple[list[tuple[str, str]], list[str]]
     """Pacotes novos (ecossistema, nome) e os manifestos que não abriram."""
     wanted = list(installs(command))
     unreadable: list[str] = []
-    for ecosystem in _bare_ecosystems(command):
+    for ecosystem in _bare_ecosystems(command, root):
         try:
             wanted += [(ecosystem, name) for name in sorted(declared(root, ecosystem))]
         except ValueError as exc:
             unreadable.append(str(exc))
     wanted = list(dict.fromkeys(wanted))
-    return [(eco, name) for eco, name in wanted if not known(root, eco, name)], unreadable
+    texts: dict[str, _Texts] = {}
+    return [(eco, name) for eco, name in wanted
+            if not known(root, eco, name, texts.setdefault(eco, _Texts(root, eco)))], unreadable
 
 
 def check(root, command: str) -> tuple[str, str] | None:
     """Decisão do guard para a linha de terminal: ("deny" | "ask", frase) ou None.
 
     Sai sem ler arquivo nem chamar o git quando a linha não traz comando de instalação.
+    A frase começa pelo que pede atenção (de fora do registro, muito novo, não conferido) e
+    deixa para o fim, numa sentença só, o que existe há mais de `YOUNG_DAYS` dias.
     """
     if not has_install(command):
         return None
@@ -609,22 +812,23 @@ def check(root, command: str) -> tuple[str, str] | None:
     remote = list(dict.fromkeys(target for _, target in remote_sources(command)))
     if not new and not unreadable and not remote:
         return None
-    sentences, missing, silent = [], [], set()
+    found = _lookup([item for item in new if item[0] in REGISTRY_NAMES])
+    missing, young, no_age, unchecked, not_checked, old = [], [], [], [], [], []
     for ecosystem, name in new:
         if ecosystem not in REGISTRY_NAMES:
-            sentences.append(NOT_CHECKED)
+            not_checked.append(name)
             continue
-        state, created = ("sem_resposta", None) if ecosystem in silent \
-            else registry_info(ecosystem, name)
+        state, created = found[(ecosystem, name)]
         if state == "nao_existe":
             missing.append(NOT_FOUND.format(name, REGISTRY_NAMES[ecosystem]))
-        elif state == "existe":
-            days = (date.today() - created).days
-            sentences.append(YOUNG.format(name, days) if days < YOUNG_DAYS else
-                             SINCE.format(name, f"{_MONTHS[created.month - 1]} de {created.year}"))
+        elif state != "existe":
+            unchecked.append(name)
+        elif created is None:
+            no_age.append(NO_AGE.format(name))
+        elif (days := (date.today() - created).days) < YOUNG_DAYS:
+            young.append(YOUNG.format(name, days))
         else:
-            silent.add(ecosystem)  # um registro que não responde não é perguntado de novo
-            sentences.append(UNCHECKED.format(name))
+            old.append((name, created))
     if missing:
         return "deny", " ".join(missing)
     head = []
@@ -633,8 +837,21 @@ def check(root, command: str) -> tuple[str, str] | None:
     elif unreadable:
         head.append(WANT_BARE)
     head += [UNREADABLE.format(name) for name in unreadable]
+    sentences = []
     if remote:
         # Sem credencial na frase: `https://usuario:senha@host/x` aparece como `https://host/x`.
         shown = [re.sub(r"(://)[^/@\s]*@", r"\1", target) for target in remote]
         sentences.append(OUTSIDE.format(_join(shown)))
+    sentences += young + no_age
+    if unchecked:
+        sentences.append(UNCHECKED.format(_join(unchecked)))
+    if not_checked:
+        sentences.append(NOT_CHECKED.format(", ".join(not_checked)))
+    if len(new) == 1 and old:
+        name, created = old[0]
+        sentences.append(SINCE.format(name, f"{_MONTHS[created.month - 1]} de {created.year}"))
+    elif len(old) == 1:
+        sentences.append(OLD_ONE.format(old[0][0], YOUNG_DAYS))
+    elif old:
+        sentences.append(OLD_MANY.format(YOUNG_DAYS, ", ".join(name for name, _ in old)))
     return "ask", " ".join([*head, *sentences, CONFIRM])

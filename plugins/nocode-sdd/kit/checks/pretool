@@ -17,6 +17,7 @@ Limite conhecido: comando recursivo que nunca nomeia o arquivo (`grep -r KEY .`,
 """
 import fnmatch
 import json
+import os
 import re
 import shlex
 import sys
@@ -476,6 +477,11 @@ def main() -> int:
             "permissionDecision": decision[0],
             "permissionDecisionReason": decision[1],
         }}, ensure_ascii=False))
+    if _packages.LEFTOVER:
+        # Uma consulta de pacote passou do prazo da regra e ainda está na rede: o Python esperaria
+        # por ela para sair. A resposta já foi dada; encerra à força.
+        sys.stdout.flush()
+        os._exit(0)
     return 0
 
 
