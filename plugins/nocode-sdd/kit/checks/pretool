@@ -25,6 +25,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _lib as lib  # noqa: E402
+import _packages  # noqa: E402
 from _scan import SECRET_EXCEPTIONS, is_secret  # noqa: E402
 
 READ_MESSAGE = (
@@ -135,6 +136,17 @@ def hooks_rule(event: dict) -> tuple[str, str] | None:
     if "core.hookspath" in command.casefold() and command.strip() not in _HOOKS_ALLOWED:
         return "deny", HOOKS_MESSAGE
     return None
+
+
+def package_rule(event: dict) -> tuple[str, str] | None:
+    """R-07: pacote que o projeto ainda não tem pede a confirmação; nome que não existe é negado."""
+    if event.get("tool_name") != "Bash":
+        return None
+    command = str((event.get("tool_input") or {}).get("command") or "")
+    if not _packages.installs(command) and not _packages.bare_install(command):
+        return None  # a maioria dos comandos termina aqui, sem ler arquivo nem chamar o git
+    cwd = Path(str(event.get("cwd") or ".")).resolve()
+    return _packages.check(lib.copy_root(cwd) or cwd, command)
 
 
 APPROVALS_ONLY_MESSAGE = "O registro de aprovações só é gravado pelos comandos do kit."
@@ -428,7 +440,7 @@ def confirm_rule(event: dict) -> tuple[str, str] | None:
     return None
 
 
-RULES = (secret_rule, hooks_rule, frozen_rule, confirm_rule)
+RULES = (secret_rule, hooks_rule, package_rule, frozen_rule, confirm_rule)
 
 
 def decide(event: dict) -> tuple[str, str] | None:

@@ -45,6 +45,7 @@ COPIADOS = {
     "scripts/checks/_profile.py": ("checks/_profile.py", False),
     "scripts/checks/_docs.py": ("checks/_docs.py", False),
     "scripts/checks/_runtime.py": ("checks/_runtime.py", False),
+    "scripts/checks/_packages.py": ("checks/_packages.py", False),
     "scripts/checks/questions.toml": ("checks/questions.toml", False),
     "scripts/checks/rules.toml": ("checks/rules.toml", False),
     **{f"scripts/checks/{n}": (f"checks/{n}", True)
