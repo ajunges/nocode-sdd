@@ -53,10 +53,11 @@ def kit_message(name):
 
     Assim a verificação procura a frase que o guard de fato emite, sem copiá-la à mão.
     """
-    tree = ast.parse((KIT_CHECKS / "pretool").read_text(encoding="utf-8"))
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == name for t in node.targets):
-            return ast.literal_eval(node.value)
+    for arquivo in ("pretool", "_lib.py"):  # `SENSITIVE` mora em `_lib.py`
+        tree = ast.parse((KIT_CHECKS / arquivo).read_text(encoding="utf-8"))
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == name for t in node.targets):
+                return ast.literal_eval(node.value)
     raise KeyError(f"{name} não existe em pretool")
 
 

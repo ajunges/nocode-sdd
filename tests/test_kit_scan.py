@@ -1,13 +1,18 @@
 """Testes da varredura de segredos (F-base-1) e de texto oculto (K-04)."""
+import importlib.machinery
+import importlib.util
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kit_helpers import git, make_project, run  # noqa: E402
+import _lib as lib  # noqa: E402
 import _scan as scan  # noqa: E402
+from kit_helpers import KIT  # noqa: E402
 
 # Valores montados em tempo de execução (D23): nenhum arquivo versionado traz um segredo
 # com formato real.
@@ -102,6 +107,45 @@ class ScanTest(unittest.TestCase):
     def test_so_md_da_raiz_de_docs_e_das_mudancas_abertas_sao_instrucao(self):
         for rel in ("changes/archive/x/AGENTS.md", "src/notas.md", "tests/a.md", "src/app.py"):
             self.assertFalse(scan.is_instruction(rel), rel)
+
+
+class RobustezTest(unittest.TestCase):
+    def test_joiner_e_seletor_no_inicio_do_texto_ou_da_linha_sao_apontados_sem_erro(self):
+        self.assertEqual([(l, c) for l, c, _ in scan.hidden("\u200dabc")], [(1, 1)])
+        self.assertEqual([(l, c) for l, c, _ in scan.hidden("a\n\ufe0fb")], [(2, 1)])
+        self.assertEqual([(l, c) for l, c, _ in scan.hidden("a\n\u200d\ufe0f")], [(2, 1), (2, 2)])
+
+    def test_lista_de_arquivos_de_regras_e_unica(self):
+        self.assertFalse(scan.is_instruction("novo/regra.txt"))
+        with mock.patch.object(lib, "SENSITIVE", (*lib.SENSITIVE, ("novo/**", "teste"))):
+            self.assertTrue(scan.is_instruction("novo/regra.txt"))
+
+    def test_arquivo_grande_e_pulado_sem_ser_lido_inteiro(self):
+        carregador = importlib.machinery.SourceFileLoader("verify_sob_teste", str(KIT / "checks" / "verify"))
+        spec = importlib.util.spec_from_loader("verify_sob_teste", carregador)
+        verify = importlib.util.module_from_spec(spec)
+        carregador.exec_module(verify)
+        pedidos = []
+        abrir = Path.open
+
+        def espiao(self, mode="r", *args, **kwargs):
+            handle = abrir(self, mode, *args, **kwargs)
+            if "b" not in mode:
+                return handle
+            leitura = handle.read
+            handle.read = lambda n=-1: (pedidos.append(n), leitura(n))[1]
+            return handle
+
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp).resolve()
+            (raiz / "grande.txt").write_bytes(b"x" * (scan.MAX_BYTES + 5000))
+            (raiz / "pequeno.txt").write_bytes(("t = " + EXEMPLOS["GitHub"]).encode())
+            with mock.patch.object(verify.lib, "project_files", return_value=["grande.txt", "pequeno.txt"]), \
+                    mock.patch.object(Path, "open", espiao):
+                achados = verify.scan_problems(raiz)
+        self.assertEqual(pedidos, [scan.MAX_BYTES + 1, scan.MAX_BYTES + 1])
+        self.assertEqual(len(achados), 1)
+        self.assertIn("pequeno.txt:1", achados[0])
 
 
 class VerifyScanTest(unittest.TestCase):

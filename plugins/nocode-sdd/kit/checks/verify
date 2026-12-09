@@ -67,16 +67,22 @@ def scan_problems(root):
         names = lib.project_files(root)
     except OSError as error:
         return [f"projeto: não consegui listar os arquivos pelo git: {error}."]
-    problems, contents = [], []
-    for name in names:
-        path = root / name
-        if not path.is_file():
-            continue
-        try:
-            contents.append((name, path.read_bytes()))
-        except OSError as error:
-            problems.append(f"projeto: não consegui ler {name}: {error}.")
-    problems.extend(f"projeto: {problem}" for problem in scan.problems(contents))
+    problems = []
+
+    def contents():
+        for name in names:
+            path = root / name
+            if not path.is_file():
+                continue
+            try:
+                # Um byte a mais que o limite basta para `scan` saber que o arquivo é grande.
+                with path.open("rb") as handle:
+                    yield name, handle.read(scan.MAX_BYTES + 1)
+            except OSError as error:
+                problems.append(f"projeto: não consegui ler {name}: {error}.")
+
+    found = scan.problems(contents())
+    problems.extend(f"projeto: {problem}" for problem in found)
     return problems
 
 

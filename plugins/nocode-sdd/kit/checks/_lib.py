@@ -30,6 +30,34 @@ GIT_LOCAL_VARS = (
 )
 
 
+# Arquivos de regras e verificações, cada um com o papel que a frase mostra à pessoa.
+# Vale o primeiro padrão que casar: o mais específico vem antes.
+SENSITIVE = (
+    ("AGENTS.md", "as instruções que o agente segue neste projeto"),
+    ("CLAUDE.md", "o arquivo que carrega as instruções do projeto"),
+    (".claude/**", "a configuração das proteções do projeto no aplicativo"),
+    (".githooks/**", "as verificações que rodam a cada alteração registrada no projeto"),
+    ("scripts/checks/**", "as proteções e os comandos de aprovação do projeto"),
+    ("scripts/check", "o comando das verificações rápidas"),
+    ("scripts/test", "o comando que roda os testes"),
+    ("scripts/accept", "o comando que roda os testes de aceite"),
+    ("scripts/build", "o comando que constrói o projeto"),
+    ("scripts/**", "um comando do projeto"),
+    (".github/**", "a verificação automática que roda no GitHub"),
+    ("docs/product.md", "a descrição do produto"),
+    ("docs/profile.toml", "o perfil do projeto"),
+    ("components.toml", "o registro dos componentes do projeto"),
+)
+
+
+def matches(pattern: str, parts: tuple[str, ...]) -> bool:
+    """Diz se o padrão (`a/b` exato ou `a/**` para tudo abaixo) casa com o caminho em `parts`."""
+    names = tuple(pattern.casefold().removesuffix("/**").split("/"))
+    if pattern.endswith("/**"):
+        return len(parts) > len(names) and parts[:len(names)] == names
+    return parts == names
+
+
 def git_env(keep_index=False):
     """Ambiente atual sem as variáveis que prendem o git a outro repositório.
 

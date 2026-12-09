@@ -8,8 +8,14 @@ onde vem o conteúdo (o disco, no `verify`; o índice do git, no hook de commit)
 """
 import fnmatch
 import re
+import sys
 import unicodedata
 from collections.abc import Iterable
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _lib as lib  # noqa: E402
 
 SECRET_NAMES = (".env", ".env.*", "*.pem", "*.key")
 SECRET_EXCEPTIONS = (".env.example", ".env.sample", ".env.template")
@@ -34,13 +40,9 @@ ALLOW_MARK = "gitleaks:allow"
 MAX_BYTES = 1_000_000
 BINARY_PROBE = 8_000
 
-# Arquivos de instrução (D5): os de regras do `pretool`, os de outras ferramentas e os
-# `.md` da raiz, de docs/ e das mudanças abertas. Padrão com `/**` casa tudo abaixo.
-_INSTRUCTION_PATTERNS = (
-    "AGENTS.md", "CLAUDE.md", ".claude/**", ".githooks/**", "scripts/**", ".github/**",
-    "docs/product.md", "docs/profile.toml", "components.toml",
-    ".cursor/**", ".codex/**", ".gemini/**", ".mcp.json",
-)
+# Arquivos de instrução (D5): os de regras do `pretool` (`lib.SENSITIVE`, lista única), os de
+# outras ferramentas e os `.md` da raiz, de docs/ e das mudanças abertas.
+_EXTRA_PATTERNS = (".cursor/**", ".codex/**", ".gemini/**", ".mcp.json")
 _INSTRUCTION_NAMES = ("agents.md", "claude.md", "skill.md")
 _MARKDOWN_AREAS = ("docs", "changes")
 
@@ -71,7 +73,7 @@ def _is_hidden(char: str, before: str, first: bool) -> bool:
         return False
     if char in "\t\n\r":
         return False
-    if char in "\ufe0f\u200d" and (before == "\ufe0f" or unicodedata.category(before).startswith("S")):
+    if char in "\ufe0f\u200d" and (before == "\ufe0f" or (before != "" and unicodedata.category(before).startswith("S"))):
         return False
     if 0xFE00 <= code <= 0xFE0F or 0xE0100 <= code <= 0xE01EF or 0x180B <= code <= 0x180D:
         return True
@@ -95,13 +97,6 @@ def hidden(text: str) -> list[tuple[int, int, str]]:
     return found
 
 
-def _matches(pattern: str, parts: tuple[str, ...]) -> bool:
-    names = tuple(pattern.casefold().removesuffix("/**").split("/"))
-    if pattern.endswith("/**"):
-        return len(parts) > len(names) and parts[:len(names)] == names
-    return parts == names
-
-
 def is_instruction(rel: str) -> bool:
     """Diz se o arquivo é de instrução para o agente (D5). Nada em `changes/archive/`."""
     parts = tuple(part.casefold() for part in rel.replace("\\", "/").split("/"))
@@ -109,7 +104,8 @@ def is_instruction(rel: str) -> bool:
         return False
     if parts[-1] in _INSTRUCTION_NAMES:
         return True
-    if any(_matches(pattern, parts) for pattern in _INSTRUCTION_PATTERNS):
+    if any(lib.matches(pattern, parts)
+           for pattern in (*(pattern for pattern, _ in lib.SENSITIVE), *_EXTRA_PATTERNS)):
         return True
     if parts[-1].endswith(".md"):
         return len(parts) == 1 or parts[0] in _MARKDOWN_AREAS

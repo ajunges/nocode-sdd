@@ -497,10 +497,10 @@ def test_o_valor_do_segredo_nunca_aparece_na_frase(self):
 def test_linha_com_gitleaks_allow_passa(self):
 def test_arquivo_de_segredos_no_git_e_apontado_e_o_de_exemplo_nao(self):   # .env, x.pem; .env.example
 def test_cada_caractere_oculto_e_apontado_com_linha_e_coluna(self):
-    for ch in ("‮", "​", "⁦", "\U000e0041", "︁", "\x1b", ""):
+    for ch in ("\u202e", "\u200b", "\u2066", "\U000e0041", "\ufe01", "\x1b", "\ue000"):
         self.assertEqual([(l, c) for l, c, _ in scan.hidden(f"a\nb{ch}c")], [(2, 2)], repr(ch))
 def test_acento_emoji_e_marca_de_ordem_no_inicio_passam(self):
-    self.assertEqual(scan.hidden("﻿ação ⚠️ 👨‍💻\n"), [])
+    self.assertEqual(scan.hidden("\ufeffação \u26a0\ufe0f \U0001f468\u200d\U0001f4bb\n"), [])
 def test_texto_oculto_so_e_procurado_em_arquivo_de_instrucao(self):
     # com U+200B: src/app.py e changes/archive/2026-12-01-0001-x/design.md passam;
     # AGENTS.md, .claude/settings.json, docs/a.md, changes/0002-y/design.md, pasta/SKILL.md não
