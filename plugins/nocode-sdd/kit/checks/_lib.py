@@ -105,14 +105,29 @@ def project_files(root):
 def hooks_state(root):
     """Estado dos hooks de git da cópia em `root`.
 
-    `"sem-hooks"`: a cópia não tem `.githooks/pre-commit`. `"ligados"`: `core.hooksPath`,
-    resolvido a partir da raiz da cópia, é a pasta `.githooks` dela. `"desligados"`: sem valor.
-    `"outro:<valor>"`: aponta para outro lugar.
+    Só a configuração local do repositório conta: um `core.hooksPath` global da máquina não
+    é lido, porque é a configuração local que o `setup` e o `start` gravam.
+
+    `"sem-hooks"`: a cópia não tem `.githooks/pre-commit`, ou o git falhou por outro motivo que
+    não "sem valor". `"ligados"`: `core.hooksPath`, resolvido a partir da raiz da cópia, é a
+    pasta `.githooks` dela. `"desligados"`: sem valor local. `"outro:<valor>"`: aponta para
+    outro lugar.
     """
     root = Path(root)
     if not (root / ".githooks" / "pre-commit").is_file():
         return "sem-hooks"
-    value = git_output(root, "config", "--type=path", "--get", "core.hooksPath")
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "config", "--local", "--get", "--type=path", "core.hooksPath"],
+            capture_output=True, text=True, env=git_env(), stdin=subprocess.DEVNULL,
+        )
+    except OSError:
+        return "sem-hooks"
+    if result.returncode == 1:  # o git diz que não há a chave
+        return "desligados"
+    value = result.stdout.strip()
+    if result.returncode != 0:
+        return "sem-hooks"
     if not value:
         return "desligados"
     try:

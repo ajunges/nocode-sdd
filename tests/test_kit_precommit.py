@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -255,6 +256,21 @@ class HooksStateTest(unittest.TestCase):
         git(self.p, "config", "--unset", "core.hooksPath")
         self.assertEqual(lib.hooks_state(self.p), "desligados")
         (self.p / ".githooks" / "pre-commit").unlink()
+        self.assertEqual(lib.hooks_state(self.p), "sem-hooks")
+
+    def test_hookspath_global_sem_valor_local_e_desligados(self):
+        git(self.p, "config", "--unset", "core.hooksPath")
+        global_ = self.tmp / "gitconfig-global"
+        global_.write_text("[core]\n\thooksPath = /caminho/de/outra/ferramenta\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(global_)}):
+            self.assertEqual(lib.hooks_state(self.p), "desligados")
+            git(self.p, "config", "core.hooksPath", ".githooks")
+            self.assertEqual(lib.hooks_state(self.p), "ligados")
+            git(self.p, "config", "core.hooksPath", "outra")
+            self.assertEqual(lib.hooks_state(self.p), "outro:outra")
+
+    def test_git_que_falha_por_outro_motivo_e_sem_hooks(self):
+        (self.p / ".git" / "config").write_text("[core\n", encoding="utf-8")
         self.assertEqual(lib.hooks_state(self.p), "sem-hooks")
 
     def test_copia_isolada_resolve_a_partir_da_propria_raiz(self):

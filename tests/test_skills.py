@@ -159,6 +159,7 @@ class SkillsTest(unittest.TestCase):
         passo5 = self.secoes_do_setup()[5]
         ligar = "git config core.hooksPath .githooks"
         self.assertIn(ligar, passo5)
+        self.assertIn("num comando só para isso", passo5)
         self.assertLess(passo5.index("git init -b main"), passo5.index(ligar))
         self.assertLess(passo5.index(ligar), passo5.index("git add -A"))
 

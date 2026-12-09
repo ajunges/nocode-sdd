@@ -481,6 +481,15 @@ class ScaffoldTest(unittest.TestCase):
         for trecho in ("docs/profile.toml", "scripts/checks/profile rules", "/nocode-sdd:profile"):
             self.assertIn(trecho, texto)
 
+    def test_protocolo_gerado_deixa_ligar_os_hooks_quando_o_guard_de_encerramento_pedir(self):
+        self.gera()
+        texto = (self.dest / "scripts/checks/protocol.md").read_text(encoding="utf-8")
+        linha = next(l for l in texto.splitlines() if "troque `core.hooksPath`" in l)
+        for trecho in ("guard de encerramento", "K-10", "git config core.hooksPath .githooks",
+                       "num comando só para isso", "dono"):
+            self.assertIn(trecho, linha)
+        self.assertLessEqual(len(texto.encode("utf-8")), 10000)
+
     def test_settings_json_liga_os_tres_guards(self):
         self.gera()
         hooks = json.loads((self.dest / ".claude/settings.json").read_text(encoding="utf-8"))["hooks"]

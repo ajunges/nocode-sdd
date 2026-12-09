@@ -9,6 +9,11 @@
 ligados (K-10) e roda `scripts/check` da cópia em que a sessão está. Se falhar, manda o agente continuar; se passar do limite de
 tempo, só avisa a pessoa. Sempre sai com 0 (a saída 2 também bloquearia).
 
+O `scripts/check` roda sempre. Com os hooks desligados, a K-10 entra como mais um motivo do mesmo
+bloqueio, junto da falha do check, se houver. Com `core.hooksPath` apontando para outro lugar
+(nem o agente nem o `start` trocam esse valor), não há o que o agente faça: o guard só avisa a
+pessoa e segue.
+
 Sem texto na saída, o turno termina. Não bloqueia de novo quando o turno já foi
 prolongado por um hook de encerramento (`stop_hook_active`), para não entrar em laço.
 """
@@ -29,12 +34,11 @@ NOT_RUNNABLE_MESSAGE = "scripts/check não pôde ser executado. Restaure-o pelo 
 TAIL_LINES = 40
 HOOKS_OFF_MESSAGE = (
     "K-10 (hooks ligados): as verificações que rodam a cada commit estão desligadas neste projeto. "
-    "Rode `git config core.hooksPath .githooks` e confira de novo."
+    "Rode `git config core.hooksPath .githooks`, sozinho, num comando só para isso, e confira de novo."
 )
 HOOKS_OTHER_MESSAGE = (
-    "K-10 (hooks ligados): `core.hooksPath` aponta para `{}` e não para `.githooks`, e as "
-    "verificações que rodam a cada commit deste projeto não rodam. O agente não troca esse valor: "
-    "avise a pessoa para decidir."
+    "As verificações de commit deste projeto estão desligadas: o git está apontando para {}. "
+    "Peça ao agente para investigar que ferramenta configurou isso."
 )
 
 
@@ -86,23 +90,31 @@ def main() -> int:
     if root is None or not (root / "scripts" / "check").is_file():
         return 0
     state = lib.hooks_state(root)
+    reasons: list[str] = []
+    notices: list[str] = []
     if state == "desligados":
-        say({"decision": "block", "reason": HOOKS_OFF_MESSAGE})
-        return 0
-    if state.startswith("outro:"):
-        say({"decision": "block", "reason": HOOKS_OTHER_MESSAGE.format(state.removeprefix("outro:"))})
-        return 0
+        reasons.append(HOOKS_OFF_MESSAGE)
+    elif state.startswith("outro:"):
+        notices.append(HOOKS_OTHER_MESSAGE.format(state.removeprefix("outro:")))
     seconds = timeout_seconds()
     try:
         result = run_check(root, seconds)
     except OSError:
-        say({"decision": "block", "reason": NOT_RUNNABLE_MESSAGE})
-        return 0
-    if result is None:
-        say({"systemMessage": timeout_message(seconds)})
-    elif result[0] != 0:
-        tail = "\n".join(result[1].splitlines()[-TAIL_LINES:])
-        say({"decision": "block", "reason": f"{FAILED_MESSAGE}\n{tail}"})
+        reasons.append(NOT_RUNNABLE_MESSAGE)
+    else:
+        if result is None:
+            notices.append(timeout_message(seconds))
+        elif result[0] != 0:
+            tail = "\n".join(result[1].splitlines()[-TAIL_LINES:])
+            reasons.append(f"{FAILED_MESSAGE}\n{tail}")
+    payload = {}
+    if reasons:
+        payload["decision"] = "block"
+        payload["reason"] = "\n\n".join(reasons)
+    if notices:
+        payload["systemMessage"] = "\n".join(notices)
+    if payload:
+        say(payload)
     return 0
 
 

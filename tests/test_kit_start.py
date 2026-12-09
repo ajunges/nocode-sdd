@@ -44,6 +44,14 @@ class StartTest(unittest.TestCase):
         self.quieto(start_hook(self.p, cwd=wt))
         self.assertEqual(git(self.p, "config", "--get", "core.hooksPath").stdout.strip(), ".githooks")
 
+    def test_start_liga_os_hooks_mesmo_com_um_hookspath_global_na_maquina(self):
+        git(self.p, "config", "--unset", "core.hooksPath")
+        global_ = self.tmp / "gitconfig-global"
+        global_.write_text("[core]\n\thooksPath = /caminho/de/outra/ferramenta\n", encoding="utf-8")
+        self.quieto(start_hook(self.p, env={"GIT_CONFIG_GLOBAL": str(global_)}))
+        self.assertEqual(git(self.p, "config", "--local", "--get", "core.hooksPath").stdout.strip(),
+                         ".githooks")
+
     def test_start_nao_troca_um_hookspath_que_aponta_para_outro_lugar(self):
         git(self.p, "config", "core.hooksPath", "outra")
         self.quieto(start_hook(self.p))

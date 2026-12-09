@@ -6,7 +6,8 @@
 # dependencies = []
 # ///
 """Guard de início de sessão: liga os hooks de git da pasta principal, se estiverem desligados
-(`core.hooksPath` sem valor; um valor que aponta para outro lugar nunca é trocado), e avança a
+(`core.hooksPath` sem valor na configuração local do repositório, mesmo que haja um valor
+global na máquina; um valor local que aponta para outro lugar nunca é trocado), e avança a
 `main` dela até a `origin/main`, para a pessoa ver ali o que já foi entregue.
 
 Só avanço direto (`git merge --ff-only`, sem guardar e reaplicar alterações): se a `main`
