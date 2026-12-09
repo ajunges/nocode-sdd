@@ -33,7 +33,7 @@ README = "F-base-4 (como rodar e como desligar): "
 _PREFIX = {"README.md": README, "docs/product.md": STANDING}
 
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
-_HEADING = re.compile(r"^ {0,3}#+[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
+_HEADING = re.compile(r"^ {0,3}(#+)[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
 _CODE_SPAN = re.compile(r"`+([^`\n]+)`+")
 _LINK = re.compile(r"(?<!!)\[[^\]\n]*\]\(([^()\s<>]+)\)")
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
@@ -42,7 +42,7 @@ _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 def _read(root, rel):
     """O texto do arquivo, ou uma frase que explica por que não foi possível ler."""
     try:
-        return (Path(root) / rel).read_text(encoding="utf-8"), None
+        return (Path(root) / rel).read_text(encoding="utf-8-sig"), None
     except UnicodeDecodeError:
         return None, f"{rel} não está em UTF-8."
     except OSError as error:
@@ -68,16 +68,22 @@ def _lines(text):
 
 
 def _has_section(text, title):
-    """Há um título com esse texto (qualquer nível, sem diferenciar maiúsculas) e uma linha não vazia depois dele."""
+    """Há um título com esse texto (qualquer nível, sem diferenciar maiúsculas) e uma linha de texto sob ele.
+
+    Subtítulos mais fundos e o texto deles contam como conteúdo; a seção acaba no próximo título de
+    mesmo nível ou de nível acima.
+    """
     wanted = title.casefold()
-    inside = False
+    level = None
     for _, line, fenced in _lines(text):
         heading = None if fenced else _HEADING.match(line)
         if heading:
-            if inside:
-                return False
-            inside = heading.group(1).casefold() == wanted
-        elif inside and line.strip():
+            depth = len(heading.group(1))
+            if level is not None and depth <= level:
+                level = None
+            if level is None and heading.group(2).casefold() == wanted:
+                level = depth
+        elif level is not None and line.strip():
             return True
     return False
 
@@ -130,8 +136,12 @@ def document_problems(root, rel):
             name = unquote(target.split("#", 1)[0])
             if not name:
                 continue
-            path = Path(folder, name).resolve()
-            if not _is_inside(root, path) or not path.exists():
+            try:
+                path = Path(folder, name).resolve()
+                exists = _is_inside(root, path) and path.exists()
+            except (ValueError, OSError):
+                exists = False
+            if not exists:
                 found.append(
                     f"{STANDING}{rel}:{number} aponta para {target}, que não existe nesta cópia. "
                     "Corrija o link ou crie o arquivo."

@@ -563,7 +563,7 @@ Não verificado por teste: o arquivo rodando no GitHub. Quem mostra é o `setup`
 
 **Interfaces** (em `_docs.py`):
 - `INSTRUCTIONS_MAX_LINES = 200`, `INSTRUCTIONS_MAX_BYTES = 16000` (A5).
-- `REQUIRED = {"README.md": ("Como rodar", "Onde está publicado", "Como desligar"), "docs/product.md": ("Propósito", "Para quem", "O que o produto nunca faz")}`. Seção presente: um título (`#` em qualquer nível) com esse texto, sem diferenciar maiúsculas, seguido de ao menos uma linha não vazia antes do próximo título.
+- `REQUIRED = {"README.md": ("Como rodar", "Onde está publicado", "Como desligar"), "docs/product.md": ("Propósito", "Para quem", "O que o produto nunca faz")}`. Seção presente: um título (`#` em qualquer nível) com esse texto, sem diferenciar maiúsculas, seguido de ao menos uma linha de texto (não vazia e que não é título) antes do próximo título de mesmo nível ou de nível acima. Subtítulos mais fundos e o texto deles contam como conteúdo da seção.
 - `problems(root) -> list[str]`:
   - `K-02 (fonte única)`: `CLAUDE.md` existe e suas linhas não vazias são só `@AGENTS.md`; `AGENTS.md` existe.
   - `K-03 (instruções dentro do orçamento)`: mede a soma do `AGENTS.md` com `scripts/checks/protocol.md` (o que não existir conta zero). A frase traz as linhas e os bytes medidos, os dois limites e quanto cabe ao projeto, e manda encurtar o `AGENTS.md`.

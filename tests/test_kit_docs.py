@@ -54,6 +54,10 @@ class FonteUnicaTest(DocsBase):
         (self.p / "CLAUDE.md").write_bytes(b"\r\n@AGENTS.md\r\n\r\n")
         self.assertConfere()
 
+    def test_claude_md_com_marca_de_ordem_de_bytes_e_so_o_import_confere(self):
+        (self.p / "CLAUDE.md").write_bytes(b"\xef\xbb\xbf@AGENTS.md\n")
+        self.assertConfere()
+
     def test_claude_md_ausente_ou_sem_agents_reprova(self):
         (self.p / "CLAUDE.md").unlink()
         self.assertReprova("K-02 (fonte única): ", "CLAUDE.md")
@@ -153,6 +157,25 @@ class SecoesTest(DocsBase):
                 "# R\n\n## Como rodar\n\nx\n\n## Onde está publicado\n\n```\n## Como desligar\n```\n\n## Como desligar\n\n")
         self.assertReprova("F-base-4 (como rodar e como desligar): ", "Como desligar")
 
+    def test_subtitulo_com_texto_sob_o_titulo_exigido_conta_como_conteudo(self):
+        escreve(self.p, "README.md", README_OK.replace("uv run x", "### Instalação\n\nuv sync"))
+        self.assertConfere()
+
+    def test_so_subtitulos_sem_texto_reprova(self):
+        escreve(self.p, "README.md", README_OK.replace("uv run x", "### Instalação\n\n#### Passo\n"))
+        r = self.assertReprova("F-base-4 (como rodar e como desligar): ", "Como rodar")
+        self.assertNotIn("Onde está publicado", r.stderr)
+
+    def test_titulo_de_mesmo_nivel_ou_acima_logo_em_seguida_reprova(self):
+        escreve(self.p, "README.md", README_OK.replace("uv run x\n", "").replace("## Onde", "## Onde", 1))
+        self.assertReprova("Como rodar")
+        escreve(self.p, "README.md", README_OK.replace("## Como rodar\n\nuv run x", "## Como rodar\n\n# Outro\n\nuv run x"))
+        self.assertReprova("Como rodar")
+
+    def test_subtitulo_mais_fundo_nao_encerra_a_secao_de_nivel_acima(self):
+        escreve(self.p, "README.md", "# Como rodar\n\n## Passo\n\nx\n\n# Onde está publicado\n\nx\n\n# Como desligar\n\nx\n")
+        self.assertConfere()
+
     def test_bloco_de_codigo_e_conteudo_da_secao(self):
         escreve(self.p, "README.md", README_OK.replace("uv run x", "```\nuv run x\n```"))
         self.assertConfere()
@@ -193,6 +216,11 @@ class LinksTest(DocsBase):
     def test_link_para_fora_da_copia_reprova(self):
         escreve(self.p, "docs/guia.md", "[a](../../x)\n")
         self.assertReprova("docs/guia.md:1 ", "../../x")
+
+    def test_alvo_com_byte_nulo_vira_problema_sem_traceback(self):
+        escreve(self.p, "docs/guia.md", "[x](a%00b.md)\n")
+        r = self.assertReprova("K-08 (documentação em pé): docs/guia.md:1 ")
+        self.assertNotIn("Traceback", r.stderr)
 
     def test_link_para_pasta_que_existe_passa(self):
         escreve(self.p, "README.md", README_OK + "\n[scripts](scripts/checks)\n")
