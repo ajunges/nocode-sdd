@@ -164,7 +164,7 @@ id = "F-base-4"
 nome = "como rodar e como desligar"
 exige = "O README diz como rodar, onde está publicado e como desligar"
 bloqueia_em = "rascunho"
-sensor = "inferencial"
+sensor = "computacional"
 
 [[regra]]
 id = "F-base-5"

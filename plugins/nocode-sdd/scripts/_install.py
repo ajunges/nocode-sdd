@@ -26,6 +26,7 @@ KIT_FILES = [
     ("checks/_lib.py", "scripts/checks/_lib.py", 0o644, "kit"),
     ("checks/_scan.py", "scripts/checks/_scan.py", 0o644, "kit"),
     ("checks/_profile.py", "scripts/checks/_profile.py", 0o644, "kit"),
+    ("checks/_docs.py", "scripts/checks/_docs.py", 0o644, "kit"),
     ("checks/protocol.md", "scripts/checks/protocol.md", 0o644, "kit"),
     ("checks/questions.toml", "scripts/checks/questions.toml", 0o644, "kit"),
     ("checks/rules.toml", "scripts/checks/rules.toml", 0o644, "kit"),

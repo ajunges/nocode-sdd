@@ -14,7 +14,10 @@ Sempre: scripts/check existe e chama scripts/checks/verify; em cada pasta de
 mudança, aberta ou arquivada, o registro de aprovações abre e nenhum arquivo de
 registro válido faltou ou mudou; o kit está íntegro (K-05: cada arquivo copiado confere
 com o carimbo scripts/checks/KIT.toml, as ligações dos hooks estão no settings.json e o
-AGENTS.md importa o protocolo); o perfil (docs/profile.toml) vale; nenhum arquivo do projeto traz segredo (F-base-1) nem
+AGENTS.md importa o protocolo); o CLAUDE.md só importa o AGENTS.md (K-02); as instruções
+(AGENTS.md mais o protocolo) cabem em 200 linhas e 16.000 bytes (K-03); o README e o
+docs/product.md têm as seções exigidas (F-base-4, K-08) e os links e os comandos scripts/
+citados nos .md da raiz e de docs/ existem (K-08); o perfil (docs/profile.toml) vale; nenhum arquivo do projeto traz segredo (F-base-1) nem
 texto oculto em arquivo de instrução (K-04); e os comandos de
 scripts/ que ainda são esqueleto (K-09), que avisam no estágio rascunho e bloqueiam a
 partir de piloto. Com --entrega (CI do pull request), também:
@@ -35,6 +38,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _docs as docs  # noqa: E402
 import _kit as kit  # noqa: E402
 import _lib as lib  # noqa: E402
 import _profile as prof  # noqa: E402
@@ -112,6 +116,7 @@ def main(args):
 
     problems.extend(f"projeto: {problem}" for problem in kit.problems(root))
     problems.extend(scan_problems(root))
+    problems.extend(f"projeto: {problem}" for problem in docs.problems(root))
 
     warnings = []
     problems.extend(profile_problems(root, warnings))

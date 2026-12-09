@@ -25,10 +25,10 @@ Vale sempre. Já está na seção 02; repetida aqui só com o estágio.
 
 | Regra | O que exige | Bloqueia a partir de | Sensor |
 |---|---|---|---|
-| F-base-1 (segredos fora do código) | Segredos em variáveis de ambiente ou cofre | rascunho | Inferencial; computacional na fase 4 |
+| F-base-1 (segredos fora do código) | Segredos em variáveis de ambiente ou cofre | rascunho | Inferencial; a varredura própria de padrões conhecidos é computacional desde a fase 4 (D6) |
 | F-base-2 (CI em todo pull request) | Verificações rodam a cada pull request e são exigidas para o merge | rascunho | Inferencial; a exigência para o merge vira computacional na fase 5 |
 | F-base-3 (acesso a dados negado por padrão) | Havendo banco acessível pela aplicação, o acesso é negado por padrão e liberado por regra explícita | rascunho | Inferencial |
-| F-base-4 (como rodar e como desligar) | O README diz como rodar, onde está publicado e como desligar | rascunho | Inferencial; computacional na fase 4 |
+| F-base-4 (como rodar e como desligar) | O README diz como rodar, onde está publicado e como desligar | rascunho | Computacional (as três seções do README existem e não estão vazias); se elas dizem a verdade é inferencial |
 | F-base-5 (perfil válido) | O perfil existe, é válido e não tem exceção vencida | rascunho | Computacional |
 
 ## F-priv (Dados pessoais)
