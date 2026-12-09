@@ -1,6 +1,7 @@
 """Testes das conferências de estrutura do `verify`: K-02, K-03, K-08 e F-base-4."""
 import sys
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 
@@ -167,9 +168,27 @@ class SecoesTest(DocsBase):
         self.assertNotIn("Onde está publicado", r.stderr)
 
     def test_titulo_de_mesmo_nivel_ou_acima_logo_em_seguida_reprova(self):
-        escreve(self.p, "README.md", README_OK.replace("uv run x\n", "").replace("## Onde", "## Onde", 1))
+        escreve(self.p, "README.md", README_OK.replace("uv run x\n", ""))
         self.assertReprova("Como rodar")
         escreve(self.p, "README.md", README_OK.replace("## Como rodar\n\nuv run x", "## Como rodar\n\n# Outro\n\nuv run x"))
+        self.assertReprova("Como rodar")
+
+    def test_titulo_ignora_o_que_vem_antes_da_primeira_letra_e_a_pontuacao_do_fim(self):
+        escreve(self.p, "README.md",
+                "# R\n\n## \U0001F680 Como rodar\n\nx\n\n## Onde está publicado\n\nx\n\n## Como desligar:\n\nx\n")
+        self.assertConfere()
+        escreve(self.p, "README.md",
+                "# R\n\n## \u2605 Como rodar  \n\nx\n\n## Onde está publicado!\n\nx\n\n## --- Como desligar ?!\n\nx\n")
+        self.assertConfere()
+
+    def test_titulo_e_comparado_em_forma_normalizada(self):
+        decomposto = unicodedata.normalize("NFD", "Onde está publicado")
+        self.assertNotEqual(decomposto, "Onde está publicado")
+        escreve(self.p, "README.md", README_OK.replace("Onde está publicado", decomposto))
+        self.assertConfere()
+
+    def test_titulo_que_so_parece_com_o_exigido_continua_reprovando(self):
+        escreve(self.p, "README.md", README_OK.replace("## Como rodar", "## Como rodar o projeto"))
         self.assertReprova("Como rodar")
 
     def test_subtitulo_mais_fundo_nao_encerra_a_secao_de_nivel_acima(self):
@@ -198,6 +217,9 @@ class LinksTest(DocsBase):
     def test_link_interno_quebrado_reprova_com_arquivo_e_linha(self):
         escreve(self.p, "docs/guia.md", "# Guia\n\nTexto\n[veja](nada.md)\n")
         self.assertReprova("projeto: K-08 (documentação em pé): docs/guia.md:4 ", "nada.md")
+        r = self.verify()
+        self.assertIn("que não existe nesta cópia. Corrija o link ou tire a citação.\n", r.stderr)
+        self.assertNotIn("crie o arquivo", r.stderr)
 
     def test_link_e_resolvido_a_partir_da_pasta_do_arquivo(self):
         escreve(self.p, "docs/outro.md", "# O\n")
@@ -249,6 +271,9 @@ class LinksTest(DocsBase):
     def test_comando_citado_que_nao_existe_reprova(self):
         escreve(self.p, "docs/guia.md", "Rode\n`scripts/deploy --agora` para publicar.\n")
         self.assertReprova("projeto: K-08 (documentação em pé): docs/guia.md:2 ", "scripts/deploy")
+        r = self.verify()
+        self.assertIn("`scripts/deploy`, que não existe. Corrija o nome ou tire a citação.\n", r.stderr)
+        self.assertNotIn("crie o arquivo", r.stderr)
 
     def test_comando_citado_que_existe_passa_com_argumentos(self):
         escreve(self.p, "docs/guia.md", "Rode `scripts/check --rapido` ou `scripts/checks/verify --entrega`.\n")

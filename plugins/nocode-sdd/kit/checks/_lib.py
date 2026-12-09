@@ -47,6 +47,8 @@ SENSITIVE = (
     ("docs/product.md", "a descrição do produto"),
     ("docs/profile.toml", "o perfil do projeto"),
     ("components.toml", "o registro dos componentes do projeto"),
+    (".gitleaks.toml", "a configuração da varredura de segredos"),
+    (".gitleaksignore", "a lista do que a varredura de segredos deixa passar"),
 )
 
 
@@ -89,9 +91,14 @@ def git_output(folder, *args):
 
 def project_files(root):
     """Caminhos (relativos à raiz) rastreados e os não rastreados que o .gitignore não exclui."""
-    listing = git_output(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
-    if listing is None:
+    # Sem `strip` (um nome pode começar ou terminar por espaço) e sem exigir UTF-8 (nome em outra codificação).
+    result = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        capture_output=True, env=git_env(), stdin=subprocess.DEVNULL,
+    )
+    if result.returncode != 0:
         raise OSError("o git não respondeu à lista de arquivos")
+    listing = result.stdout.decode("utf-8", errors="surrogateescape")
     return sorted(set(listing.split("\0")) - {""})
 
 

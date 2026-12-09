@@ -64,7 +64,8 @@ def pinned(root):
         if tool == "python" and with_uv_lock:
             continue
         first = next(_lines(_read(root / name)), None)
-        version = _version(first.split()[0]) if first else None
+        word = first.split()[0] if first else ""
+        version = _version(word.removeprefix("ruby-") if tool == "ruby" else word)
         if version:
             found.append((name, tool, version))
     for line in _lines(_read(root / TOOL_VERSIONS)):
@@ -82,8 +83,12 @@ def _env():
     """O ambiente do comando, sem a pasta do interpretador que roda o `verify`.
 
     O `uv run` põe o `python3` dele à frente do PATH; sem tirá-lo, a versão do Python
-    conferida seria a do `uv`, não a da máquina.
+    conferida seria a do `uv`, não a da máquina. Fora de um ambiente virtual não há
+    `python3` do `uv` para esconder, e tirar a pasta esconderia o `python3`, o `node` e o
+    `ruby` reais.
     """
+    if sys.prefix == sys.base_prefix:
+        return dict(os.environ)
     own = {os.path.realpath(Path(sys.executable).parent), os.path.realpath(Path(sys.prefix) / "bin")}
     path = os.pathsep.join(
         entry for entry in os.environ.get("PATH", "").split(os.pathsep)
@@ -112,8 +117,17 @@ def _components(version):
     return found.group(0).split(".") if found else []
 
 
-def findings(root):
-    """Uma frase por arquivo cuja versão fixada não é o começo da versão em uso."""
+WHAT_TO_DO = {
+    False: "Não troque a versão instalada nem o arquivo: avise o dono do projeto.",
+    True: "Faça a verificação automática usar a versão fixada, ou combine com o dono a troca do arquivo.",
+}
+
+
+def findings(root, delivery=False):
+    """Uma frase por arquivo cuja versão fixada não é o começo da versão em uso.
+
+    Cada frase termina com o que fazer: com `delivery` (CI), o que destrava a entrega; sem ele, o aviso.
+    """
     commands = {tool: command for _name, tool, command in PINS}
     used = {}
     problems = []
@@ -123,9 +137,9 @@ def findings(root):
         current = used[tool]
         head = f"K-11 (runtime na versão fixada): {name} fixa {tool} {version}, e"
         if current is None:
-            problems.append(f"{head} {tool} não foi encontrado nesta máquina.")
+            problems.append(f"{head} {tool} não foi encontrado nesta máquina. {WHAT_TO_DO[delivery]}")
             continue
         wanted = _components(version)
         if _components(current)[:len(wanted)] != wanted:
-            problems.append(f"{head} a versão em uso é {current}.")
+            problems.append(f"{head} a versão em uso é {current}. {WHAT_TO_DO[delivery]}")
     return problems

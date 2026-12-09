@@ -1,6 +1,8 @@
 """Testes da varredura de segredos (F-base-1) e de texto oculto (K-04)."""
 import importlib.machinery
 import importlib.util
+import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -29,7 +31,7 @@ EXEMPLOS = {
 MAIS_OPENAI = ("sk-" + "svcacct-" + "a" * 30, "sk-" + "admin-" + "a" * 30,
                "sk-" + "a" * 20 + "T3Blbk" + "FJ" + "a" * 20)
 MAIS_GITHUB = ("gh" + "o_" + "a" * 36, "github_" + "pat_" + "a" * 30)
-INVISIVEIS = ("\u202e", "\u200b", "\u2066", "\U000e0041", "\ufe01", "\x1b", "\u00ad", "\ufeff")
+INVISIVEIS = ("\u202e", "\u200b", "\u2066", "\U000e0041", "\ufe01", "\x1b", "\u00ad", "\ufeff", "\ue000")
 
 
 class ScanTest(unittest.TestCase):
@@ -76,6 +78,11 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(scan.hidden("\ufeffação ⚠\ufe0f 👨\u200d💻\n"), [])
         self.assertEqual(scan.hidden("a\u200db"), [(1, 2, "U+200D ZERO WIDTH JOINER")])
         self.assertEqual(scan.hidden("tab\there\r\nok"), [])
+
+    def test_emoji_de_tecla_passa_e_seletor_depois_de_letra_continua_apontado(self):
+        for tecla in "0123456789#*":
+            self.assertEqual(scan.hidden(f"{tecla}\ufe0f\u20e3\n"), [], tecla)
+        self.assertEqual([(l, c) for l, c, _ in scan.hidden("a\ufe0f")], [(1, 2)])
 
     def test_texto_oculto_so_e_procurado_em_arquivo_de_instrucao(self):
         conteudo = "a\u200bb\n".encode()
@@ -176,6 +183,33 @@ class VerifyScanTest(unittest.TestCase):
         git(self.p, "commit", "-m", "velho")
         (self.p / "velho.txt").unlink()
         self.assertEqual(run(self.p, "verify").returncode, 0)
+
+    def test_verify_aponta_segredo_em_arquivo_com_espaco_no_inicio_do_nome(self):
+        (self.p / " notas.txt").write_text(f"t = {EXEMPLOS['GitHub']}\n", encoding="utf-8")
+        resultado = run(self.p, "verify")
+        self.assertEqual(resultado.returncode, 1, resultado.stderr)
+        self.assertIn("F-base-1 (segredos fora do código):  notas.txt:1 parece trazer um segredo (GitHub)",
+                      resultado.stderr)
+
+    def test_nome_de_arquivo_que_nao_e_utf8_nao_gera_traceback(self):
+        nome = os.fsencode(self.p) + b"/" + b"ruim-\xff.txt"
+        try:
+            with open(nome, "wb") as arquivo:
+                arquivo.write(b"x\n")
+        except OSError as erro:
+            self.skipTest(f"o sistema de arquivos não aceita nome fora de UTF-8: {erro}")
+        resultado = run(self.p, "verify")
+        self.assertNotIn("Traceback", resultado.stderr)
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+    def test_verify_nao_le_pasta_de_pacotes_excluida_pelo_gitignore_do_modelo(self):
+        shutil.copy(KIT / "templates" / "gitignore", self.p / ".gitignore")
+        for pasta in ("node_modules", ".venv"):
+            (self.p / pasta / "pacote").mkdir(parents=True)
+            (self.p / pasta / "pacote" / "chave.pem").write_text("x\n", encoding="utf-8")
+            (self.p / pasta / "pacote" / "AGENTS.md").write_text("a\u200bb\n", encoding="utf-8")
+        resultado = run(self.p, "verify")
+        self.assertEqual((resultado.returncode, resultado.stderr), (0, ""))
 
     def test_verify_aponta_texto_oculto_em_instrucao(self):
         with (self.p / "AGENTS.md").open("a", encoding="utf-8") as f:

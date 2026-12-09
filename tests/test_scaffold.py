@@ -301,7 +301,7 @@ class ScaffoldTest(unittest.TestCase):
         self.assertRegex(env, r"GITLEAKS_VERSION: \"?\d+\.\d+\.\d+\"?")
         self.assertRegex(env, r"GITLEAKS_SHA256: \"?[0-9a-f]{64}\"?")
         self.assertEqual(len(re.findall(r"\d+\.\d+\.\d+", texto.split("\njobs:")[1])), 0)
-        self.assertLess(texto.index("sha256sum -c"), texto.index("gitleaks git"))
+        self.assertLess(texto.index("sha256sum -c"), texto.index("gitleaks\" git"))
 
     def test_varredura_do_ci_so_le_e_nao_usa_action_de_terceiro(self):
         texto = self.secrets_yml()
@@ -314,6 +314,23 @@ class ScaffoldTest(unittest.TestCase):
         self.assertTrue(blocos)
         for bloco in blocos:
             self.assertNotIn("${{", "".join(bloco))
+
+    def test_varredura_do_ci_nao_obedece_a_arquivos_do_pull_request(self):
+        texto = self.secrets_yml()
+        for trecho in ("--config", "persist-credentials: false", "fetch-depth: 0", "--exit-code 1",
+                       "--log-opts", "--retry 3", "--retry-all-errors", "--max-time 120", "useDefault = true",
+                       "$RUNNER_TEMP/gitleaks.toml"):
+            self.assertIn(trecho, texto)
+        self.assertNotIn("--gitleaks-ignore-path", texto)
+        self.assertIsNone(re.search(r"\s-i\s", texto))
+        self.assertIn("rm -f .gitleaksignore", texto)
+        self.assertLess(texto.index("rm -f .gitleaksignore"), texto.index("gitleaks\" git"))
+        self.assertLess(texto.index("sha256sum -c"), texto.index("tar "))
+        self.assertLess(texto.index("sha256sum -c"), texto.index("gitleaks\" git"))
+        for linha in texto.splitlines():
+            if linha.strip().startswith(("curl ", "tar ")) or "-o " in linha:
+                self.assertIn("$RUNNER_TEMP", linha, linha)
+        self.assertIn('"$RUNNER_TEMP/gitleaks" git', texto)
 
     def test_varredura_do_ci_nao_mostra_o_valor(self):
         self.assertIn("--redact", self.secrets_yml())

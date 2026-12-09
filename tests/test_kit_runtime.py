@@ -5,12 +5,16 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kit_helpers import make_project, run  # noqa: E402
+import _runtime as runtime  # noqa: E402
 
 K11 = "K-11 (runtime na versão fixada)"
+FAZER_AVISO = "Não troque a versão instalada nem o arquivo: avise o dono do projeto."
+FAZER_ENTREGA = "Faça a verificação automática usar a versão fixada, ou combine com o dono a troca do arquivo."
 
 
 class RuntimeBase(unittest.TestCase):
@@ -48,11 +52,11 @@ class RuntimeBase(unittest.TestCase):
     def assertAvisaNaMaquinaEBloqueiaNaEntrega(self, trecho):
         r = self.verify()
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn(f"AVISO: {K11}: {trecho}", r.stderr)
+        self.assertIn(f"AVISO: {K11}: {trecho} {FAZER_AVISO}\n", r.stderr)
         self.assertNotIn("projeto:", r.stderr)
         r = self.verify("--entrega")
         self.assertEqual(r.returncode, 1, r.stderr)
-        self.assertIn(f"projeto: {K11}: {trecho}", r.stderr)
+        self.assertIn(f"projeto: {K11}: {trecho} {FAZER_ENTREGA}\n", r.stderr)
 
 
 class RuntimeTest(RuntimeBase):
@@ -92,7 +96,7 @@ class RuntimeTest(RuntimeBase):
 
     def test_comando_que_demora_nao_trava_o_verify(self):
         self.pin(".nvmrc", "20\n")
-        self.fake("node", 'sleep 30')
+        self.fake("node", 'exec sleep 30')
         r = self.verify()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("node não foi encontrado nesta máquina", r.stderr)
@@ -148,6 +152,32 @@ class RuntimeTest(RuntimeBase):
             self.assertSilencio()
         self.pin(".tool-versions", "nodejs lts\nruby system\n")
         self.assertSilencio()
+
+    def test_ruby_version_no_formato_ruby_x_y_z_e_lido(self):
+        self.fake("ruby", 'echo "ruby 3.3.0"')
+        self.pin(".ruby-version", "ruby-3.2.2\n")
+        self.assertEqual(runtime.pinned(self.p), [(".ruby-version", "ruby", "3.2.2")])
+        self.assertAvisaNaMaquinaEBloqueiaNaEntrega(
+            ".ruby-version fixa ruby 3.2.2, e a versão em uso é 3.3.0.")
+        self.pin(".ruby-version", "ruby-3.3.0\n")
+        self.assertSilencio()
+
+
+class AmbienteTest(unittest.TestCase):
+    def path_sem_a_pasta_do_interprete(self, prefix, base_prefix):
+        propria = str(Path(os.path.realpath(sys.executable)).parent)
+        with mock.patch.dict(os.environ, {"PATH": os.pathsep.join([propria, "/outra/pasta"])}), \
+                mock.patch.object(runtime.sys, "prefix", prefix), \
+                mock.patch.object(runtime.sys, "base_prefix", base_prefix):
+            return propria, runtime._env()["PATH"].split(os.pathsep)
+
+    def test_fora_de_ambiente_virtual_o_path_fica_como_esta(self):
+        propria, path = self.path_sem_a_pasta_do_interprete("/usr/local", "/usr/local")
+        self.assertEqual(path, [propria, "/outra/pasta"])
+
+    def test_dentro_de_ambiente_virtual_a_pasta_do_interprete_sai_do_path(self):
+        propria, path = self.path_sem_a_pasta_do_interprete("/venv", "/usr/local")
+        self.assertEqual(path, ["/outra/pasta"])
 
 
 if __name__ == "__main__":

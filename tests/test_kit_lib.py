@@ -150,5 +150,25 @@ class KitLibTest(unittest.TestCase):
         self.assertFalse(marca.exists())
 
 
+class ProjectFilesTest(unittest.TestCase):
+    def test_nome_com_espaco_nas_pontas_e_preservado(self):
+        saida = subprocess.CompletedProcess([], 0, stdout=b" a.txt\0b.txt \0c.txt\0", stderr=b"")
+        with mock.patch.object(lib.subprocess, "run", return_value=saida):
+            self.assertEqual(lib.project_files("/x"), [" a.txt", "b.txt ", "c.txt"])
+
+    def test_nome_que_nao_e_utf8_vira_texto_sem_erro_e_volta_aos_bytes_originais(self):
+        saida = subprocess.CompletedProcess([], 0, stdout=b"ruim-\xff.txt\0ok.txt\0", stderr=b"")
+        with mock.patch.object(lib.subprocess, "run", return_value=saida):
+            nomes = lib.project_files("/x")
+        self.assertEqual(len(nomes), 2)
+        self.assertIn(b"ruim-\xff.txt", [os.fsencode(n) for n in nomes])
+
+    def test_git_que_falha_levanta_oserror(self):
+        saida = subprocess.CompletedProcess([], 128, stdout=b"", stderr=b"x")
+        with mock.patch.object(lib.subprocess, "run", return_value=saida):
+            with self.assertRaises(OSError):
+                lib.project_files("/x")
+
+
 if __name__ == "__main__":
     unittest.main()

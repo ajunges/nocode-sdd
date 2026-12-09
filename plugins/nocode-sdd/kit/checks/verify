@@ -125,7 +125,7 @@ def main(args):
     problems.extend(profile_problems(root, warnings))
 
     # K-11: na máquina o agente não troca a versão instalada, então só avisa; no CI reprova.
-    versions = runtime.findings(root)
+    versions = runtime.findings(root, delivery)
     if delivery:
         problems.extend(f"projeto: {found}" for found in versions)
     else:

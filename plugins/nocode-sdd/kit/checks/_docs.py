@@ -10,6 +10,7 @@ documentos existam (K-08). Os documentos de `changes/` ficam de fora.
 """
 import re
 import sys
+import unicodedata
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -67,13 +68,21 @@ def _lines(text):
                 fence = None
 
 
+def _key(title):
+    """O título para comparar: normalizado (NFC), sem diferenciar maiúsculas, sem o que vem antes da
+    primeira letra ou dígito (um emoji, por exemplo) e sem a pontuação e os espaços do fim."""
+    text = unicodedata.normalize("NFC", unicodedata.normalize("NFC", title).casefold())
+    letters = [i for i, char in enumerate(text) if char.isalnum()]
+    return text[letters[0]:letters[-1] + 1] if letters else ""
+
+
 def _has_section(text, title):
-    """Há um título com esse texto (qualquer nível, sem diferenciar maiúsculas) e uma linha de texto sob ele.
+    """Há um título com esse texto (qualquer nível; ver `_key`) e uma linha de texto sob ele.
 
     Subtítulos mais fundos e o texto deles contam como conteúdo; a seção acaba no próximo título de
     mesmo nível ou de nível acima.
     """
-    wanted = title.casefold()
+    wanted = _key(title)
     level = None
     for _, line, fenced in _lines(text):
         heading = None if fenced else _HEADING.match(line)
@@ -81,7 +90,7 @@ def _has_section(text, title):
             depth = len(heading.group(1))
             if level is not None and depth <= level:
                 level = None
-            if level is None and heading.group(2).casefold() == wanted:
+            if level is None and _key(heading.group(2)) == wanted:
                 level = depth
         elif level is not None and line.strip():
             return True
@@ -127,7 +136,7 @@ def document_problems(root, rel):
                 if not (root / command).exists():
                     found.append(
                         f"{STANDING}{rel}:{number} cita `{command}`, que não existe. "
-                        "Corrija o nome ou crie o arquivo."
+                        "Corrija o nome ou tire a citação."
                     )
         for link in _LINK.finditer(_CODE_SPAN.sub(" ", line)):
             target = link.group(1)
@@ -144,7 +153,7 @@ def document_problems(root, rel):
             if not exists:
                 found.append(
                     f"{STANDING}{rel}:{number} aponta para {target}, que não existe nesta cópia. "
-                    "Corrija o link ou crie o arquivo."
+                    "Corrija o link ou tire a citação."
                 )
     return found
 

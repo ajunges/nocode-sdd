@@ -42,7 +42,7 @@ class ConfirmRuleTest(unittest.TestCase):
         for rel in ("AGENTS.md", "CLAUDE.md", ".claude/settings.json", "scripts/check",
                     "scripts/checks/pretool", ".githooks/pre-commit",
                     ".github/workflows/pr.yml", "docs/product.md", "docs/profile.toml",
-                    "components.toml"):
+                    "components.toml", ".gitleaks.toml", ".gitleaksignore"):
             decisao, motivo = pretool(p, "Edit", {"file_path": str(p / rel)})
             self.assertEqual(decisao, "ask", rel)
             self.assertIn(rel, motivo)

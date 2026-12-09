@@ -80,7 +80,7 @@ Na aprovação, o autor autorizou para esta fase: commit por tarefa, envio e abe
 
 **Alternativas descartadas.** Não entrar (a primeira versão deste plano). Deixar para a fase 5.
 
-**Custo aceito.** A detecção no CI é tardia: o segredo já está no GitHub, numa branch. Código de terceiro roda em todo pull request, com versão e hash fixos e só permissão de leitura. Haverá falsos positivos; a saída é o marcador `gitleaks:allow`, que o verificador lista em "Riscos". A versão do gitleaks precisa ser renovada por atualização do kit.
+**Custo aceito.** A detecção no CI é tardia: o segredo já está no GitHub, numa branch. Código de terceiro roda em todo pull request, com versão e hash fixos e só permissão de leitura. Haverá falsos positivos; a saída é o marcador `gitleaks:allow`, que o verificador lista em "Riscos". A versão do gitleaks precisa ser renovada por atualização do kit. A varredura do CI não obedece a `.gitleaks.toml` nem a `.gitleaksignore` do próprio projeto (senão um pull request desligaria a varredura que o confere), e os dois são arquivos de regras, que pedem confirmação para serem gravados: a única saída para um falso positivo é o marcador na linha. Segredo que só o gitleaks reconhece e que ficou num commit anterior da branch não tem marcador que resolva: o valor é trocado e a branch é refeita com um commit só (Tarefa 13).
 
 ### A5. Tamanho das instruções (K-03)
 
@@ -528,7 +528,8 @@ Os testes do guard de segredos (`test_kit_guard_secrets.py`) continuam passando 
 - `.github/workflows/secrets.yml` (classe `kit`, D28), com o aviso de licença nas primeiras linhas:
   - Nome `segredos`. Roda em `pull_request` e em `push` para a `main`. `permissions: contents: read`. Um job, em `ubuntu-latest`.
   - A versão do gitleaks e o hash SHA-256 do arquivo `gitleaks_<versão>_linux_x64.tar.gz` ficam num bloco `env:` no topo, e em nenhum outro lugar. São os da versão estável mais recente no dia da implementação, com o hash tirado do arquivo de somas da própria publicação.
-  - Passos: `actions/checkout`, na mesma versão do `pr.yml`, com `fetch-depth: 0`; baixar o arquivo da página de publicações do gitleaks, conferir com `sha256sum -c` e só então extrair; rodar `gitleaks git --redact --no-banner --exit-code 1` com `--log-opts` limitando ao que a entrega acrescenta.
+  - Passos: `actions/checkout`, na mesma versão do `pr.yml`, com `fetch-depth: 0` e `persist-credentials: false`; baixar o arquivo da página de publicações do gitleaks para a pasta temporária do executor (`$RUNNER_TEMP`), com retentativa e limite de tempo, conferir com `sha256sum -c` e só então extrair ali; rodar `gitleaks git --redact --no-banner --exit-code 1` com `--log-opts` limitando ao que a entrega acrescenta.
+  - A varredura não obedece a arquivos do próprio pull request (achado da revisão do PR B): roda com `--config` apontando para um arquivo gravado na pasta temporária (só `[extend]` com `useDefault = true`), para que um `.gitleaks.toml` do projeto não valha; e, antes de varrer, apaga o `.gitleaksignore` da raiz da cópia do CI, que é descartável. A opção `-i` não serve para isso: medido com o gitleaks 8.30.1, ele continua lendo o `.gitleaksignore` da pasta varrida mesmo com `-i` apontando para outro lugar.
   - O intervalo vai por variável de ambiente, nunca interpolado no texto do comando: em pull request, `origin/<branch de destino>..HEAD`; em `push`, `<commit anterior>..<commit novo>`; se o commit anterior vier zerado (primeiro envio), varre o histórico inteiro.
 - O `scaffold` passa a gerar o arquivo; ele entra no carimbo como os demais da classe `kit`.
 
@@ -609,7 +610,7 @@ Em `tests/test_kit_profile_catalog.py`, o conjunto das regras conferidas por scr
 - `PINS`: arquivo, ferramenta e comando. `.nvmrc` e `.node-version` (`node --version`); `.python-version` (`python3 --version`), ignorado quando há `uv.lock`; `.ruby-version` (`ruby --version`); e as linhas `nodejs`, `python` e `ruby` de `.tool-versions`.
 - `pinned(root) -> list[tuple[str, str, str]]`: arquivo, ferramenta e versão fixada. Versão que não começa por dígito, depois de tirar um `v` inicial (`lts/iron`, `system`), fica fora.
 - `in_use(command: list[str]) -> str | None`: a primeira sequência `\d+(\.\d+)*` da saída, com limite de 5 segundos; `None` se o comando não existe ou falha.
-- `findings(root) -> list[str]`: confere quando os componentes da versão fixada são o começo dos da versão em uso (`22` aceita `22.3.0`; `3.14` aceita `3.14.6`). Frases: `K-11 (runtime na versão fixada): <arquivo> fixa <ferramenta> <versão>, e a versão em uso é <versão>.` e `...e <ferramenta> não foi encontrado nesta máquina.`
+- `findings(root) -> list[str]`: confere quando os componentes da versão fixada são o começo dos da versão em uso (`22` aceita `22.3.0`; `3.14` aceita `3.14.6`). Frases: `K-11 (runtime na versão fixada): <arquivo> fixa <ferramenta> <versão>, e a versão em uso é <versão>.` e `...e <ferramenta> não foi encontrado nesta máquina.`, cada uma seguida do que fazer (texto provisório). Na máquina: `Não troque a versão instalada nem o arquivo: avise o dono do projeto.` Na entrega: `Faça a verificação automática usar a versão fixada, ou combine com o dono a troca do arquivo.`
 - `verify`: sem `--entrega`, cada achado sai como `AVISO:` e não muda a saída; com `--entrega`, é problema (A6).
 
 - [ ] **Passo 1: escrever os testes que falham.** O `node` de teste é um script numa pasta posta à frente do `PATH`.
@@ -639,7 +640,7 @@ def test_versao_que_nao_e_numero_e_projeto_sem_arquivo_nao_dizem_nada(self):   #
 
 **Interfaces:**
 - `.githooks/pre-commit` (classe `kit`, executável): `sh`, com o aviso de licença, e uma linha que roda `scripts/checks/guard precommit` a partir da pasta do próprio hook.
-- `scripts/checks/precommit`: saída 0 ou 2, problemas no erro padrão. Lê os caminhos preparados (`git diff --cached --name-only -z --diff-filter=ACMR`) e o conteúdo de cada um no índice (`git show :<caminho>`), com `lib.git_env(keep_index=True)`; passa tudo a `scan.problems`. Depois, se houver gitleaks, roda `gitleaks git --pre-commit --staged --redact --no-banner --exit-code 3` na raiz da cópia, com o ambiente do hook intacto: saída 3 é problema; outra saída diferente de 0 vira aviso e não barra. `NOCODE_SDD_GITLEAKS` troca o executável; vazia, desliga.
+- `scripts/checks/precommit`: saída 0 ou 2, problemas no erro padrão. Lê os caminhos preparados (`git diff --cached --name-only -z --diff-filter=ACMR`) e o conteúdo de cada um no índice (`git show :<caminho>`), com `lib.git_env(keep_index=True)`; passa tudo a `scan.problems`. Depois, se houver gitleaks, roda `gitleaks git --pre-commit --staged --redact --no-banner --exit-code 3` na raiz da cópia, com o ambiente do hook intacto e com `--config` para um arquivo temporário só com `[extend]` e `useDefault = true`, para não obedecer a um `.gitleaks.toml` do projeto. Na máquina, um `.gitleaksignore` do projeto continua valendo para o gitleaks do hook (não há como desligá-lo sem mexer nos arquivos da pessoa); ele é arquivo de regras, pede confirmação para ser gravado, e o CI o desconsidera: saída 3 é problema; outra saída diferente de 0 vira aviso e não barra. `NOCODE_SDD_GITLEAKS` troca o executável; vazia, desliga.
 - `lib.hooks_state(root) -> str`: `"sem-hooks"` (a cópia não tem `.githooks/pre-commit`), `"ligados"` (`core.hooksPath`, resolvido a partir da raiz da cópia, é a pasta `.githooks` dela), `"desligados"` (sem valor) ou `"outro:<valor>"`.
 - `start`: antes de olhar a branch e o remoto, se a pasta principal está `"desligados"`, roda `git config core.hooksPath .githooks`. Continua sem falar (D10).
 - `stop`: antes de rodar `scripts/check`, se o estado da cópia é `"desligados"` ou `"outro:..."`, bloqueia com `K-10 (hooks ligados): ...`, dizendo o comando que liga ou o valor encontrado.
@@ -1010,6 +1011,7 @@ Não verificado por teste: o aviso na tela do aplicativo, com a frase, numa sess
   10. **Entregar.** Commit, `git push`, `gh pr create`, espera da verificação, `gh pr merge --squash` e atualização da pasta principal, com o texto do passo 10 do `profile`. Nunca mescle com verificação vermelha.
   11. **Encerrar.** Diga o que passou a valer, e peça uma sessão nova na pasta do projeto.
 - `pretool`: a frase do aviso de arquivo de regras usa `KIT_CHANGE = "numa atualização das proteções"` quando a branch começa por `kit/`, como já usa a frase própria na branch de perfil.
+- Skills `change` (arquivo `entrega.md`), `profile` e `update`, no passo da espera da verificação: quando a verificação de segredos do pull request reprovar por um valor que já foi tirado dos arquivos (ele ficou num commit anterior da branch), o caminho é dizer ao dono que o valor precisa ser trocado, porque já foi enviado ao GitHub; depois refazer a branch a partir de `origin/main` com um commit só, com o conteúdo atual, e enviá-la de novo com `git push --force-with-lease`. Nunca criar `.gitleaks.toml` nem `.gitleaksignore` para fazer a verificação passar (texto provisório; decisão do controlador na revisão do PR B, a confirmar com o autor no relato da fase).
 - Skill `status`, passo 2: também `"${CLAUDE_PLUGIN_ROOT}/scripts/kit-update" plan --dest <pasta>`; saída diferente de `Nada muda.` é "há atualização das proteções para este projeto".
 - `reviewer`: linha com `gitleaks:allow` acrescentada pela mudança entra em `## Riscos`, com o arquivo (D6).
 
@@ -1030,6 +1032,9 @@ def test_update_grava_o_settings_pela_ferramenta_de_arquivos(self):       # sem 
 def test_update_desfaz_so_dentro_da_copia_quando_uma_confirmacao_seguinte_e_negada(self):
 def test_update_trata_agents_alterado_e_verificacao_nova_que_reprova(self):
 def test_update_nunca_mescla_com_verificacao_vermelha(self):
+def test_skills_de_entrega_dizem_o_que_fazer_com_segredo_em_commit_anterior(self):
+    # change/entrega.md, profile e update: trocar o valor, refazer a branch com um commit só,
+    # `--force-with-lease`; nunca `.gitleaks.toml` nem `.gitleaksignore`
 def test_status_diz_quando_ha_atualizacao_das_protecoes(self):
 def test_profile_aponta_o_update_para_projeto_sem_o_comando(self):
 def test_reviewer_lista_o_marcador_de_segredo_em_riscos(self):

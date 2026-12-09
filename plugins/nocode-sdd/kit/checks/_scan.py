@@ -73,6 +73,8 @@ def _is_hidden(char: str, before: str, first: bool) -> bool:
         return False
     if char in "\t\n\r":
         return False
+    if char == "\ufe0f" and before != "" and before in "0123456789#*":
+        return False
     if char in "\ufe0f\u200d" and (before == "\ufe0f" or (before != "" and unicodedata.category(before).startswith("S"))):
         return False
     if 0xFE00 <= code <= 0xFE0F or 0xE0100 <= code <= 0xE01EF or 0x180B <= code <= 0x180D:
