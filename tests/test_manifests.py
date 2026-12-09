@@ -139,7 +139,7 @@ class KitLicenseTest(unittest.TestCase):
     def test_arquivos_copiados_do_kit_trazem_o_aviso_de_licenca(self):
         # Só entram as pastas e arquivos que já existem; os demais chegam em tarefas posteriores.
         copiados = [
-            f for d in ("checks", "commands") if (KIT / d).is_dir()
+            f for d in ("checks", "commands", "workflows") if (KIT / d).is_dir()
             for f in (KIT / d).iterdir() if f.is_file()
         ]
         template = KIT / "templates" / "pr.yml"

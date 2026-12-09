@@ -47,7 +47,10 @@ COPIADOS = {
     "scripts/checks/rules.toml": ("checks/rules.toml", False),
     **{f"scripts/checks/{n}": (f"checks/{n}", True)
        for n in ("guard", "pretool", "stop", "start", "approve", "freeze", "archive", "verify", "profile")},
+    ".github/workflows/secrets.yml": ("workflows/secrets.yml", False),
 }
+# Cópia pura (classe `kit`) fora de scripts/checks/: destinos listados um a um.
+KIT_FORA_DE_CHECKS = {".github/workflows/secrets.yml"}
 
 
 class ScaffoldTest(unittest.TestCase):
@@ -279,6 +282,40 @@ class ScaffoldTest(unittest.TestCase):
             ["scripts/check", "scripts/test", "scripts/accept", "scripts/build",
              "scripts/checks/verify --entrega"])
 
+    def secrets_yml(self):
+        self.gera()
+        return (self.dest / ".github/workflows/secrets.yml").read_text(encoding="utf-8")
+
+    def test_projeto_gerado_traz_a_varredura_de_segredos_do_ci(self):
+        texto = self.secrets_yml()
+        self.assertEqual(texto.encode("utf-8"), (KIT / "workflows/secrets.yml").read_bytes())
+        carimbo = tomllib.loads((self.dest / CARIMBO).read_text(encoding="utf-8"))
+        self.assertIn(".github/workflows/secrets.yml", json.dumps(carimbo))
+        self.assertIn("name: segredos", texto)
+
+    def test_varredura_do_ci_tem_versao_e_hash_fixos_e_confere_antes_de_rodar(self):
+        texto = self.secrets_yml()
+        env = texto.split("\njobs:")[0]
+        self.assertRegex(env, r"GITLEAKS_VERSION: \"?\d+\.\d+\.\d+\"?")
+        self.assertRegex(env, r"GITLEAKS_SHA256: \"?[0-9a-f]{64}\"?")
+        self.assertEqual(len(re.findall(r"\d+\.\d+\.\d+", texto.split("\njobs:")[1])), 0)
+        self.assertLess(texto.index("sha256sum -c"), texto.index("gitleaks git"))
+
+    def test_varredura_do_ci_so_le_e_nao_usa_action_de_terceiro(self):
+        texto = self.secrets_yml()
+        self.assertIn("contents: read", texto)
+        usos = re.findall(r"uses: (\S+)", texto)
+        self.assertTrue(usos)
+        for uso in usos:
+            self.assertTrue(uso.startswith("actions/checkout@"), uso)
+        blocos = re.findall(r"run: \|\n((?:[ ]{10,}.*\n|\n)+)|run: (.+)", texto)
+        self.assertTrue(blocos)
+        for bloco in blocos:
+            self.assertNotIn("${{", "".join(bloco))
+
+    def test_varredura_do_ci_nao_mostra_o_valor(self):
+        self.assertIn("--redact", self.secrets_yml())
+
     def test_recusa_destino_que_e_um_arquivo(self):
         self.dest.write_text("x", encoding="utf-8")
         r = scaffold(self.dest, ANSWERS)
@@ -339,14 +376,15 @@ class ScaffoldTest(unittest.TestCase):
         fontes = [origem for origem, _, _, _ in install.KIT_FILES]
         existentes = {
             f.relative_to(KIT).as_posix()
-            for d in ("checks", "commands", "templates") for f in (KIT / d).rglob("*")
+            for d in ("checks", "commands", "templates", "workflows") for f in (KIT / d).rglob("*")
             if f.is_file() and "__pycache__" not in f.parts
         }
         self.assertEqual(len(fontes), len(set(fontes)))
         self.assertEqual(set(fontes), existentes)
         self.assertEqual({classe for _, _, _, classe in install.KIT_FILES}, {"kit", "modelo"})
         for origem, destino, _, classe in install.KIT_FILES:
-            self.assertEqual(classe == "kit", destino.startswith("scripts/checks/"), destino)
+            copia_pura = destino.startswith("scripts/checks/") or destino in KIT_FORA_DE_CHECKS
+            self.assertEqual(classe == "kit", copia_pura, destino)
 
     def test_projeto_gerado_passa_no_proprio_check_com_o_aviso_da_k09(self):
         self.gera()
