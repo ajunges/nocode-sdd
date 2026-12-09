@@ -66,6 +66,11 @@ class SkillsTest(unittest.TestCase):
             for plugin in re.findall(r"\b([a-z][a-z0-9-]+):[a-z][a-z0-9-]+\b", texto):
                 self.assertIn(plugin, ("superpowers", "nocode-sdd"), path.name)
 
+    def test_reviewer_le_as_regras_no_protocolo_do_projeto(self):
+        texto = (AGENTS_DIR / "reviewer.md").read_text(encoding="utf-8")
+        self.assertIn("`scripts/checks/protocol.md` (regras R-01 a R-12", texto)
+        self.assertIn("em projeto que ainda não tem esse arquivo, o `AGENTS.md`", texto)
+
     def test_reviewer_declara_ferramentas_e_o_formato_do_relatorio(self):
         path = AGENTS_DIR / "reviewer.md"
         campos = frontmatter(path)

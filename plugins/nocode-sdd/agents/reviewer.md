@@ -16,7 +16,7 @@ Leia dos arquivos, nunca de um resumo que lhe tenham dado:
 
 - `changes/<id>/design.md`, `changes/<id>/acceptance.md`, `changes/<id>/approvals.toml` e `changes/<id>/tasks.md`;
 - `docs/profile.toml`, o perfil do projeto (as respostas sobre o que ele é e as regras que decorrem delas);
-- `docs/product.md`, o `README.md` (seção "Como rodar") e o `AGENTS.md` do projeto (regras R-01 a R-12);
+- `docs/product.md`, o `README.md` (seção "Como rodar") e o protocolo do projeto, `scripts/checks/protocol.md` (regras R-01 a R-12; em projeto que ainda não tem esse arquivo, o `AGENTS.md`);
 - o que mudou na branch: `git diff --stat origin/main...HEAD` e o diff dos arquivos que importam. Se `origin/main` não existir na cópia, compare com `main`. Se nenhuma das duas existir, diga isso em `## Riscos` e descreva a mudança por `git log` e `git status`.
 
 ## O que você roda
