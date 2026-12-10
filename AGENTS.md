@@ -25,5 +25,5 @@ Estado: fases 0, 1, 2 e 3 concluídas; a fase 2 foi demonstrada em 2026-12-06 (A
 - O superpowers é a única dependência de plugin, declarada sem faixa de versão. Não cite outros plugins nem servidores MCP em skills.
 - Licença MIT em tudo. Todo arquivo de `kit/` que é copiado para projetos gerados começa com a linha `SPDX-License-Identifier: MIT` e o aviso de copyright. Motivo: o aviso precisa acompanhar o arquivo para que o projeto gerado cumpra a licença sem esforço.
 - Material de desenvolvimento fica fora de `plugins/nocode-sdd/`. Motivo: agentes leem como instrução o que encontram dentro de um plugin.
-- Mensagens de commit em pt-BR, sem linha `Co-Authored-By`. Não faça commit nem push sem pedido explícito.
+- Mensagens de commit em pt-BR. Não faça commit nem push sem pedido explícito.
 - Repositório público: nada de dados pessoais ou profissionais, caminhos absolutos ou segredos.
