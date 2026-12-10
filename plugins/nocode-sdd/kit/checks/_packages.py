@@ -304,10 +304,13 @@ def _pip_install(args: list[str], values=_PIP_VALUE):
     return _names("pypi", positionals) + remote, requirement or editable or local
 
 
-def _uv_run_syncs(args: list[str]) -> bool:
-    """`uv run` (sem `--no-sync`, `--frozen`, `--no-project` nem `--script`) sincroniza o ambiente
-    com o `pyproject.toml` antes de rodar o comando."""
-    run = False
+def _uv_run_scan(args: list[str]) -> tuple[bool, bool, int]:
+    """Lê as opções do próprio `uv run`: (é `uv run`?, sincroniza?, onde elas terminam).
+
+    Sincroniza o ambiente com o `pyproject.toml` antes de rodar o comando, a não ser com
+    `--no-sync`, `--frozen`, `--no-project` ou `--script`. As opções terminam no comando que
+    `uv run` roda (ou em `--`): o que vem depois é do programa rodado, não do `uv`."""
+    run = skipped = False
     i = 0
     while i < len(args):
         token = args[i]
@@ -316,17 +319,21 @@ def _uv_run_syncs(args: list[str]) -> bool:
         if token.startswith("-") and len(token) > 1:
             option, equals, _ = token.partition("=")
             if option in _UV_RUN_SKIPS:
-                return False
+                skipped = True
             if option in _UV_VALUE and not equals:
                 i += 1
         elif not run:
             if token != "run":
-                return False
+                return False, False, len(args)
             run = True
         else:
             break  # o comando que `uv run` roda; o que vem depois é dele
         i += 1
-    return run
+    return run, run and not skipped, min(i, len(args))
+
+
+def _uv_run_syncs(args: list[str]) -> bool:
+    return _uv_run_scan(args)[1]
 
 
 def _python_command(program: str, args: list[str]):
@@ -412,7 +419,11 @@ def _commands(command: str):
         elif program in ("pip", "python", "uv", "uvx", "pipx", "poetry"):
             names, bare = _python_command(program, args)
             if names or bare:
-                names = names + _mirrors("pypi", args, _PY_MIRRORS | ({"--git"} if program == "uv" else set()))
+                own = args
+                if program == "uv":  # em `uv run`, só as opções do próprio `uv run`
+                    is_run, _, end = _uv_run_scan(args)
+                    own = args[:end] if is_run else args
+                names = names + _mirrors("pypi", own, _PY_MIRRORS | ({"--git"} if program == "uv" else set()))
             yield names, "uv-run" if bare == "uv-run" else "pypi" if bare else None
         elif program in _OTHER_COMMANDS:
             yield _other_command(program, args)[0], None
@@ -748,6 +759,7 @@ def _lookup(items: list[tuple[str, str]]) -> dict[tuple[str, str], tuple[str, da
         done, pending = wait(futures, timeout=max(0.0, deadline - time.monotonic()))
     except (RuntimeError, OSError):  # sem como criar a thread
         pool.shutdown(wait=False, cancel_futures=True)
+        LEFTOVER = True  # pode haver consulta já submetida
         return results
     for future in done:
         try:
@@ -755,7 +767,7 @@ def _lookup(items: list[tuple[str, str]]) -> dict[tuple[str, str], tuple[str, da
         except Exception:
             pass
     pool.shutdown(wait=False, cancel_futures=True)
-    LEFTOVER = any(future.running() for future in pending)
+    LEFTOVER = any(not future.done() for future in pending)  # cancelada conta como terminada
     return results
 
 

@@ -624,12 +624,32 @@ class ParallelTest(PackagesBase):
         self.assertIn("Não consegui conferir lento no registro oficial.", motivo)
         self.assertIn("Existem no registro oficial há mais de 90 dias: rapido, outro.", motivo)
         self.assertTrue(pk.LEFTOVER)
+        pk.LEFTOVER = False
         solta.set()
         fim = time.monotonic() + 5
         while any(t.name.startswith("ThreadPoolExecutor") for t in threading.enumerate()) \
                 and time.monotonic() < fim:
             time.sleep(0.05)
         self.assertFalse([t for t in threading.enumerate() if t.name.startswith("ThreadPoolExecutor")])
+
+    def test_consulta_pendente_que_nao_esta_rodando_nem_terminou_marca_sobra(self):
+        from concurrent.futures import Future
+        parada = Future()  # nem rodando nem terminada: a thread a pegou da fila depois do `wait`
+        self.addCleanup(setattr, pk, "LEFTOVER", False)
+        pool = mock.MagicMock()
+        pool.submit.side_effect = [parada, Future()]
+        with mock.patch("concurrent.futures.ThreadPoolExecutor", return_value=pool), \
+                mock.patch("concurrent.futures.wait", side_effect=lambda fs, timeout=None: (set(), set(fs))):
+            pk._lookup([("npm", "a"), ("npm", "b")])
+        self.assertIs(pk.LEFTOVER, True)
+
+    def test_falha_ao_criar_a_thread_marca_sobra(self):
+        self.addCleanup(setattr, pk, "LEFTOVER", False)
+        pool = mock.MagicMock()
+        pool.submit.side_effect = RuntimeError("sem thread")
+        with mock.patch("concurrent.futures.ThreadPoolExecutor", return_value=pool):
+            pk._lookup([("npm", "a"), ("npm", "b")])
+        self.assertIs(pk.LEFTOVER, True)
 
     def test_erro_dentro_da_consulta_vira_nao_conferido(self):
         def consulta(ecossistema, nome, limite=None):
@@ -842,6 +862,21 @@ class PackageRuleTest(PackagesBase):
         for comando in ("uv run --no-sync pytest", "uv run --frozen pytest",
                         "uv run --no-project pytest", "uv run --script x.py"):
             self.assertEqual(self.bash(comando), (None, ""), comando)
+
+    def test_opcao_do_programa_rodado_pelo_uv_run_nao_e_opcao_de_instalacao(self):
+        comandos = ("uv run python -i x.py", "uv run sed -i s/a/b/ f.txt", "uv run pytest --index foo")
+        for comando in comandos:  # sem pyproject.toml
+            self.assertEqual(self.bash(comando), (None, ""), comando)
+            self.assertIsNone(pk.check(self.p, comando), comando)
+        self._pyproject(ANTIGO)
+        (self.p / "uv.lock").write_text(f'[[package]]\nname = "{ANTIGO}"\n', encoding="utf-8")
+        for comando in comandos:  # projeto com tudo no uv.lock
+            self.assertEqual(self.bash(comando), (None, ""), comando)
+
+    def test_opcao_do_proprio_uv_run_continua_contando(self):
+        decisao, motivo = self.bash("uv run --index https://outro.invalid/ pytest")
+        self.assertEqual(decisao, "ask")
+        self.assertIn("https://outro.invalid/, que vem de fora do registro oficial", motivo)
 
     def test_atualizacao_com_dependencia_nova_no_manifesto_pede_confirmacao(self):
         self.commit(**{"package.json": json.dumps({"dependencies": {}})})

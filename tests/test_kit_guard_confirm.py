@@ -289,6 +289,12 @@ class ConfirmRuleTest(unittest.TestCase):
     def test_comando_que_so_fala_de_aprovar_nao_decide(self):
         self.assertIsNone(pretool(self.p, "Bash", {"command": "echo aprovar"})[0])
 
+    def test_opcao_do_programa_rodado_pelo_uv_run_nao_pede_nem_nega(self):
+        for comando in ("uv run python -i x.py", "uv run sed -i s/a/b/ f.txt", "uv run pytest --index foo"):
+            for modo in ("default", "dontAsk"):
+                self.assertEqual(pretool(self.p, "Bash", {"command": comando}, mode=modo),
+                                 (None, ""), (comando, modo))
+
     def test_modos_sem_aviso_negam_em_vez_de_pedir(self):
         p = self.p
         for modo in ("bypassPermissions", "dontAsk"):
