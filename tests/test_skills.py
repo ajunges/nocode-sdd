@@ -1150,27 +1150,29 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("por entregar", passos[4][passos[4].index("**Retomar.**"):])
         self.assertIn("a próxima vez", passos[10][passos[10].index("desistir"):])
 
-    def test_update_confere_onde_esta_antes_de_gravar_e_antes_de_cada_desfazer(self):
+    def test_update_confere_onde_esta_uma_vez_e_cita_antes_de_gravar_entregar_e_desfazer(self):
         passos = self.passos_do_update()
-        confere = ("git rev-parse --show-toplevel", "git branch --show-current")
-        passo7 = passos[7]
-        for c in confere:
-            self.assertLess(passo7.index(c), passo7.index("kit-update\" apply"))
-        self.assertIn("`kit/`", passo7)
-        self.assertIn("não rode o comando", passo7)
-        self.assertIn("a atualização não foi aplicada", passo7)
-        for n in (7, 8, 9):
+        regras = self.texto_do_update().split("\n## 1. ", 1)[0]
+        conferencia = regras[regras.index("Conferência de lugar"):]
+        conferencia = conferencia[:conferencia.index("\n- ")] if "\n- " in conferencia else conferencia
+        for trecho in ("git rev-parse --show-toplevel", "git branch --show-current", "`kit/`", "não rode o comando",
+                       "a atualização não foi aplicada", "`git restore .`", "`git clean -fd`", "`git add -A`"):
+            self.assertIn(trecho, conferencia)
+        for n, comando in ((7, 'kit-update" apply'), (8, "git restore ."), (9, "git restore ."), (10, "git add -A")):
             passo = passos[n]
-            desfaz = passo.index("git restore .")
-            self.assertIn("git rev-parse --show-toplevel", passo[:desfaz], n)
-            self.assertIn("git branch --show-current", passo[:desfaz], n)
+            self.assertIn("conferência de lugar", passo, n)
+            self.assertLess(passo.index("conferência de lugar"), passo.index(comando), n)
+        self.assertNotIn("git rev-parse --show-toplevel", passos[7].replace(conferencia, ""))
 
     def test_update_para_quando_o_plugin_carregado_e_mais_velho_que_o_instalado(self):
         passo2 = self.passos_do_update()[2]
         depois = passo2[passo2.index("claude plugin update"):]
         self.assertIn("claude plugin list --json", depois)
         self.assertIn('"${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json"', depois)
-        self.assertIn("diferente", depois)
+        self.assertIn("mais velha", depois)
+        self.assertIn("mais nova", depois)
+        self.assertIn("pasta de desenvolvimento", depois)
+        self.assertNotIn("diferente", depois)
         self.assertIn("sessão nova", depois)
         self.assertIn("pare", depois)
         self.assertLess(depois.index("plugin.json"), depois.index("sessão nova"))
@@ -1245,13 +1247,94 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("começar por `Nada muda.`", status2)
         self.assertIn("Arquivos que não são do kit", status2)
 
-    def test_update_religa_os_hooks_ao_retomar_uma_atualizacao_ja_aplicada(self):
+    def test_update_religa_os_hooks_ao_retomar_depois_de_trocar_ou_entrar_na_copia(self):
         passo4 = self.passos_do_update()[4]
-        retomar = passo4[passo4.index("**Retomar.**"):]
+        retomar = passo4[passo4.index("**Retomar.**"):passo4.index("**Criar.**")]
         liga = "git config core.hooksPath .githooks"
         self.assertIn(liga, retomar)
+        self.assertLess(retomar.index("`git switch <branch>`"), retomar.index("`EnterWorktree`"))
+        self.assertLess(retomar.index("`git switch <branch>`"), retomar.index(liga))
         self.assertLess(retomar.index("`EnterWorktree`"), retomar.index(liga))
         self.assertLess(retomar.index(liga), retomar.index("Rode o passo 5"))
+        self.assertNotIn("não vem junto com a cópia", passo4)
+        self.assertIn("repositório inteiro", retomar)
+        self.assertIn("rodar de novo não faz mal", retomar)
+
+    def test_update_usa_outro_nome_quando_a_branch_da_versao_ja_existe_e_nao_e_para_retomar(self):
+        passo4 = self.passos_do_update()[4]
+        self.assertIn("kit/<versão nova>-<AAAA-MM-DD>", passo4)
+        self.assertIn("`-2`", passo4)
+        self.assertIn("`-3`", passo4)
+        trecho = passo4[passo4.index("kit/<versão nova>-<AAAA-MM-DD>") - 700:passo4.index("kit/<versão nova>-<AAAA-MM-DD>")]
+        for t in ("já existe", "mesclado", "começar outra"):
+            self.assertIn(t, trecho)
+        self.assertLess(passo4.index("kit/<versão nova>-<AAAA-MM-DD>"), passo4.index("git branch -m"))
+
+    def test_update_remove_a_copia_e_a_branch_vazias_antes_de_dizer_que_esta_em_dia(self):
+        passos = self.passos_do_update()
+        nada = passos[5][passos[5].index("começa por `Nada muda.`"):]
+        em_dia = nada.index("já está em dia")
+        for trecho in ("git worktree remove", "git branch -d", "recusar", "não insista"):
+            self.assertIn(trecho, nada)
+            self.assertLess(nada.index(trecho), em_dia, trecho)
+        self.assertLess(nada.index("git worktree remove"), nada.index("git branch -d"))
+        self.assertLess(nada.index("`ExitWorktree`"), nada.index("git worktree remove"))
+        self.assertNotIn("git branch -D", self.texto_do_update())
+        final4 = passos[4][passos[4].index("Se a conversa terminar"):]
+        self.assertIn("Não remova branches nem cópias", final4)
+        self.assertIn("passo 5", final4)
+
+    def test_update_vai_direto_ao_passo_8_quando_o_plano_so_traz_versoes_e_ligacoes(self):
+        passo5 = self.passos_do_update()[5]
+        trecho = passo5[passo5.index("só traz"):]
+        for t in ("Versões", "Ligações das proteções", "AGENTS.md", "já foi feito", "passo 8", "sem nova aprovação", "novo `apply`"):
+            self.assertIn(t, trecho)
+        self.assertLess(trecho.index("passo 8"), trecho.index("sem nova aprovação"))
+        self.assertIn("passo 5", self.passos_do_update()[8][:600])
+
+    def test_update_encerra_sem_o_bloco_de_novidades_na_retomada_que_dizia_nada_muda(self):
+        passo11 = self.passos_do_update()[11]
+        self.assertIn("O que esta atualização traz", passo11)
+        self.assertIn("`Nada muda.`", passo11)
+        self.assertIn("não existe", passo11)
+        self.assertIn("descrição do pull request", passo11)
+        self.assertIn("versão do kit", passo11)
+
+    def test_update_diz_onde_instalar_o_uv_e_mostra_o_codigo_do_gh(self):
+        passo7 = self.passos_do_update()[7]
+        uv = passo7[passo7.index("Quando falta o `uv`"):]
+        uv = uv[:uv.index("Siga quando")]
+        self.assertIn("painel Terminal", uv)
+        self.assertIn("comando que a mensagem traz", uv)
+        passo10 = self.passos_do_update()[10]
+        refresh = passo10[passo10.index("gh auth refresh -s workflow"):]
+        self.assertIn("código", refresh[:400])
+        self.assertIn("digita no navegador", refresh[:400])
+
+    def test_update_escreve_o_dest_e_os_caminhos_na_forma_do_hook_e_grava_com_o_caminho_completo(self):
+        passos = self.passos_do_update()
+        passo7 = passos[7]
+        for t in ("`--dest .`", "aspas simples", "letras, dígitos e `/ . _ -`"):
+            self.assertIn(t, passo7)
+        passo8 = passos[8]
+        self.assertIn("caminho completo da cópia", passo8)
+        self.assertLess(passo8.index("caminho completo da cópia"), passo8.index("ferramenta de escrever arquivos"))
+        self.assertIn("aspas simples", passos[3])
+
+    def test_update_e_status_tratam_link_simbolico_e_apply_fora_de_kit_como_saida_1(self):
+        regras = self.texto_do_update().split("\n## 1. ", 1)[0]
+        saida1 = regras[regras.index("Na saída 1"):]
+        for t in ("link simbólico", "fora de uma branch `kit/`"):
+            self.assertIn(t, saida1)
+        self.assertIn("link simbólico", self.passos_do_status()[2])
+
+    def test_update_a_linha_com_caminho_de_pasta_com_espaco_e_parenteses_passa_pelo_hook(self):
+        dest = "'/tmp/Meu Projeto (v2) & [a]'"
+        for verbo in ("plan", "apply", "settings", "agents"):
+            comando = f'"{PLUGIN}/scripts/kit-update" {verbo} --dest {dest}'
+            self.assertEqual(self.decisao_do_hook(comando), "ask" if verbo == "apply" else None, comando)
+        sem_aspas = f'"{PLUGIN}/scripts/kit-update" apply --dest /tmp/Meu Projeto (v2)'
+        self.assertEqual(self.decisao_do_hook(sem_aspas), "deny")
 
     def test_update_avisa_do_que_sai_e_do_que_fica_no_agents_e_so_diz_que_pode_haver_confirmacao(self):
         passo8 = self.passos_do_update()[8]
