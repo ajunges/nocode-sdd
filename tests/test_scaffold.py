@@ -46,16 +46,18 @@ COPIADOS = {
     "scripts/checks/_docs.py": ("checks/_docs.py", False),
     "scripts/checks/_runtime.py": ("checks/_runtime.py", False),
     "scripts/checks/_packages.py": ("checks/_packages.py", False),
+    "scripts/checks/_verify.py": ("checks/_verify.py", False),
+    "scripts/status": ("commands/status", True),
     "scripts/checks/questions.toml": ("checks/questions.toml", False),
     "scripts/checks/rules.toml": ("checks/rules.toml", False),
     **{f"scripts/checks/{n}": (f"checks/{n}", True)
-       for n in ("guard", "pretool", "stop", "start", "approve", "freeze", "archive", "verify", "profile",
+       for n in ("guard", "pretool", "stop", "start", "loaded", "approve", "freeze", "archive", "verify", "profile",
                  "precommit")},
     ".github/workflows/secrets.yml": ("workflows/secrets.yml", False),
     ".githooks/pre-commit": ("githooks/pre-commit", True),
 }
 # Cópia pura (classe `kit`) fora de scripts/checks/: destinos listados um a um.
-KIT_FORA_DE_CHECKS = {".github/workflows/secrets.yml", ".githooks/pre-commit"}
+KIT_FORA_DE_CHECKS = {".github/workflows/secrets.yml", ".githooks/pre-commit", "scripts/status"}
 
 
 class ScaffoldTest(unittest.TestCase):
@@ -493,7 +495,7 @@ class ScaffoldTest(unittest.TestCase):
             self.assertIn(trecho, linha)
         self.assertLessEqual(len(texto.encode("utf-8")), 10000)
 
-    def test_settings_json_liga_os_tres_guards(self):
+    def test_settings_json_liga_os_quatro_guards(self):
         self.gera()
         hooks = json.loads((self.dest / ".claude/settings.json").read_text(encoding="utf-8"))["hooks"]
         self.assertEqual(hooks["PreToolUse"][0]["matcher"], "Read|Edit|Write|NotebookEdit|Grep|Bash")
@@ -504,6 +506,21 @@ class ScaffoldTest(unittest.TestCase):
         self.assertIn("guard start", inicio["hooks"][0]["command"])
         self.assertEqual(inicio["hooks"][0]["timeout"], 20)
         self.assertNotIn("async", inicio["hooks"][0])
+        carga = hooks["InstructionsLoaded"][0]
+        self.assertNotIn("matcher", carga)
+        self.assertIn("guard loaded", carga["hooks"][0]["command"])
+
+    def test_status_do_projeto_gerado_roda_e_o_protocolo_o_cita(self):
+        self.gera()
+        init_git(self.dest)
+        r = subprocess.run(["scripts/status", "--sem-rede"], cwd=self.dest, capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stderr), (0, ""), r.stderr)
+        for titulo in ("Projeto", "Pasta principal", "Proteções nesta cópia", "Mudanças em andamento",
+                       "Verificações agora", "Adiamentos", "Próximo passo"):
+            self.assertIn(f"\n{titulo}\n" if titulo != "Projeto" else "Projeto\n", r.stdout)
+        self.assertIn("fundação", r.stdout)
+        texto = (self.dest / "scripts/checks/protocol.md").read_text(encoding="utf-8")
+        self.assertIn("- `scripts/status`:", texto)
 
     def test_inicio_de_sessao_do_projeto_gerado_avanca_a_main(self):
         self.gera()

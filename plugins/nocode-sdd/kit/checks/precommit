@@ -20,7 +20,6 @@ kit mantém só a segunda (`lib.git_env(keep_index=True)`).
 do projeto continua valendo para o gitleaks da máquina; o CI o desconsidera.
 """
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -72,16 +71,9 @@ def staged_files(root: Path) -> list[tuple[str, bytes]]:
     return [(name, git_bytes(root, "show", f":{name}")) for name in sorted(names - {""})]
 
 
-def gitleaks_path() -> str | None:
-    """O executável do gitleaks: o da variável (vazia desliga) ou o que está no PATH."""
-    if "NOCODE_SDD_GITLEAKS" in os.environ:
-        return os.environ["NOCODE_SDD_GITLEAKS"] or None
-    return shutil.which("gitleaks")
-
-
 def gitleaks_problems(root: Path) -> tuple[list[str], list[str]]:
     """(problemas, avisos) do gitleaks; só a saída 3 é problema, qualquer outra falha é aviso."""
-    program = gitleaks_path()
+    program = lib.gitleaks_path()
     if program is None:
         return [], []
     with tempfile.TemporaryDirectory(prefix="nocode-sdd-") as folder:

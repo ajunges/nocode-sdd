@@ -1,0 +1,359 @@
+"""Testes do `scripts/status` e do registro das instruções carregadas (K-01)."""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from datetime import date, timedelta
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kit_helpers import (  # noqa: E402
+    add_change, add_origin, add_worktree, git, loaded_hook, make_project, push_from_clone, run, section,
+    status, tree, write_profile,
+)
+
+PROTOCOLO = "scripts/checks/protocol.md"
+SEM_REDE = {"GIT_SSH_COMMAND": "sh -c 'sleep 30' --", "NOCODE_SDD_STATUS_TIMEOUT": "1"}
+
+
+class StatusTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+        self.p = make_project(self.tmp, hooks=True)
+        self.origin = add_origin(self.p)
+
+    def relato(self, *args, **kwargs):
+        r = status(self.p, *args, **kwargs)
+        self.assertEqual((r.returncode, r.stderr), (0, ""), r.stderr)
+        return r.stdout
+
+    def bloco(self, titulo, *args, **kwargs):
+        return section(self.relato(*args, **kwargs), titulo)
+
+    def test_projeto_em_dia_diz_isso_em_cada_bloco(self):
+        saida = self.relato()
+        self.assertIn("rascunho", section(saida, "Projeto"))
+        self.assertIn("em dia", section(saida, "Pasta principal"))
+        self.assertIn("ligados", section(saida, "Proteções nesta cópia"))
+        self.assertIn("nenhuma", section(saida, "Mudanças em andamento"))
+        self.assertIn("tudo confere", section(saida, "Verificações agora"))
+        self.assertIn("nenhum", section(saida, "Adiamentos"))
+
+    def test_os_blocos_vem_na_ordem_combinada(self):
+        saida = self.relato()
+        titulos = ["Projeto", "Pasta principal", "Proteções nesta cópia", "Mudanças em andamento",
+                   "Verificações agora", "Adiamentos", "Próximo passo"]
+        self.assertEqual([b.split("\n")[0] for b in saida.strip().split("\n\n")], titulos)
+
+    def test_projeto_traz_estagio_entrega_dado_real_e_versao_do_kit(self):
+        bloco = self.bloco("Projeto")
+        for trecho in ("rascunho", "pelo GitHub", "Dado real: não", "confere"):
+            self.assertIn(trecho, bloco)
+
+    def test_pasta_principal_atras_diz_quantas_entregas(self):
+        push_from_clone(self.origin, "a.txt")
+        push_from_clone(self.origin, "b.txt")
+        bloco = self.bloco("Pasta principal")
+        self.assertIn("2 entregas atrás", bloco)
+
+    def test_pasta_principal_atras_com_commit_proprio_diz_o_motivo(self):
+        (self.p / "meu.txt").write_text("meu\n", encoding="utf-8")
+        git(self.p, "add", "-A")
+        git(self.p, "commit", "-m", "Commit próprio")
+        push_from_clone(self.origin)
+        bloco = self.bloco("Pasta principal")
+        self.assertIn("1 entrega atrás", bloco)
+        self.assertIn("1 commit que não está no GitHub", bloco)
+        self.assertIn("commits próprios", bloco)
+
+    def test_pasta_principal_atras_com_alteracoes_pendentes_diz_quantas(self):
+        push_from_clone(self.origin)
+        (self.p / "README.md").write_text("# mudado\n", encoding="utf-8")
+        (self.p / "novo.txt").write_text("novo\n", encoding="utf-8")
+        bloco = self.bloco("Pasta principal")
+        self.assertIn("2 alterações pendentes", bloco)
+
+    def test_pasta_principal_em_outra_branch_diz_qual(self):
+        git(self.p, "checkout", "-b", "trabalho")
+        push_from_clone(self.origin)
+        bloco = self.bloco("Pasta principal")
+        self.assertIn("outra branch (trabalho)", bloco)
+        self.assertIn("1 entrega atrás", bloco)
+        self.assertIn("outra branch", bloco)
+
+    def test_remoto_que_nao_responde_volta_no_limite_e_diz_que_nao_consultou(self):
+        git(self.p, "remote", "set-url", "origin", "ssh://exemplo.invalid/x")
+        inicio = time.monotonic()
+        saida = self.relato(env=SEM_REDE)
+        self.assertLess(time.monotonic() - inicio, 10)
+        bloco = section(saida, "Pasta principal")
+        self.assertIn("não consultei o GitHub", bloco)
+        self.assertIn("em dia", bloco)
+
+    def test_sem_rede_nao_consulta(self):
+        antes = git(self.p, "rev-parse", "origin/main").stdout
+        push_from_clone(self.origin)
+        bloco = self.bloco("Pasta principal", "--sem-rede")
+        self.assertEqual(git(self.p, "rev-parse", "origin/main").stdout, antes)
+        self.assertIn("não consultei o GitHub", bloco)
+        self.assertIn("em dia", bloco)
+        self.assertIn("1 entrega atrás", self.bloco("Pasta principal"))
+
+    def test_sem_remoto_diz_que_nao_ha(self):
+        git(self.p, "remote", "remove", "origin")
+        self.assertIn("sem repositório remoto", self.bloco("Pasta principal"))
+
+    def test_rodar_o_status_nao_muda_a_pasta_nem_a_branch(self):
+        (self.p / "solto.txt").write_text("solto\n", encoding="utf-8")
+        antes = (tree(self.p), git(self.p, "rev-parse", "HEAD").stdout,
+                 git(self.p, "symbolic-ref", "HEAD").stdout, git(self.p, "status", "--porcelain").stdout,
+                 git(self.p, "config", "--local", "--list").stdout)
+        self.relato()
+        self.relato("--sem-rede")
+        depois = (tree(self.p), git(self.p, "rev-parse", "HEAD").stdout,
+                  git(self.p, "symbolic-ref", "HEAD").stdout, git(self.p, "status", "--porcelain").stdout,
+                  git(self.p, "config", "--local", "--list").stdout)
+        self.assertEqual(antes, depois)
+
+    def test_mudanca_em_copia_isolada_aparece_com_o_ponto_em_que_esta(self):
+        wt = add_worktree(self.p, "change/0001-exemplo")
+        add_change(wt)
+        bloco = self.bloco("Mudanças em andamento")
+        for trecho in ("0001-exemplo", "change/0001-exemplo", ".claude/worktrees/0001-exemplo", "sem gate 1"):
+            self.assertIn(trecho, bloco)
+        r = run(wt, "approve", "gate1", cwd=wt)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("gate 1 aprovado", self.bloco("Mudanças em andamento"))
+
+    def test_mudanca_so_no_remoto_e_lida_da_branch(self):
+        wt = add_worktree(self.p, "change/0002-remota")
+        add_change(wt, "0002-remota", ("AC-0002-01",))
+        self.assertEqual(run(wt, "approve", "gate1", cwd=wt).returncode, 0)
+        git(wt, "add", "-A")
+        git(wt, "commit", "-m", "Aprova o gate 1")
+        git(wt, "push", "origin", "change/0002-remota")
+        git(self.p, "worktree", "remove", "--force", str(wt))
+        git(self.p, "branch", "-D", "change/0002-remota")
+        bloco = self.bloco("Mudanças em andamento")
+        self.assertIn("0002-remota", bloco)
+        self.assertIn("gate 1 aprovado", bloco)
+        self.assertNotIn(".claude/worktrees", bloco)
+
+    def test_branch_de_mudanca_ja_entregue_nao_aparece(self):
+        arquivada = self.p / "changes" / "archive" / "2026-12-01-0003-entregue"
+        arquivada.mkdir(parents=True)
+        (arquivada / "design.md").write_text("# Design\n", encoding="utf-8")
+        git(self.p, "add", "-A")
+        git(self.p, "commit", "-m", "Arquiva a 0003")
+        git(self.p, "branch", "change/0003-entregue", "HEAD~1")
+        git(self.p, "push", "origin", "main")
+        bloco = self.bloco("Mudanças em andamento")
+        self.assertNotIn("0003-entregue", bloco)
+        self.assertIn("nenhuma", bloco)
+
+    def test_copia_de_mudanca_ja_entregue_diz_que_pode_ser_removida(self):
+        wt = add_worktree(self.p, "change/0003-entregue")
+        arquivada = self.p / "changes" / "archive" / "2026-12-01-0003-entregue"
+        arquivada.mkdir(parents=True)
+        (arquivada / "design.md").write_text("# Design\n", encoding="utf-8")
+        git(self.p, "add", "-A")
+        git(self.p, "commit", "-m", "Arquiva a 0003")
+        bloco = self.bloco("Mudanças em andamento")
+        self.assertIn("0003-entregue", bloco)
+        self.assertIn("a cópia pode ser removida", bloco)
+        self.assertNotIn("Continue", self.bloco("Próximo passo"))
+        self.assertTrue(wt.is_dir())
+
+    def test_copias_de_perfil_e_de_atualizacao_aparecem_pelo_nome_da_branch(self):
+        add_worktree(self.p, "profile/2026-12-09-novo")
+        add_worktree(self.p, "update/2026-12-09-kit")
+        bloco = self.bloco("Mudanças em andamento")
+        self.assertIn("profile/2026-12-09-novo", bloco)
+        self.assertIn("update/2026-12-09-kit", bloco)
+        self.assertIn("perfil", bloco)
+        self.assertIn("atualização", bloco)
+
+    def test_hooks_desligados_trazem_o_comando(self):
+        git(self.p, "config", "--unset", "core.hooksPath")
+        bloco = self.bloco("Proteções nesta cópia")
+        self.assertIn("desligados", bloco)
+        self.assertIn("git config core.hooksPath .githooks", bloco)
+
+    def test_hooks_em_outro_lugar_dizem_o_valor_e_que_as_verificacoes_de_commit_estao_desligadas(self):
+        git(self.p, "config", "core.hooksPath", "outra")
+        bloco = self.bloco("Proteções nesta cópia")
+        self.assertIn("outra", bloco)
+        self.assertIn("verificações de commit estão desligadas", bloco)
+
+    def test_projeto_sem_os_hooks_diz_que_chegam_com_a_atualizacao(self):
+        (self.p / ".githooks" / "pre-commit").unlink()
+        self.assertIn("ainda não tem os hooks", self.bloco("Proteções nesta cópia"))
+
+    def test_ligacoes_e_importacao_do_protocolo_aparecem(self):
+        bloco = self.bloco("Proteções nesta cópia")
+        self.assertIn("@scripts/checks/protocol.md", bloco)
+        self.assertIn("Ligações dos guards: todas presentes", bloco)
+        (self.p / ".claude" / "settings.json").write_text("{}", encoding="utf-8")
+        self.assertIn("perdeu a ligação", self.bloco("Proteções nesta cópia"))
+
+    def test_kit_alterado_aparece_e_vira_o_proximo_passo(self):
+        with (self.p / "scripts" / "checks" / "_scan.py").open("a", encoding="utf-8") as f:
+            f.write("# alterado\n")
+        saida = self.relato()
+        self.assertIn("não confere", section(saida, "Projeto"))
+        self.assertIn("/nocode-sdd:update", section(saida, "Próximo passo"))
+        self.assertIn("K-05", section(saida, "Verificações agora"))
+
+    def test_kit_sem_carimbo_manda_atualizar(self):
+        (self.p / "scripts" / "checks" / "KIT.toml").unlink()
+        saida = self.relato()
+        self.assertIn("sem carimbo", section(saida, "Projeto"))
+        self.assertIn("/nocode-sdd:update", section(saida, "Próximo passo"))
+
+    def test_comandos_nao_configurados_levam_a_fundacao(self):
+        outro = self.tmp / "outro"
+        outro.mkdir()
+        p = make_project(outro, configured=False, hooks=True)
+        r = status(p)
+        self.assertEqual((r.returncode, r.stderr), (0, ""), r.stderr)
+        self.assertIn("scripts/check", section(r.stdout, "Projeto"))
+        passo = section(r.stdout, "Próximo passo")
+        self.assertIn("fundação", passo)
+        self.assertIn("/nocode-sdd:change", passo)
+
+    def test_problema_no_verify_aparece_e_vira_o_proximo_passo(self):
+        (self.p / "README.md").unlink()
+        saida = self.relato()
+        self.assertIn("README.md", section(saida, "Verificações agora"))
+        self.assertNotIn("tudo confere", section(saida, "Verificações agora"))
+        self.assertIn("Corrija", section(saida, "Próximo passo"))
+
+    def test_pasta_principal_atras_vira_o_proximo_passo(self):
+        git(self.p, "checkout", "-b", "trabalho")
+        push_from_clone(self.origin)
+        self.assertIn("sessão nova", self.bloco("Próximo passo"))
+
+    def test_mudanca_em_andamento_vira_o_proximo_passo(self):
+        add_worktree(self.p, "change/0001-exemplo")
+        passo = self.bloco("Próximo passo")
+        self.assertIn("0001-exemplo", passo)
+        self.assertIn("/nocode-sdd:change", passo)
+
+    def test_sem_nada_pendente_o_proximo_passo_pede_a_proxima_mudanca(self):
+        passo = self.bloco("Próximo passo")
+        self.assertEqual(len(passo.strip().splitlines()), 2)
+        self.assertIn("próxima mudança", passo)
+
+    def test_protocolo_carregado_nao_carregado_e_sem_registro(self):
+        loaded_hook(self.p, "s1", self.p / PROTOCOLO)
+        loaded_hook(self.p, "s2", self.p / "AGENTS.md")
+        loaded_hook(self.p, "s2", self.p / "outro.md")
+        carregado = self.bloco("Proteções nesta cópia", "--sessao", "s1")
+        self.assertIn("carregado nesta sessão", carregado)
+        self.assertNotIn("não carregado", carregado)
+        self.assertIn("não carregado", self.bloco("Proteções nesta cópia", "--sessao", "s2"))
+        self.assertIn("não sei", self.bloco("Proteções nesta cópia", "--sessao", "s3"))
+        self.assertIn("não sei", self.bloco("Proteções nesta cópia"))
+
+    def test_protocolo_carregado_de_outra_copia_do_repositorio_conta(self):
+        wt = add_worktree(self.p, "change/0001-exemplo")
+        loaded_hook(self.p, "s1", wt / PROTOCOLO)
+        self.assertIn("carregado nesta sessão", self.bloco("Proteções nesta cópia", "--sessao", "s1"))
+
+    def test_projeto_sem_protocol_md_conta_o_agents_como_protocolo(self):
+        (self.p / PROTOCOLO).unlink()
+        loaded_hook(self.p, "s1", self.p / "AGENTS.md")
+        loaded_hook(self.p, "s2", self.p / "README.md")
+        self.assertIn("carregado nesta sessão", self.bloco("Proteções nesta cópia", "--sessao", "s1"))
+        self.assertIn("não carregado", self.bloco("Proteções nesta cópia", "--sessao", "s2"))
+
+    def test_gitleaks_instalado_e_nao_instalado(self):
+        falso = self.tmp / "gitleaks-falso"
+        falso.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        falso.chmod(0o755)
+        instalado = self.bloco("Proteções nesta cópia", env={"NOCODE_SDD_GITLEAKS": str(falso)})
+        self.assertIn("Gitleaks na máquina: instalado", instalado)
+        self.assertNotIn("formatos do kit", instalado)
+        ausente = self.bloco("Proteções nesta cópia", env={"NOCODE_SDD_GITLEAKS": ""})
+        self.assertIn("Gitleaks na máquina: não instalado", ausente)
+        self.assertIn("só com os formatos do kit", ausente)
+        self.assertIn("brew install gitleaks", ausente)
+
+    def test_gitleaks_que_nao_esta_no_path_da_sessao_nao_e_dado_como_nao_instalado(self):
+        # PATH curto, só com o uv (por link) e as pastas do sistema, onde o gitleaks não está.
+        (self.tmp / "bin").mkdir()
+        (self.tmp / "bin" / "uv").symlink_to(shutil.which("uv"))
+        env = {k: v for k, v in os.environ.items() if k != "NOCODE_SDD_GITLEAKS"}
+        env["PATH"] = f"{self.tmp / 'bin'}:/usr/bin:/bin"
+        r = subprocess.run([str(self.p / "scripts" / "status")], cwd=self.p, env=env,
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        bloco = section(r.stdout, "Proteções nesta cópia")
+        self.assertIn("Gitleaks na máquina: não encontrei o gitleaks nesta sessão", bloco)
+        self.assertNotIn("não instalado", bloco)
+
+    def test_adiamentos_trazem_regra_data_e_se_venceu(self):
+        hoje = date.today()
+        write_profile(self.p, excecoes=[
+            {"regra": "F-auth-1", "motivo": "ainda sem usuários", "vence_em": hoje + timedelta(days=10)},
+            {"regra": "F-auth-2", "motivo": "ainda sem usuários", "vence_em": hoje - timedelta(days=3)},
+        ])
+        bloco = self.bloco("Adiamentos")
+        vence, venceu = [l for l in bloco.splitlines() if "F-auth" in l]
+        self.assertIn((hoje + timedelta(days=10)).isoformat(), vence)
+        self.assertNotIn("venceu", vence)
+        self.assertIn((hoje - timedelta(days=3)).isoformat(), venceu)
+        self.assertIn("venceu", venceu)
+
+    def test_perfil_que_nao_abre_vira_frase(self):
+        (self.p / "docs" / "profile.toml").write_text("isto = [não é toml", encoding="utf-8")
+        r = status(self.p)
+        self.assertEqual((r.returncode, r.stderr), (0, ""), r.stderr)
+        self.assertNotIn("Traceback", r.stdout)
+        self.assertIn("erro de formato", section(r.stdout, "Projeto"))
+
+    def test_fora_de_um_projeto_sai_com_1_em_uma_linha(self):
+        fora = self.tmp / "fora"
+        fora.mkdir()
+        r = status(self.p, cwd=fora)
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stdout, "")
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_repositorio_que_nao_e_um_projeto_tambem_sai_com_1(self):
+        outro = self.tmp / "outro"
+        outro.mkdir()
+        git(outro, "init", "-b", "main")
+        r = status(self.p, cwd=outro)
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1)
+
+    def test_uso_errado_sai_com_2(self):
+        for args in (["--nao-existe"], ["--sessao"], ["sobra"]):
+            with self.subTest(args=args):
+                r = status(self.p, *args)
+                self.assertEqual(r.returncode, 2)
+                self.assertIn("Uso:", r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+
+    def test_copia_isolada_le_o_proprio_perfil_e_os_proprios_hooks(self):
+        wt = add_worktree(self.p, "change/0004-y")
+        write_profile(wt, estagio="piloto")
+        (wt / ".githooks" / "pre-commit").unlink()
+        copia = section(status(self.p, cwd=wt).stdout, "Projeto")
+        principal = section(status(self.p).stdout, "Projeto")
+        self.assertIn("piloto", copia)
+        self.assertIn("rascunho", principal)
+        self.assertIn("ainda não tem os hooks", section(status(self.p, cwd=wt).stdout, "Proteções nesta cópia"))
+        self.assertIn("ligados", section(status(self.p).stdout, "Proteções nesta cópia"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -165,7 +165,7 @@ def _file_problems(root, stamp):
     return found
 
 
-def _settings_problems(root, wiring):
+def settings_problems(root, wiring):
     path = root / SETTINGS
     if not path.is_file():
         return [f"{SETTINGS} não existe. Restaure-o pelo git."]
@@ -201,5 +201,5 @@ def problems(root):
         stamp = load_stamp(root)
     except KitError as error:
         return [PREFIX + str(error)]
-    found = _file_problems(root, stamp) + _settings_problems(root, stamp["ligacoes"]) + _agents_problems(root)
+    found = _file_problems(root, stamp) + settings_problems(root, stamp["ligacoes"]) + _agents_problems(root)
     return [PREFIX + problem for problem in found]

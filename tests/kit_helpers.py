@@ -243,12 +243,13 @@ def walk_to_gate2(project, change_dir):
         raise AssertionError(f"approve gate2 falhou: {resultado.stderr}")
 
 
-def stop_hook(project, cwd=None, stop_hook_active=False, env=None):
+def stop_hook(project, cwd=None, stop_hook_active=False, env=None, session_id=None):
     """Roda `guard stop` com um evento Stop; `env` é somado ao ambiente herdado."""
     cwd = Path(cwd) if cwd else Path(project)
-    event = json.dumps({
-        "hook_event_name": "Stop", "cwd": str(cwd), "stop_hook_active": stop_hook_active,
-    })
+    event = {"hook_event_name": "Stop", "cwd": str(cwd), "stop_hook_active": stop_hook_active}
+    if session_id is not None:
+        event["session_id"] = session_id
+    event = json.dumps(event)
     child_env = {k: v for k, v in os.environ.items() if k != "GITHUB_HEAD_REF"}
     child_env.update(env or {})
     return subprocess.run(
@@ -293,6 +294,33 @@ def start_hook(project, cwd=None, env=None, stdin=None):
     return subprocess.run(
         [str(Path(project) / "scripts" / "checks" / "guard"), "start"],
         input=stdin, cwd=cwd, env=child_env, capture_output=True, text=True,
+    )
+
+
+def loaded_hook(project, session_id, file_path, cwd=None, env=None, stdin=None):
+    """Roda `guard loaded` com um evento InstructionsLoaded (ou com `stdin`); `env` é somado ao herdado."""
+    cwd = Path(cwd) if cwd else Path(project)
+    if stdin is None:
+        stdin = json.dumps({
+            "hook_event_name": "InstructionsLoaded", "session_id": session_id,
+            "file_path": str(file_path), "cwd": str(cwd),
+        })
+    child_env = {k: v for k, v in os.environ.items() if k != "GITHUB_HEAD_REF"}
+    child_env.update(env or {})
+    return subprocess.run(
+        [str(Path(project) / "scripts" / "checks" / "guard"), "loaded"],
+        input=stdin, cwd=cwd, env=child_env, capture_output=True, text=True,
+    )
+
+
+def status(project, *args, cwd=None, env=None):
+    """Roda `scripts/status`; `env` é somado ao ambiente herdado."""
+    cwd = Path(cwd) if cwd else Path(project)
+    child_env = {k: v for k, v in os.environ.items() if k != "GITHUB_HEAD_REF"}
+    child_env.update(env or {})
+    return subprocess.run(
+        [str(Path(project) / "scripts" / "status"), *args],
+        cwd=cwd, env=child_env, capture_output=True, text=True,
     )
 
 
