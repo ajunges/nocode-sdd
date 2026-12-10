@@ -33,7 +33,6 @@ def carregar_status():
     return modulo
 
 
-
 def push_merge_from_clone(origin, commits=3):
     """Envia à `main` de `origin` uma entrega mesclada por merge commit, com `commits` commits."""
     origin = Path(origin)
@@ -48,6 +47,18 @@ def push_merge_from_clone(origin, commits=3):
         git(clone, "commit", "-m", f"Commit {n} da entrega")
     git(clone, "checkout", "-q", "main")
     git(clone, "merge", "--no-ff", "-m", "Mescla a entrega", "entrega")
+    git(clone, "push", "origin", "HEAD:refs/heads/main")
+
+
+def push_rename_from_clone(origin, old, new):
+    """Envia à `main` de `origin` uma entrega que renomeia `old` para `new` (`git mv`), feita num clone à parte."""
+    origin = Path(origin)
+    clone = Path(tempfile.mkdtemp(dir=origin.parent, prefix="clone-"))
+    subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True, capture_output=True, text=True)
+    git(clone, "config", "user.name", "Teste")
+    git(clone, "config", "user.email", "teste@example.invalid")
+    git(clone, "mv", old, new)
+    git(clone, "commit", "-m", "Renomeia o arquivo")
     git(clone, "push", "origin", "HEAD:refs/heads/main")
 
 
@@ -127,6 +138,18 @@ class StatusTest(unittest.TestCase):
         bloco = self.bloco("Pasta principal")
         self.assertIn("1 alteração pendente em arquivos que a entrega muda", bloco)
         self.assertNotIn("nada que se veja impede", bloco)
+
+    def test_alteracao_pendente_no_nome_antigo_de_arquivo_renomeado_pela_entrega_e_motivo(self):
+        texto = "".join(f"linha {n} do arquivo que vai ser renomeado\n" for n in range(30))
+        (self.p / "antigo.txt").write_text(texto, encoding="utf-8")
+        git(self.p, "add", "-A")
+        git(self.p, "commit", "-m", "Adiciona o arquivo")
+        git(self.p, "push", "origin", "HEAD:refs/heads/main")
+        push_rename_from_clone(self.origin, "antigo.txt", "novo-nome.txt")
+        (self.p / "antigo.txt").write_text(texto + "mudei\n", encoding="utf-8")
+        saida = self.relato()
+        self.assertIn("1 alteração pendente em arquivos que a entrega muda", section(saida, "Pasta principal"))
+        self.assertNotIn("Abra uma sessão nova", section(saida, "Próximo passo"))
 
     def test_arquivo_alterado_que_a_entrega_nao_toca_nao_e_motivo(self):
         push_from_clone(self.origin)
@@ -509,6 +532,16 @@ class StatusTest(unittest.TestCase):
         self.assertEqual(len(linhas), 2)
         self.assertIn("F-auth-1", linhas[1])
         self.assertNotIn("x" * 100, linhas[1])
+
+    def test_regra_com_inversao_de_texto_e_largura_zero_vira_espaco(self):
+        write_profile(self.p, excecoes=[
+            {"regra": "F-auth-1\u202e\u200bfim", "motivo": "ainda sem usuários",
+             "vence_em": date.today() + timedelta(days=10)},
+        ])
+        linha = section(self.relato(), "Adiamentos").splitlines()[1]
+        self.assertNotIn("\u202e", linha)
+        self.assertNotIn("\u200b", linha)
+        self.assertIn("F-auth-1", linha)
 
     def test_adiamento_com_hora_nao_derruba_os_outros(self):
         hoje = date.today()

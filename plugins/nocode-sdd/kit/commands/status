@@ -65,8 +65,8 @@ def plural(count, one, many):
 
 
 def plain(text, limit=MAX_TEXT):
-    """Texto vindo de fora, sem caracteres de controle (quebra de linha inclusive) e com no máximo `limit` caracteres."""
-    text = "".join(" " if unicodedata.category(char) in ("Cc", "Zl", "Zp") else char for char in str(text))
+    """Texto vindo de fora, sem caracteres de controle ou formatação (quebra de linha, inversão de texto) e com no máximo `limit` caracteres."""
+    text = "".join(" " if unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp") else char for char in str(text))
     return text if limit is None or len(text) <= limit else text[:limit - 1] + "…"
 
 
@@ -224,7 +224,7 @@ def pending_reason(main):
     entries = pending_entries(main)
     if not entries:
         return None
-    raw = git_bytes(main, "diff", "--name-only", "-z", "refs/heads/main", "refs/remotes/origin/main")
+    raw = git_bytes(main, "diff", "--no-renames", "--name-only", "-z", "refs/heads/main", "refs/remotes/origin/main")
     if raw is None:
         return (f"há {plural(len(entries), 'alteração pendente', 'alterações pendentes')}, "
                 f"{'que pode impedir' if len(entries) == 1 else 'que podem impedir'}")
