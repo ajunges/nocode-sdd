@@ -1,0 +1,41 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 André Junges
+# Filtro do hook de PreToolUse do plugin. Roda em todo comando de terminal de toda sessão com o
+# plugin ativo: se o texto do comando não cita `kit-update`, sai sem dizer nada e sem iniciar outro
+# programa. Se cita, entrega a mesma entrada ao scripts/update-guard, que decide pelo caminho exato
+# do kit-update deste plugin. Se o update-guard não inicia (falta o uv), responde negando.
+
+entrada=$(cat)
+
+case $entrada in
+  *kit-update*) ;;
+  *) exit 0 ;;
+esac
+
+# NOCODE_SDD_UV, se definida, é o único lugar procurado (caminho do executável).
+achar_uv() {
+  if [ -n "${NOCODE_SDD_UV:-}" ]; then
+    [ -x "$NOCODE_SDD_UV" ] && printf '%s\n' "$NOCODE_SDD_UV"
+    return
+  fi
+  found=$(command -v uv 2>/dev/null) && [ -x "$found" ] && { printf '%s\n' "$found"; return; }
+  for d in "$HOME/.local/bin" "$HOME/.cargo/bin" /opt/homebrew/bin /usr/local/bin; do
+    [ -x "$d/uv" ] && { printf '%s\n' "$d/uv"; return; }
+  done
+}
+
+nega() {
+  printf '%s\n' '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "Aplicar a atualização do kit precisa do uv, e ele não foi encontrado. Instale em https://docs.astral.sh/uv/ (no macOS: brew install uv) e repita."}}'
+  exit 0
+}
+
+uv=$(achar_uv)
+[ -n "$uv" ] || nega
+
+PATH="$(dirname "$uv"):$PATH"
+export PATH
+
+resposta=$(printf '%s' "$entrada" | "${CLAUDE_PLUGIN_ROOT}/scripts/update-guard") || nega
+[ -z "$resposta" ] || printf '%s\n' "$resposta"
+exit 0

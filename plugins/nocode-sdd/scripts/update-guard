@@ -1,0 +1,133 @@
+#!/usr/bin/env -S uv run --no-cache --script
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 André Junges
+# /// script
+# requires-python = "==3.14.*"
+# dependencies = []
+# ///
+"""Decide, para o hook do plugin, o que fazer com um comando que cita o `kit-update`.
+
+Lê o evento do hook em stdin e responde no mesmo formato do `pretool` do kit (decisão e frase),
+sempre com saída 0. "Este `kit-update`" é o arquivo ao lado deste script, comparado pelo caminho
+resolvido: um `kit-update` de outro caminho, ou a palavra só citada num texto, não é decidido.
+
+- `plan`, `settings` e `agents`, chamados direto: nenhuma resposta.
+- `apply`, chamado direto e sozinho na linha, num modo em que o aviso chega à pessoa: pede a confirmação.
+- `apply` com outro comando na linha, chamado por outro programa, ou num modo em que o aviso não
+  chega: nega.
+"""
+import json
+import shlex
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+THIS = (Path(__file__).resolve().parent / "kit-update")
+PLUGIN_JSON = THIS.parent.parent / ".claude-plugin" / "plugin.json"
+
+# As duas constantes abaixo repetem as do `kit/checks/pretool`; um teste confere que não divergem.
+# Só nestes modos o pedido de confirmação chega à pessoa; qualquer outro (ou nenhum) nega.
+PROMPT_MODES = ("default", "acceptEdits", "auto", "plan")
+NO_PROMPT_MESSAGE = (
+    "Esta ação precisa da sua confirmação, e o modo de permissão atual não mostra o aviso. "
+    "Troque para Manual, Aceitar edições ou Automático e repita."
+)
+
+ASK_MESSAGE = (
+    "Atualizar as proteções deste projeto para a versão {version} do NoCode SDD. "
+    "Os arquivos das proteções são trocados na cópia da atualização; "
+    "nada chega à versão principal antes do pull request. Você confirma?"
+)
+ALONE_MESSAGE = (
+    "O comando que aplica a atualização do kit roda sozinho, sem outros comandos na mesma linha e "
+    "sem os caracteres ; | & < > $ nem crase: kit-update apply --dest <pasta>."
+)
+DIRECT_MESSAGE = (
+    "O comando que aplica a atualização do kit roda sozinho, chamado direto pelo caminho do "
+    "kit-update, e não por sh, uv run ou outro programa."
+)
+INVALID_MESSAGE = (
+    "Não foi possível entender este comando, e ele cita o que aplica a atualização do kit. "
+    "O comando que aplica a atualização roda sozinho, chamado direto: kit-update apply --dest <pasta>."
+)
+
+NOT_ALONE = set(";|&<>$`\n\r")
+
+
+def plugin_version() -> str:
+    try:
+        return str(json.loads(PLUGIN_JSON.read_text(encoding="utf-8"))["version"])
+    except (OSError, ValueError, KeyError):
+        return "nova"
+
+
+def is_this(word: str, cwd: Path | None) -> bool:
+    """A palavra aponta para o `kit-update` deste plugin."""
+    if not word.endswith("kit-update"):
+        return False
+    try:
+        path = Path(word).expanduser()
+        if not path.is_absolute() and cwd is not None:
+            path = cwd / path
+        return path.resolve() == THIS
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def cites_apply(text: str) -> bool:
+    return "kit-update" in text and "apply" in text
+
+
+def decide_command(command: str, mode, cwd: Path | None) -> tuple[str, str] | None:
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return ("deny", INVALID_MESSAGE) if cites_apply(command) else None
+    if not words:
+        return None
+    if is_this(words[0], cwd):
+        sub = words[1] if len(words) > 1 else None
+        if sub != "apply":
+            return None
+        if NOT_ALONE & set(command):
+            return "deny", ALONE_MESSAGE
+        if mode not in PROMPT_MODES:
+            return "deny", NO_PROMPT_MESSAGE
+        return "ask", ASK_MESSAGE.format(version=plugin_version())
+    # Não é a primeira palavra: chamado por outro programa, ou só citado.
+    if "apply" in command and any(is_this(w, cwd) or str(THIS) in w for w in words[1:]):
+        return "deny", DIRECT_MESSAGE
+    return None
+
+
+def decide(raw: str) -> tuple[str, str] | None:
+    try:
+        event = json.loads(raw)
+        command = event["tool_input"]["command"]
+        if not isinstance(command, str):
+            raise TypeError
+    except (ValueError, KeyError, TypeError):
+        return ("deny", INVALID_MESSAGE) if cites_apply(raw) else None
+    cwd = event.get("cwd")
+    return decide_command(command, event.get("permission_mode"),
+                          Path(cwd) if isinstance(cwd, str) and cwd else None)
+
+
+def main() -> int:
+    try:
+        raw = sys.stdin.read()
+        decision = decide(raw)
+    except Exception:  # nunca traceback: o hook roda em todo comando que cita o kit-update
+        decision = ("deny", INVALID_MESSAGE)
+    if decision:
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": decision[0],
+            "permissionDecisionReason": decision[1],
+        }}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -7,6 +7,7 @@ marca ausente prova que o `--dry-run` não inicia nada.
 import contextlib
 import importlib.util
 import io
+import json
 import os
 import shlex
 import shutil
@@ -215,6 +216,36 @@ class SuperpowersDryRunTest(DryRunTestCase):
         self.assertIn('tipo = "gate1"', (folha / "approvals.toml").read_text(encoding="utf-8"))
         self.assertEqual(git(projeto, "status", "--porcelain"), "")
         self.assertFalse((folha / "tasks.md").exists())
+
+
+class UpdateDryRunTest(DryRunTestCase):
+    script = INTEGRATION / "permissions" / "update"
+
+    def test_modos_padrao_dao_quinze_sessoes_com_o_plugin_carregado(self):
+        resultado = self.dry_run()
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        comandos = self.comandos(resultado)
+        self.confere_comandos(comandos, 15)
+        for args in comandos:
+            plugin = Path(args[args.index("--plugin-dir") + 1])
+            self.assertTrue((plugin / "hooks" / "hooks.json").is_file())
+            self.assertTrue((plugin / "scripts" / "update-guard").is_file())
+            self.assertNotIn("dependencies", json.loads((plugin / ".claude-plugin" / "plugin.json").read_text()))
+        self.sem_sessao()
+
+    def test_um_modo_so_e_modo_desconhecido_e_uso_errado(self):
+        self.confere_comandos(self.comandos(self.dry_run("auto")), 3)
+        resultado = self.dry_run("inventado")
+        self.assertEqual(resultado.returncode, 2)
+        self.assertEqual(self.comandos(resultado), [])
+
+    def test_work_fora_do_ensaio_e_uso_errado(self):
+        self.confere_recusa_do_work_fora_do_ensaio()
+
+    def test_projeto_de_teste_e_gerado_com_o_kit_atual(self):
+        projeto = self.pasta_de_trabalho(self.dry_run("default")) / "projeto"
+        self.assertTrue((projeto / "scripts" / "checks" / "guard").is_file())
+        self.assertEqual(git(projeto, "status", "--porcelain"), "")
 
 
 class WorkDirTest(unittest.TestCase):

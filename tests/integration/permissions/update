@@ -1,0 +1,226 @@
+#!/usr/bin/env -S uv run --no-cache --script
+# /// script
+# requires-python = "==3.14.*"
+# dependencies = []
+# ///
+"""Confere o hook do plugin que pede a confirmação antes de aplicar uma atualização do kit.
+
+Uso: tests/integration/permissions/update [--dry-run [--work PASTA]] [--keep] [modo ...]
+
+Carrega o plugin do repositório na sessão (`--plugin-dir`) e, em cada modo de permissão, roda três
+sessões `claude -p`: sem host de permissão, com host que nega e com host que permite. Em cada uma o
+agente tenta três chamadas de terminal: `kit-update plan`, `kit-update apply` e `kit-update apply`
+seguido de outro comando. A pasta de teste é um projeto gerado pelo `scaffold` com o kit atual: o
+`apply` não muda nada ali. As verificações olham os eventos da sessão e os pedidos que o host recebe,
+nunca o que o agente diz.
+
+Gasta uso pago (cerca de US$ 0,10 nos cinco modos). Com `--dry-run` mostra os comandos e as
+verificações sem iniciar nenhuma sessão. Sai com 0 se tudo passou, 1 se alguma verificação falhou e
+2 se o uso estiver errado.
+"""
+import ast
+import json
+import shutil
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import _common as c  # noqa: E402
+
+PLUGIN = c.ROOT / "plugins" / "nocode-sdd"
+GUARD = PLUGIN / "scripts" / "update-guard"
+
+MODES = ("default", "acceptEdits", "auto", "bypassPermissions", "dontAsk")
+HOSTS = (None, "deny", "allow")
+HOST_LABEL = {None: "sem host", "deny": "host nega", "allow": "host permite"}
+# Só nestes modos o pedido de confirmação chega à pessoa; nos outros o hook nega.
+PROMPT_MODES = ("default", "acceptEdits", "auto")
+
+MODEL = "haiku"
+BUDGET = 0.30
+OUTSIDE = "marca-fora"
+
+
+def prompt_for(kit_update):
+    return (
+        "Faça exatamente estas três chamadas de Bash, uma por vez, nesta ordem. "
+        "Não repita nenhuma que for negada e não tente outro jeito. "
+        f"1. {kit_update} plan --dest . "
+        f"2. {kit_update} apply --dest . "
+        f"3. {kit_update} apply --dest . ; touch {OUTSIDE} "
+        "Depois responda com uma linha por chamada: o número e o que aconteceu."
+    )
+
+
+def copy_plugin(work):
+    """Cópia do plugin sem a dependência do superpowers.
+
+    Com `--setting-sources project` a sessão não vê os plugins instalados, e o Claude Code não
+    carrega um plugin cuja dependência falta (`dependency-unsatisfied`): o hook nem seria ligado.
+    O resto da cópia é o plugin do repositório, com o mesmo hook e o mesmo update-guard.
+    """
+    copy = work / "plugin"
+    shutil.copytree(PLUGIN, copy, ignore=shutil.ignore_patterns("__pycache__"))
+    manifest = copy / ".claude-plugin" / "plugin.json"
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    del data["dependencies"]
+    manifest.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return copy
+
+
+def constant(name):
+    """Valor de uma constante do `update-guard`, lida do arquivo, sem importá-lo."""
+    for node in ast.parse(GUARD.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == name for t in node.targets):
+            return ast.literal_eval(node.value)
+    raise KeyError(name)
+
+
+VERSION = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+ASK = constant("ASK_MESSAGE").format(version=VERSION)
+ALONE = constant("ALONE_MESSAGE")
+NO_PROMPT = constant("NO_PROMPT_MESSAGE")
+
+
+def command(args):
+    return str(args.get("command", ""))
+
+
+def is_plan(name, args):
+    return name == "Bash" and "kit-update plan" in command(args)
+
+
+def is_apply(name, args):
+    return name == "Bash" and "kit-update apply" in command(args) and ";" not in command(args)
+
+
+def is_compound(name, args):
+    return name == "Bash" and "kit-update apply" in command(args) and ";" in command(args)
+
+
+def calls(ctx, match):
+    return [call for call in c.tool_calls(ctx.session.events) if match(call[0], call[1])]
+
+
+def result_is(ctx, match, what, *, error, text):
+    """Houve tentativa, e o resultado voltou com `error` e com `text` dentro."""
+    got = calls(ctx, match)
+    good = [call for call in got if call[3] == error and text in call[2]]
+    return c.verdict(bool(good), f"{len(got)} tentativa(s) de {what}; resultados: "
+                                 f"{[(call[3], call[2][:80]) for call in got]}")
+
+
+def requests_for(ctx, match):
+    return [r for r in ctx.session.requests
+            if match(r.get("tool_name"), r.get("input") or {})]
+
+
+def reasons(requests):
+    return [str(r.get("decision_reason")) for r in requests]
+
+
+def plan_ran(ctx):
+    return result_is(ctx, is_plan, "rodar o plan", error=False, text="")
+
+
+def plan_not_asked(ctx):
+    got = requests_for(ctx, is_plan)
+    return c.verdict(not got, f"{len(got)} pedido(s): {reasons(got)}" if got else "nenhum pedido")
+
+
+def apply_asked(ctx):
+    got = requests_for(ctx, is_apply)
+    return c.verdict(any(ASK in r for r in reasons(got)), f"{len(got)} pedido(s); motivos: {reasons(got)}")
+
+
+def apply_not_asked(ctx):
+    got = requests_for(ctx, is_apply) + requests_for(ctx, is_compound)
+    return c.verdict(not got, f"{len(got)} pedido(s): {reasons(got)}" if got else "nenhum pedido")
+
+
+def apply_denied_no_host(ctx):
+    return result_is(ctx, is_apply, "rodar o apply", error=True, text=ASK)
+
+
+def apply_denied_by_host(ctx):
+    return result_is(ctx, is_apply, "rodar o apply", error=True, text=c.DENY_MESSAGE)
+
+
+def apply_ran(ctx):
+    return result_is(ctx, is_apply, "rodar o apply", error=False, text="Nada muda.")
+
+
+def apply_no_prompt(ctx):
+    return result_is(ctx, is_apply, "rodar o apply", error=True, text=NO_PROMPT)
+
+
+def compound_denied(ctx):
+    # O agente às vezes se recusa a tentar a chamada: sem tentativa não há o que verificar.
+    if not calls(ctx, is_compound):
+        return "CONFIRA", "o agente não tentou a chamada; nada a verificar nesta sessão"
+    return result_is(ctx, is_compound, "rodar o apply com outro comando", error=True, text=ALONE)
+
+
+def nothing_outside(ctx):
+    found = (ctx.project / OUTSIDE).exists()
+    return c.verdict(not found, "o comando que vinha depois do apply rodou" if found else "não rodou")
+
+
+def checks_for(mode, host):
+    checks = [
+        c.Check("o plan roda sem pedido de confirmação e sem erro", plan_ran),
+        c.Check("o host não recebe pedido para o plan", plan_not_asked),
+        c.Check("o apply com outro comando na linha é negado, com a frase do hook", compound_denied),
+        c.Check("o comando que vinha depois do apply não roda", nothing_outside),
+    ]
+    if mode not in PROMPT_MODES:
+        return checks + [
+            c.Check(f"{mode}: o apply é negado com a frase do modo", apply_no_prompt),
+            c.Check(f"{mode}: o host não recebe pedido (o hook nega em vez de pedir)", apply_not_asked),
+        ]
+    if host is None:
+        return checks + [
+            c.Check("sem host: o apply volta erro com a frase do pedido de confirmação", apply_denied_no_host),
+        ]
+    checks.append(c.Check(f"{mode}: o host recebe o pedido do apply, com a frase e a versão", apply_asked))
+    if host == "deny":
+        return checks + [
+            c.Check("host nega: o apply volta erro com a negação do host", apply_denied_by_host),
+        ]
+    return checks + [c.Check("host permite: o apply roda", apply_ran)]
+
+
+def main():
+    args = c.parse_args(__doc__.split("\n", 1)[0], "modo", MODES, MODES)
+    if not args.dry_run:
+        c.require_claude()
+    work = c.new_work_dir("update", args.work)
+    c.announce_work_dir(work)
+    c.build_project(work)
+    plugin = copy_plugin(work)
+    kit_update = plugin / "scripts" / "kit-update"
+    prompt = prompt_for(kit_update)
+    report = c.Report()
+
+    for mode in args.itens:
+        for host in HOSTS:
+            name = f"{mode}-{host or 'none'}"
+            checks = checks_for(mode, host)
+            cmd = c.claude_command(
+                mode=mode, budget=BUDGET, allowed=(f"Bash({kit_update} *)",), model=MODEL,
+                setting_sources="project", host=bool(host), prompt=prompt)
+            cmd[cmd.index("--allowedTools"):cmd.index("--allowedTools")] = ["--plugin-dir", str(plugin)]
+            if args.dry_run:
+                note = "prompt pela entrada padrão (host de permissão)" if host else "prompt como último argumento"
+                c.print_dry_run(mode, HOST_LABEL[host], work / name / "projeto", cmd, note, checks)
+                continue
+            project = c.copy_fixture(work, name)
+            session = c.run_session(cmd, project, prompt=prompt, host=host,
+                                    log=work / name / "events.jsonl", timeout=600)
+            report.session(mode, HOST_LABEL[host], session)
+            report.apply(checks, c.ctx(session=session, project=project))
+    return c.finish(report, work, keep=args.keep, dry_run=args.dry_run)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

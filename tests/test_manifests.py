@@ -135,6 +135,29 @@ class SkillsTest(unittest.TestCase):
                 self.assertLess(apoio.stat().st_size, SKILL_MAX_BYTES)
 
 
+class HooksTest(unittest.TestCase):
+    def setUp(self):
+        self.hooks = load(PLUGIN / "hooks" / "hooks.json")["hooks"]
+
+    def test_liga_so_o_pretooluse_do_bash(self):
+        self.assertEqual(list(self.hooks), ["PreToolUse"])
+        grupos = self.hooks["PreToolUse"]
+        self.assertEqual(len(grupos), 1)
+        self.assertEqual(grupos[0]["matcher"], "Bash")
+        self.assertEqual(len(grupos[0]["hooks"]), 1)
+
+    def test_o_comando_e_o_filtro_em_sh(self):
+        ligacao = self.hooks["PreToolUse"][0]["hooks"][0]
+        self.assertEqual(ligacao["type"], "command")
+        self.assertEqual(ligacao["command"], 'sh "${CLAUDE_PLUGIN_ROOT}/hooks/pre-bash"')
+        self.assertTrue((PLUGIN / "hooks" / "pre-bash").is_file())
+
+    def test_o_filtro_traz_o_aviso_de_licenca(self):
+        head = "\n".join((PLUGIN / "hooks" / "pre-bash").read_text(encoding="utf-8").splitlines()[:3])
+        self.assertIn("SPDX-License-Identifier: MIT", head)
+        self.assertIn("Copyright (c) 2026 André Junges", head)
+
+
 class KitLicenseTest(unittest.TestCase):
     def test_arquivos_copiados_do_kit_trazem_o_aviso_de_licenca(self):
         # Só entram as pastas e arquivos que já existem; os demais chegam em tarefas posteriores.
