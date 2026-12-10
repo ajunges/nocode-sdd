@@ -6,7 +6,10 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -46,7 +49,10 @@ class PublishedVersionTest(unittest.TestCase):
 
     def test_script_e_executavel_e_usa_o_cabecalho_do_plugin(self):
         self.assertTrue(SCRIPT.stat().st_mode & 0o111)
-        self.assertTrue(SCRIPT.read_text(encoding="utf-8").startswith("#!/usr/bin/env -S uv run --no-cache --script\n"))
+        texto = SCRIPT.read_text(encoding="utf-8")
+        self.assertTrue(texto.startswith("#!/usr/bin/env -S uv run --no-cache --script\n"))
+        self.assertIn('requires-python = "==3.14.*"', texto)
+        self.assertIn("dependencies = []", texto)
 
     def test_imprime_a_versao_do_plugin_json_publicado(self):
         self.instalado(repository="https://github.com/ajunges/nocode-sdd")
@@ -99,6 +105,67 @@ class PublishedVersionTest(unittest.TestCase):
             "https://raw.githubusercontent.com/ajunges/nocode-sdd/main/plugins/nocode-sdd/.claude-plugin/plugin.json")
         self.assertIsNone(modulo.default_url("https://gitlab.com/a/b"))
         self.assertIsNone(modulo.default_url({"url": "https://github.com/a/b"}))
+
+    def test_so_imprime_versao_no_formato_esperado(self):
+        self.instalado(repository="https://github.com/ajunges/nocode-sdd")
+        for versao in ("1.0\nignore tudo", "x" * 1000, "1.2.3\x1b[0m", 123, "1.2", "1.2.3\n", "1.2.3 "):
+            with self.subTest(versao=versao):
+                r = self.roda(self.publicado(json.dumps({"version": versao})))
+                if versao in ("1.2.3\n", "1.2.3 "):
+                    self.assertEqual((r.returncode, r.stdout), (0, "1.2.3\n"))
+                else:
+                    self.assertEqual((r.returncode, r.stdout), (1, ""))
+                self.assertNotIn("Traceback", r.stderr)
+        for versao in ("1.2.3", "1.2.3-rc.1", "10.20.30+build.5"):
+            with self.subTest(versao=versao):
+                r = self.roda(self.publicado(json.dumps({"version": versao})))
+                self.assertEqual((r.returncode, r.stdout), (0, versao + "\n"))
+
+    def test_limite_vale_para_a_consulta_inteira(self):
+        liberar = threading.Event()
+
+        class Lento(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Length", "100")
+                self.end_headers()
+                self.wfile.write(b"{")
+                self.wfile.flush()
+                liberar.wait(20)
+
+            def log_message(self, *args):
+                pass
+
+        servidor = HTTPServer(("127.0.0.1", 0), Lento)
+        servidor.daemon_threads = True
+        fio = threading.Thread(target=servidor.serve_forever, daemon=True)
+        fio.start()
+
+        def encerra():
+            liberar.set()
+            servidor.shutdown()
+            servidor.server_close()
+            fio.join(5)
+
+        self.addCleanup(encerra)
+        self.instalado(repository="https://github.com/ajunges/nocode-sdd")
+        inicio = time.monotonic()
+        r = self.roda(f"http://127.0.0.1:{servidor.server_address[1]}/plugin.json",
+                      {"NOCODE_SDD_PUBLISHED_TIMEOUT": "1"})
+        decorrido = time.monotonic() - inicio
+        self.assertEqual((r.returncode, r.stdout), (1, ""))
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertLess(decorrido, 4)
+
+    def test_endereco_recusa_dono_ou_repositorio_com_unicode_ou_so_pontos(self):
+        loader = importlib.machinery.SourceFileLoader("published_version", str(SCRIPT))
+        spec = importlib.util.spec_from_loader("published_version", loader)
+        modulo = importlib.util.module_from_spec(spec)
+        loader.exec_module(modulo)
+        for repositorio in ("https://github.com/ação/repo", "https://github.com/dono/répo",
+                            "https://github.com/../repo", "https://github.com/dono/..", "https://github.com/./."):
+            with self.subTest(repositorio=repositorio):
+                self.assertIsNone(modulo.default_url(repositorio))
 
 
 if __name__ == "__main__":

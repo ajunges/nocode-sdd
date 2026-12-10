@@ -17,15 +17,16 @@ Regras que valem do início ao fim:
 
 Rode `scripts/status --sessao ${CLAUDE_SESSION_ID}` na pasta da sessão. Ele imprime blocos de título fixo, separados por linha em branco: Projeto, Pasta principal, Proteções nesta cópia, Mudanças em andamento, Verificações agora, Adiamentos e Próximo passo.
 
-- O script não existe nesta pasta: se há `AGENTS.md` e `scripts/checks/guard`, o projeto é anterior a esta versão do NoCode SDD. Diga isso e sugira `/nocode-sdd:update`. Se não há nada disso, a pasta não é um projeto NoCode SDD: sugira `/nocode-sdd:setup`, numa pasta vazia. Em qualquer dos dois casos, pare aqui.
-- O script saiu com uma frase dizendo que a pasta não é um projeto NoCode SDD: trate como o caso acima.
-- O bloco Pasta principal diz que não consultou o GitHub por causa da área protegida (a frase começa por "não consultei o GitHub agora" e cita a falha ou o limite de tempo): rode de novo fora da área protegida, com o mesmo comando. Se a frase vier de um pedido de `--sem-rede`, ou se a segunda tentativa também não consultar, siga e diga à pessoa que a comparação com o GitHub não foi feita.
+- O script não existe nesta pasta: se há `AGENTS.md` e `scripts/checks/guard`, o projeto é anterior a esta versão do NoCode SDD. Diga isso e sugira `/nocode-sdd:update`. Se não há nada disso, a pasta não é um projeto NoCode SDD: sugira `/nocode-sdd:setup`, numa pasta vazia. No projeto anterior a esta versão, siga para o passo 2 (a versão do plugin interessa justamente a quem vai atualizar) e depois relate, sugerindo `/nocode-sdd:update`. Só na pasta que não é projeto, pare aqui.
+- O script saiu com saída 1 e a frase de que não achou o perfil nem os checks (a pasta não é um projeto NoCode SDD): é o caso "não é um projeto NoCode SDD" acima; sugira `/nocode-sdd:setup`, numa pasta vazia, e pare aqui.
+- O script saiu com erro de uso (saída 2), o que acontece quando o identificador da sessão não está disponível: rode de novo sem `--sessao` e diga, no relato, que não deu para conferir se o protocolo foi carregado nesta sessão.
+- O bloco Pasta principal diz que não consultou o GitHub por causa da área protegida (a frase começa por "não consultei o GitHub agora" e cita a falha ou o limite de tempo): rode de novo fora da área protegida, com o mesmo comando. Se a segunda tentativa também não consultar, siga e diga à pessoa que a comparação com o GitHub não foi feita.
 
 ## 2. Plugin
 
 Rode `claude plugin list --json` e leia a versão instalada do `nocode-sdd` e a versão e a origem do superpowers em uso. Se não conseguir ler algum dado, diga qual.
 
-Depois rode `"${CLAUDE_PLUGIN_ROOT}/scripts/published-version"`. Se a versão publicada for mais nova que a instalada, diga isso e sugira `/nocode-sdd:update`. Se o comando sair sem versão, diga que não comparou com a versão publicada, sem apontar causa.
+Depois rode `"${CLAUDE_PLUGIN_ROOT}/scripts/published-version"`. Se a versão publicada for mais nova que a instalada, diga isso e sugira `/nocode-sdd:update`. Compare número a número, da esquerda para a direita (0.2.12 é mais nova que 0.2.9), não como texto. Se o comando sair sem versão, rode-o uma vez de novo fora da área protegida (o script não diz a causa da falha, então a área protegida pode ser ela); se ainda sair sem versão, diga que não comparou com a versão publicada, sem apontar causa.
 
 ## 3. Relato
 

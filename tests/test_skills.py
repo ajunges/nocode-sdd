@@ -909,6 +909,35 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("/nocode-sdd:update", passo2)
         self.assertIn("não comparou", passo2)
 
+    def test_status_tenta_a_versao_publicada_de_novo_fora_da_area_protegida(self):
+        passo2 = self.passos_do_status()[2]
+        self.assertIn("de novo fora da área protegida", passo2)
+        self.assertIn("sem apontar causa", passo2)
+
+    def test_status_diz_como_comparar_as_versoes(self):
+        passo2 = self.passos_do_status()[2]
+        self.assertIn("número a número", passo2)
+        self.assertIn("0.2.12", passo2)
+        self.assertIn("não como texto", passo2)
+
+    def test_status_trata_erro_de_uso_e_nao_cita_sem_rede(self):
+        passo1 = self.passos_do_status()[1]
+        self.assertIn("saída 2", passo1)
+        self.assertIn("sem `--sessao`", passo1)
+        self.assertIn("protocolo foi carregado nesta sessão", passo1)
+        self.assertNotIn("--sem-rede", self.texto_do_status())
+
+    def test_status_nomeia_o_caso_de_pasta_que_nao_e_projeto(self):
+        passo1 = self.passos_do_status()[1]
+        self.assertNotIn("trate como o caso acima", passo1)
+        self.assertIn("saída 1", passo1)
+        self.assertIn("não é um projeto NoCode SDD", passo1)
+
+    def test_status_so_para_na_pasta_que_nao_e_projeto(self):
+        passo1 = self.passos_do_status()[1]
+        self.assertNotIn("Em qualquer dos dois casos, pare aqui", passo1)
+        self.assertIn("siga para o passo 2", passo1)
+
     def test_status_nao_inventa_e_poe_primeiro_o_que_pede_atencao(self):
         passo3 = self.passos_do_status()[3]
         minusculo = passo3.lower()
