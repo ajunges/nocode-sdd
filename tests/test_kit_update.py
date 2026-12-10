@@ -1,4 +1,5 @@
 """Testes do `kit-update`: leva o kit novo a um projeto já criado por uma versão anterior."""
+import hashlib
 import json
 import subprocess
 import sys
@@ -244,15 +245,19 @@ class KitUpdateTest(unittest.TestCase):
         self.assertIn("F-base-4", verify.stderr)
         self.assertIn("Onde está publicado", verify.stderr)
 
-    def test_falha_no_meio_da_gravacao_sai_com_3_e_nao_grava_o_carimbo(self):
-        pasta = self.antigo / "scripts/checks"
-        pasta.chmod(0o555)
-        self.addCleanup(pasta.chmod, 0o755)
+    def test_falha_depois_das_copias_sai_com_3_nao_grava_o_carimbo_e_o_apply_seguinte_conclui(self):
+        gitignore = self.antigo / ".gitignore"
+        gitignore.chmod(0o444)
+        self.addCleanup(gitignore.chmod, 0o644)
         saida = kit_update(self.antigo, "apply")
         self.assertEqual(saida.returncode, 3, saida.stderr)
         self.assertIn("git restore", saida.stderr)
         self.assertNotIn("Traceback", saida.stderr)
+        self.assertTrue((self.antigo / "scripts/checks/start").is_file(), "as cópias já tinham sido feitas")
         self.assertFalse((self.antigo / _kit.STAMP).exists())
+        gitignore.chmod(0o644)
+        self.atualiza_tudo()
+        self.assertEqual(kit_update(self.antigo, "plan").stdout.strip(), "Nada muda.")
 
     def test_apos_o_apply_o_status_nao_diz_que_o_protocolo_nao_foi_carregado(self):
         self.assertEqual(kit_update(self.antigo, "apply").returncode, 0)
@@ -261,6 +266,143 @@ class KitUpdateTest(unittest.TestCase):
         protecoes = section(saida.stdout, "Proteções nesta cópia")
         self.assertIn("Protocolo nesta sessão: não sei", protecoes)
         self.assertNotIn("não carregado", protecoes)
+
+
+    # --- correção, rodada 1 ---
+
+    def carimba(self, *linhas):
+        carimbo = self.antigo / _kit.STAMP
+        carimbo.write_text(ler(carimbo) + "".join(f"{linha}\n" for linha in linhas), encoding="utf-8")
+
+    def versao_do_carimbo(self, versao):
+        carimbo = self.antigo / _kit.STAMP
+        linhas = ler(carimbo).split("\n")
+        linhas = [f'versao = "{versao}"' if linha.startswith("versao = ") else linha for linha in linhas]
+        carimbo.write_text("\n".join(linhas), encoding="utf-8")
+
+    def test_carimbo_plantado_nao_apaga_arquivo_da_classe_modelo(self):
+        self.atualiza_tudo()
+        plantados = ["AGENTS.md", ".claude/settings.json", ".env.example", "scripts/checks/KIT.toml"]
+        self.carimba(*(f'"{caminho}" = "0"' for caminho in plantados))
+        for subcomando in ("plan", "apply"):
+            with self.subTest(subcomando=subcomando):
+                saida = kit_update(self.antigo, subcomando)
+                self.assertEqual(saida.returncode, 0, saida.stderr)
+                self.assertNotIn("Arquivos que sa", saida.stdout)
+                ignoradas = section(saida.stdout, "Entradas do carimbo ignoradas")
+                for caminho in plantados:
+                    self.assertTrue((self.antigo / caminho).is_file(), caminho)
+                    self.assertIn(caminho, ignoradas)
+
+    def test_blocos_saem_na_ordem_do_brief(self):
+        self.atualiza_tudo()
+        self.versao_do_carimbo("0.2.6")
+        (self.antigo / "scripts/checks/start").unlink()
+        with (self.antigo / "scripts/checks/verify").open("a", encoding="utf-8") as arquivo:
+            arquivo.write("# do projeto\n")
+        (self.antigo / "scripts/checks/velho").write_text("velho\n", encoding="utf-8")
+        (self.antigo / "scripts/checks/meu-script").write_text("meu\n", encoding="utf-8")
+        self.carimba('"scripts/checks/velho" = "0"', '"../fora.txt" = "0"')
+        caminho = self.antigo / ".claude/settings.json"
+        dados = json.loads(ler(caminho))
+        dados["hooks"]["SessionStart"][0]["hooks"][0]["timeout"] = 5
+        caminho.write_text(json.dumps(dados), encoding="utf-8")
+        gitignore = self.antigo / ".gitignore"
+        gitignore.write_text("meu-arquivo.log\n", encoding="utf-8")
+        (self.antigo / "AGENTS.md").write_text("# Projeto\n\nEscrito à mão.\n", encoding="utf-8")
+        esperados = {
+            "plan": ["Versões", "O que esta atualização traz", "Arquivos novos", "Arquivos que mudam",
+                     "Arquivos que saem", "Alterados à mão", "Arquivos que não são do kit",
+                     "Entradas do carimbo ignoradas", "Ligações das proteções", ".gitignore", "AGENTS.md"],
+            "apply": ["Versões", "O que esta atualização traz", "Arquivos novos", "Arquivos que mudaram",
+                      "Arquivos que saíram", "Alterados à mão", "Arquivos que não são do kit",
+                      "Entradas do carimbo ignoradas", ".gitignore", "Falta"],
+        }
+        for subcomando, titulos in esperados.items():
+            with self.subTest(subcomando=subcomando):
+                saida = kit_update(self.antigo, subcomando)
+                self.assertEqual(saida.returncode, 0, saida.stderr)
+                primeiras = [bloco.split("\n")[0] for bloco in saida.stdout.strip().split("\n\n")]
+                self.assertEqual(len(primeiras), len(titulos), primeiras)
+                for primeira, titulo in zip(primeiras, titulos):
+                    self.assertTrue(primeira.startswith(titulo), (primeira, titulo))
+
+    def test_arquivo_que_saiu_e_foi_alterado_a_mao_aparece_com_a_marca_de_remocao(self):
+        self.atualiza_tudo()
+        velho, igual = self.antigo / "scripts/checks/velho", self.antigo / "scripts/checks/igual"
+        velho.write_text("alterado pelo projeto\n", encoding="utf-8")
+        igual.write_text("como o kit deixou\n", encoding="utf-8")
+        resumo = hashlib.sha256(igual.read_bytes()).hexdigest()
+        self.carimba('"scripts/checks/velho" = "0"', f'"scripts/checks/igual" = "{resumo}"')
+        plano = section(kit_update(self.antigo, "plan").stdout, "Alterados à mão")
+        self.assertIn("- scripts/checks/velho (será removido)", plano)
+        self.assertNotIn("igual", plano)
+        saida = kit_update(self.antigo, "apply")
+        self.assertEqual(saida.returncode, 0, saida.stderr)
+        self.assertIn("- scripts/checks/velho (foi removido)", section(saida.stdout, "Alterados à mão"))
+        self.assertFalse(velho.exists())
+        self.assertFalse(igual.exists())
+
+    def test_projeto_com_kit_mais_novo_que_o_plugin_nao_e_tocado(self):
+        self.atualiza_tudo()
+        for versao in ("9.9.9", "0.10.0"):  # a segunda só é maior comparando número a número
+            self.versao_do_carimbo(versao)
+            antes = tree(self.antigo)
+            for subcomando in ("plan", "apply", "settings", "agents"):
+                with self.subTest(versao=versao, subcomando=subcomando):
+                    saida = kit_update(self.antigo, subcomando)
+                    self.assertEqual(saida.returncode, 1, saida.stdout)
+                    self.assertIn(f"Este projeto já está no kit da versão {versao}, mais nova que a do NoCode SDD "
+                                  f"instalado ({install.plugin_version()}). Atualize o plugin antes de atualizar "
+                                  "o projeto.", saida.stderr)
+                    self.assertEqual(tree(self.antigo), antes)
+
+    def test_leitura_que_falha_sai_com_1_dizendo_qual_arquivo_e_nao_grava(self):
+        ilegiveis = {".gitignore": b"\xff\xfe", "AGENTS.md": b"\xff\xfe", _kit.STAMP: b"\xff\xfe",
+                     ".claude/settings.json": b"\xff\xfe"}
+        self.atualiza_tudo()
+        for nome, conteudo in ilegiveis.items():
+            caminho = self.antigo / nome
+            original = caminho.read_bytes()
+            caminho.write_bytes(conteudo)
+            antes = tree(self.antigo)
+            for subcomando in ("plan", "apply"):
+                with self.subTest(arquivo=nome, subcomando=subcomando):
+                    saida = kit_update(self.antigo, subcomando)
+                    self.assertEqual(saida.returncode, 1, saida.stderr)
+                    self.assertIn(Path(nome).name, saida.stderr)
+                    self.assertNotIn("Traceback", saida.stderr)
+                    self.assertNotIn("Falha ao gravar", saida.stderr)
+                    self.assertEqual(tree(self.antigo), antes)
+            caminho.write_bytes(original)
+
+    def test_gitignore_ilegivel_num_projeto_antigo_nao_grava_nada(self):
+        (self.antigo / ".gitignore").write_bytes(b"\xff\xfe")
+        antes = tree(self.antigo)
+        saida = kit_update(self.antigo, "apply")
+        self.assertEqual(saida.returncode, 1, saida.stderr)
+        self.assertIn(".gitignore", saida.stderr)
+        self.assertEqual(tree(self.antigo), antes)
+
+    def test_grupos_repetidos_da_mesma_ligacao_viram_um_so(self):
+        caminho = self.antigo / ".claude/settings.json"
+        dados = json.loads(ler(caminho))
+        proprio = {"type": "command", "command": "meu-hook"}
+        dados["hooks"]["SessionStart"] = [
+            {"matcher": "startup", "hooks": [{"type": "command", "command": START, "timeout": 5}]},
+            {"matcher": "x", "hooks": [proprio]},
+            {"matcher": "resume", "hooks": [{"type": "command", "command": START}, proprio]},
+        ]
+        caminho.write_text(json.dumps(dados), encoding="utf-8")
+        fundido = json.loads(kit_update(self.antigo, "settings").stdout)
+        grupos = fundido["hooks"]["SessionStart"]
+        comandos = [hook["command"] for grupo in grupos for hook in grupo["hooks"]]
+        self.assertEqual(comandos.count(START), 1)
+        self.assertEqual(grupos[0], install.wiring()["SessionStart"][0])
+        self.assertEqual(comandos.count("meu-hook"), 2)
+        self.settings_fundido()
+        self.assertEqual(kit_update(self.antigo, "apply").returncode, 0)
+        self.assertEqual(kit_update(self.antigo, "plan").stdout.strip(), "Nada muda.")
 
 
 class KitUpdateBordasTest(unittest.TestCase):

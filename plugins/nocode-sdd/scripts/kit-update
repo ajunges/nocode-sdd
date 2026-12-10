@@ -49,6 +49,13 @@ def versions_block(result):
     return block("Versões", [f"- {antes}", f"- Kit desta atualização: {result['para']}."])
 
 
+def mark(result, mode, name):
+    """Um arquivo que sai do kit e foi alterado à mão leva a marca de que será (ou foi) apagado."""
+    if name in result["saem"]:
+        return f" ({'será' if mode == 'plan' else 'foi'} removido)"
+    return ""
+
+
 def blocks(result, mode):
     titles = TITLES[mode]
     out = [versions_block(result)]
@@ -56,7 +63,10 @@ def blocks(result, mode):
         out.append(block("O que esta atualização traz", [f"- {text}" for text in result["novidades"]]))
     for key in ("novos", "mudam", "saem", "alterados_a_mao"):
         if result[key]:
-            out.append(block(titles[key], [f"- {name}" for name in result[key]]))
+            marks = key == "alterados_a_mao"
+            out.append(block(titles[key], [f"- {name}{mark(result, mode, name) if marks else ''}"
+                                           for name in result[key]]))
+    out.extend(side_blocks(result))
     if mode == "plan" and result["ligacoes"]:
         lines = [f"- {item['evento']}: {item['acao']} `{hook['command']}`"
                  for item in result["ligacoes"] for hook in item["grupo"]["hooks"]]
@@ -75,6 +85,16 @@ def blocks(result, mode):
         out.append(block("AGENTS.md", [
             "O arquivo foi alterado pelo projeto e não será tocado. O ajuste é feito depois, à parte: "
             "`kit-update agents` mostra a linha a acrescentar."]))
+    return out
+
+
+def side_blocks(result):
+    """Os estranhos e as entradas ignoradas do carimbo: aparecem com ou sem mudança."""
+    out = []
+    if result["estranhos"]:
+        out.append(strangers_block(result))
+    if result["ignorados"]:
+        out.append(ignored_block(result))
     return out
 
 
@@ -107,11 +127,7 @@ def report(result, mode):
     else:
         changes = bool(result["novos"] or result["mudam"] or result["saem"] or result["gitignore"]
                        or result["agents"] == "migrar" or result["carimbo"])
-    parts = blocks(result, mode) if changes else []
-    if result["estranhos"]:
-        parts.append(strangers_block(result))
-    if result["ignorados"]:
-        parts.append(ignored_block(result))
+    parts = blocks(result, mode) if changes else side_blocks(result)
     pending = pending_block(result) if mode == "apply" else None
     if pending:
         parts.append(pending)
@@ -131,6 +147,8 @@ def main(argv):
               "Rode o comando dentro da pasta do projeto.", file=sys.stderr)
         return 1
     try:
+        if args.command in ("agents", "settings"):
+            _install.check_version(root)
         if args.command == "agents":
             print(_install.agents_snippet(), end="")
         elif args.command == "settings":

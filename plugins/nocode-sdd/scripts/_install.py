@@ -7,6 +7,7 @@ Módulo importado pelos scripts do plugin; não é executável. Só biblioteca p
 import copy
 import hashlib
 import json
+import re
 import sys
 import tomllib
 from pathlib import Path, PurePosixPath
@@ -194,18 +195,28 @@ def _fuse(settings):
     for event, groups in wiring().items():
         present = merged.setdefault("hooks", {}).setdefault(event, [])
         for group in groups:
-            if group in present:
-                continue
             commands = {hook["command"] for hook in group["hooks"]}
-            index = next((i for i, other in enumerate(present) if _group_has_command(other, commands)), None)
-            if index is None:
+            indexes = [i for i, other in enumerate(present) if _group_has_command(other, commands)]
+            if not indexes:
                 present.append(copy.deepcopy(group))
                 changes.append({"evento": event, "acao": "acrescentar", "grupo": group})
                 continue
-            old = present[index]
-            # O que o projeto pôs no mesmo grupo e não é do kit fica, num grupo à parte com o `matcher` antigo.
-            others = [hook for hook in old["hooks"] if not (isinstance(hook, dict) and hook.get("command") in commands)]
-            present[index:index + 1] = [copy.deepcopy(group)] + ([{**old, "hooks": others}] if others else [])
+            if len(indexes) == 1 and present[indexes[0]] == group:
+                continue
+            # Fica um só grupo com o comando: o do kit, na posição do primeiro. O que o projeto pôs nesses
+            # grupos e não é do kit fica, num grupo à parte com o `matcher` antigo.
+            rebuilt = []
+            for i, other in enumerate(present):
+                if i not in indexes:
+                    rebuilt.append(other)
+                    continue
+                if i == indexes[0]:
+                    rebuilt.append(copy.deepcopy(group))
+                others = [hook for hook in other["hooks"]
+                          if not (isinstance(hook, dict) and hook.get("command") in commands)]
+                if others:
+                    rebuilt.append({**other, "hooks": others})
+            present[:] = rebuilt
             changes.append({"evento": event, "acao": "trocar", "grupo": group})
     return merged, changes
 
@@ -242,13 +253,18 @@ def _check_inside(root, rel):
                           "Troque-o por um arquivo comum ou apague-o e rode de novo; nada foi gravado.")
 
 
-def _removable(root, rel, kit_dests):
-    """Caminho do carimbo que o kit pode apagar: relativo, sem `..`, dentro das pastas do kit (ou um destino
-    que o kit publica), sem link simbólico. O carimbo vem do projeto e não é confiável."""
+def _removable(root, rel):
+    """Caminho do carimbo que o kit pode apagar: relativo, na forma normal, sem `..`, dentro das pastas do kit,
+    que não seja o próprio carimbo nem destino de classe `modelo` (esses passam a ser do projeto), sem link
+    simbólico. O carimbo vem do projeto e não é confiável."""
     parts = PurePosixPath(rel).parts
     if not parts or rel.startswith(("/", "\\")) or ".." in parts or "\\" in rel or "\0" in rel:
         return False
-    if not (rel in kit_dests or any(rel.startswith(folder + "/") for folder in _kit.KIT_DIRS)):
+    if PurePosixPath(rel).as_posix() != rel or rel == _kit.STAMP:
+        return False
+    if rel in {dest for _, dest, _, kind in KIT_FILES if kind == "modelo"}:
+        return False
+    if not any(rel.startswith(folder + "/") for folder in _kit.KIT_DIRS):
         return False
     path = Path(root) / rel
     return not path.is_symlink() and _inside(root, path)
@@ -258,17 +274,43 @@ def _exec(mode):
     return bool(mode & 0o111)
 
 
+def _read_text(root, rel):
+    """O texto do arquivo do projeto, ou None se não existe; ilegível vira `UpdateError` com o nome dele."""
+    path = Path(root) / rel
+    if not path.is_file():
+        return None
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise UpdateError(f"Não consegui ler {rel}: {error}. Corrija o arquivo ou restaure-o pelo git e rode "
+                          "de novo; nada foi gravado.")
+
+
 def _missing_ignore_lines(root):
-    path = Path(root) / ".gitignore"
-    have = {line.strip() for line in path.read_text(encoding="utf-8").splitlines()} if path.is_file() else set()
+    text = _read_text(root, ".gitignore")
+    have = {line.strip() for line in text.splitlines()} if text is not None else set()
     template = (KIT / "templates" / "gitignore").read_text(encoding="utf-8")
     return [line for line in template.splitlines()
             if line.strip() and not line.startswith("#") and line.strip() not in have]
 
 
+def check_version(root):
+    """Recusa o projeto cujo kit é mais novo que o do plugin instalado (versões comparadas número a número)."""
+    try:
+        stamp = _kit.load_stamp(root)
+    except _kit.KitError:
+        return
+    de, para = stamp["versao"], plugin_version()
+    if all(re.fullmatch(r"\d+\.\d+\.\d+", version) for version in (de, para)) and _version_key(de) > _version_key(para):
+        raise UpdateError(f"Este projeto já está no kit da versão {de}, mais nova que a do NoCode SDD instalado "
+                          f"({para}). Atualize o plugin antes de atualizar o projeto.")
+
+
 def plan(root):
     """O que levar o kit desta versão a um projeto que já existe mudaria; não grava nada."""
     root = Path(root)
+    _read_text(root, _kit.STAMP)  # um carimbo ilegível é erro, não "sem carimbo"
+    check_version(root)
     try:
         stamp = _kit.load_stamp(root)
     except _kit.KitError:
@@ -291,17 +333,14 @@ def plan(root):
         mudam.append(dest)
         if not same_content and (stamp is None or current != old.get(dest)):
             alterados.append(dest)
-    all_dests = {dest for _, dest, _, _ in KIT_FILES}
     outgoing = [dest for dest in old if dest not in kit]
-    saem = sorted(dest for dest in outgoing if _removable(root, dest, all_dests) and (root / dest).is_file())
-    ignorados = sorted(dest for dest in outgoing if not _removable(root, dest, all_dests))
+    saem = sorted(dest for dest in outgoing if _removable(root, dest) and (root / dest).is_file())
+    ignorados = sorted(dest for dest in outgoing if not _removable(root, dest))
+    alterados += [dest for dest in saem if _lib.sha256_of(root / dest) != old[dest]]
     estranhos = [rel for rel, _ in _kit.foreign_files(root, set(old) | set(kit))]
     ligacoes = _fuse(_read_settings(root))[1]
     gitignore = _missing_ignore_lines(root)
-    try:
-        state = agents_state((root / _kit.AGENTS).read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError):
-        state = "ajuste"
+    state = agents_state(_read_text(root, _kit.AGENTS) or "")
     carimbo_path = root / _kit.STAMP
     try:
         carimbo = carimbo_path.read_text(encoding="utf-8") != expected_stamp()
