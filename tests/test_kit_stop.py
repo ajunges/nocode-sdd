@@ -1,5 +1,6 @@
 """Testes do guard de encerramento (`stop`), sempre pelo invólucro `guard`."""
 import json
+import os
 import sys
 import tempfile
 import time
@@ -8,9 +9,14 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from kit_helpers import add_worktree, git, make_project, stop_hook, write_check  # noqa: E402
+from kit_helpers import (  # noqa: E402
+    add_worktree, git, loaded_hook, make_project, run_check_script, run_guard, stop_hook, write_check,
+)
 
 PRIMEIRA_FRASE = "scripts/check falhou. Corrija antes de encerrar."
+SEM_PROTOCOLO = ("Esta sessão está rodando sem o protocolo do projeto: ele não foi carregado. "
+                 "Abra uma sessão nova na pasta do projeto.")
+SEM_UV = {"NOCODE_SDD_UV": "/nao/existe", "PATH": "/usr/bin:/bin"}
 
 
 class StopTest(unittest.TestCase):
@@ -168,6 +174,112 @@ class StopTest(unittest.TestCase):
         r = stop_hook(self.p, env={"NOCODE_SDD_CHECK_TIMEOUT": "abc"})
         self.assertEqual(r.returncode, 0)
         self.assertEqual(r.stdout.strip(), "")
+
+    def test_stop_avisa_sem_bloquear_quando_a_sessao_nao_carregou_o_protocolo(self):
+        write_check(self.p, "exit 0")
+        loaded_hook(self.p, "sessao-1", self.p / "AGENTS.md")
+        r = stop_hook(self.p, session_id="sessao-1")
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(json.loads(r.stdout), {"systemMessage": SEM_PROTOCOLO})
+
+    def test_stop_nao_diz_nada_quando_a_sessao_carregou_o_protocolo(self):
+        write_check(self.p, "exit 0")
+        loaded_hook(self.p, "sessao-1", self.p / "AGENTS.md")
+        loaded_hook(self.p, "sessao-1", self.p / "scripts" / "checks" / "protocol.md")
+        self.assertEqual(stop_hook(self.p, session_id="sessao-1").stdout.strip(), "")
+
+    def test_stop_com_registro_da_sessao_ilegivel_nao_impede_o_check(self):
+        write_check(self.p, "touch rodou.txt\nexit 0")
+        pasta = self.p / ".git" / "nocode-sdd" / "sessions"
+        pasta.mkdir(parents=True)
+        (pasta / "sessao-1").write_bytes(b"/ok\n/com\0nulo\n")
+        r = stop_hook(self.p, session_id="sessao-1")
+        self.assertEqual((r.returncode, r.stdout.strip(), r.stderr), (0, "", ""))
+        self.assertTrue((self.p / "rodou.txt").exists())
+
+    def test_stop_nao_diz_nada_sem_registro_da_sessao(self):
+        write_check(self.p, "exit 0")
+        loaded_hook(self.p, "sessao-1", self.p / "AGENTS.md")
+        self.assertEqual(stop_hook(self.p, session_id="sessao-2").stdout.strip(), "")
+        self.assertEqual(stop_hook(self.p).stdout.strip(), "")
+        self.assertEqual(stop_hook(self.p, session_id="../fora").stdout.strip(), "")
+
+    def test_stop_junta_o_aviso_do_protocolo_ao_do_hookspath_sem_mudar_o_que_bloqueia(self):
+        write_check(self.p, 'echo "teste X falhou"; exit 1')
+        git(self.p, "config", "core.hooksPath", "outra")
+        loaded_hook(self.p, "sessao-1", self.p / "AGENTS.md")
+        saida = json.loads(stop_hook(self.p, session_id="sessao-1").stdout)
+        self.assertEqual(saida["decision"], "block")
+        self.assertTrue(saida["reason"].startswith(PRIMEIRA_FRASE + "\n"))
+        self.assertIn("outra", saida["systemMessage"])
+        self.assertIn(SEM_PROTOCOLO, saida["systemMessage"])
+
+    def test_loaded_acrescenta_o_arquivo_ao_registro_da_sessao(self):
+        r = loaded_hook(self.p, "sessao-1", self.p / "AGENTS.md")
+        loaded_hook(self.p, "sessao-1", self.p / "README.md")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        registro = self.p / ".git" / "nocode-sdd" / "sessions" / "sessao-1"
+        self.assertEqual(registro.read_text(encoding="utf-8").splitlines(),
+                         [str(self.p / "AGENTS.md"), str(self.p / "README.md")])
+        self.assertEqual(git(self.p, "status", "--porcelain").stdout, "")
+
+    def test_loaded_grava_no_mesmo_lugar_a_partir_de_uma_copia_isolada(self):
+        wt = add_worktree(self.p, "change/0002-x")
+        loaded_hook(self.p, "sessao-1", wt / "AGENTS.md", cwd=wt)
+        self.assertTrue((self.p / ".git" / "nocode-sdd" / "sessions" / "sessao-1").is_file())
+
+    def test_loaded_apaga_registros_com_mais_de_30_dias(self):
+        loaded_hook(self.p, "velha", self.p / "AGENTS.md")
+        loaded_hook(self.p, "recente", self.p / "AGENTS.md")
+        pasta = self.p / ".git" / "nocode-sdd" / "sessions"
+        antigo = time.time() - 31 * 86400
+        os.utime(pasta / "velha", (antigo, antigo))
+        loaded_hook(self.p, "nova", self.p / "AGENTS.md")
+        self.assertEqual(sorted(f.name for f in pasta.iterdir()), ["nova", "recente"])
+
+    def test_loaded_nunca_fala_e_sai_com_0_mesmo_com_evento_invalido(self):
+        pasta = self.p / ".git" / "nocode-sdd"
+        eventos = [
+            "", "isto não é json", "[]", "null", "{}",
+            json.dumps({"session_id": "s", "cwd": str(self.p)}),
+            json.dumps({"file_path": "/x", "cwd": str(self.p)}),
+            json.dumps({"session_id": "../fora", "file_path": "/x", "cwd": str(self.p)}),
+            json.dumps({"session_id": 7, "file_path": ["x"], "cwd": str(self.p)}),
+            json.dumps({"session_id": "s", "file_path": "/x\n/y", "cwd": str(self.p)}),
+            json.dumps({"session_id": "s", "file_path": "/x", "cwd": str(self.tmp / "nao-existe")}),
+            json.dumps({"session_id": "s", "file_path": "/x", "cwd": 3}),
+        ]
+        for evento in eventos:
+            with self.subTest(evento=evento):
+                r = loaded_hook(self.p, "s", "/x", stdin=evento)
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertFalse((self.tmp / "fora").exists())
+        self.assertFalse((pasta / "sessions" / "fora").exists())
+
+    def test_loaded_rodado_direto_nunca_fala_e_sai_com_0_com_evento_invalido(self):
+        # Sem o invólucro `guard`, que descarta a saída e força o 0: o próprio script tem de ser mudo.
+        eventos = [
+            "isto não é json",
+            json.dumps({"file_path": "/x", "cwd": str(self.p)}),
+            json.dumps({"session_id": "../fora", "file_path": "/x", "cwd": str(self.p)}),
+            json.dumps({"session_id": "a/b", "file_path": "/x", "cwd": str(self.p)}),
+            json.dumps({"session_id": "s", "file_path": "/x\n/y", "cwd": str(self.p)}),
+        ]
+        for evento in eventos:
+            with self.subTest(evento=evento):
+                r = run_check_script(self.p, "loaded", evento)
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+
+    def test_loaded_sem_registro_possivel_nao_quebra(self):
+        pasta = self.p / ".git" / "nocode-sdd"
+        pasta.mkdir()
+        (pasta / "sessions").write_text("arquivo no lugar da pasta", encoding="utf-8")
+        r = loaded_hook(self.p, "s", "/x")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+
+    def test_loaded_sem_uv_sai_com_0_e_sem_texto(self):
+        r = run_guard(self.p, "loaded", "{}", env=SEM_UV)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
 
 
 if __name__ == "__main__":

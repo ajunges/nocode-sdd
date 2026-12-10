@@ -90,4 +90,4 @@ Se a lista continuar vazia, ou se `scripts/check` ou a execução falhar: diga �
 
 ## 8. Encerrar
 
-Diga que o projeto está pronto. Explique que as proteções e as instruções só passam a valer numa sessão aberta depois que os arquivos existem; por isso a pessoa deve abrir uma sessão NOVA na pasta deste projeto. Lá, ela pede a primeira mudança digitando `/nocode-sdd:change`, que começa preparando com ela a base técnica do projeto. Não inicie essa mudança nesta sessão. Diga também que as respostas do perfil podem mudar depois, quando o projeto mudar, pelo comando `/nocode-sdd:profile`.
+Diga que o projeto está pronto. Explique que as proteções e as instruções só passam a valer numa sessão aberta depois que os arquivos existem; por isso a pessoa deve abrir uma sessão NOVA na pasta deste projeto. Lá, ela pode digitar `/nocode-sdd:status` para confirmar que as proteções estão ligadas, e pede a primeira mudança digitando `/nocode-sdd:change`, que começa preparando com ela a base técnica do projeto. Não inicie essa mudança nesta sessão. Diga também que as respostas do perfil podem mudar depois, quando o projeto mudar, pelo comando `/nocode-sdd:profile`.

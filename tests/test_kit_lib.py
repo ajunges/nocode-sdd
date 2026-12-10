@@ -150,6 +150,45 @@ class KitLibTest(unittest.TestCase):
         self.assertFalse(marca.exists())
 
 
+class SessionLogTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.p = make_project(Path(tmp.name).resolve())
+
+    def test_registro_fica_na_pasta_comum_do_git_inclusive_a_partir_de_uma_copia(self):
+        esperado = self.p / ".git" / "nocode-sdd" / "sessions" / "abc-1_X"
+        self.assertEqual(lib.session_log(self.p, "abc-1_X"), esperado)
+        self.assertEqual(lib.session_log(add_worktree(self.p, "change/0002-x"), "abc-1_X"), esperado)
+
+    def test_id_com_algo_alem_de_letras_numeros_hifen_e_sublinhado_nao_tem_registro(self):
+        for id_ in ("", "../x", "a/b", "a b", "abc\n", "á", None, 7):
+            with self.subTest(id=id_):
+                self.assertIsNone(lib.session_log(self.p, id_))
+
+    def test_instructions_loaded_sem_registro_e_none(self):
+        self.assertIsNone(lib.instructions_loaded(self.p, "nao-existe"))
+        self.assertIsNone(lib.instructions_loaded(self.p, "../x"))
+
+    def test_instructions_loaded_so_conta_o_protocolo_de_uma_copia_do_repositorio(self):
+        wt = add_worktree(self.p, "change/0002-x")
+        registro = lib.session_log(self.p, "s1")
+        registro.parent.mkdir(parents=True)
+        registro.write_text(f"{self.p / 'AGENTS.md'}\n{self.p.parent / 'outro' / 'scripts/checks/protocol.md'}\n",
+                            encoding="utf-8")
+        self.assertIs(lib.instructions_loaded(self.p, "s1"), False)
+        with registro.open("a", encoding="utf-8") as f:
+            f.write(f"{wt / 'scripts/checks/protocol.md'}\n")
+        self.assertIs(lib.instructions_loaded(self.p, "s1"), True)
+
+    def test_parse_records_aceita_texto_e_recusa_o_que_nao_e_toml(self):
+        self.assertEqual(lib.parse_records(""), [])
+        with self.assertRaises(lib.ApprovalsError):
+            lib.parse_records("isto = [não é toml")
+        with self.assertRaises(lib.ApprovalsError):
+            lib.parse_records('[[registro]]\ntipo = "gate1"\n')
+
+
 class ProjectFilesTest(unittest.TestCase):
     def test_nome_com_espaco_nas_pontas_e_preservado(self):
         saida = subprocess.CompletedProcess([], 0, stdout=b" a.txt\0b.txt \0c.txt\0", stderr=b"")

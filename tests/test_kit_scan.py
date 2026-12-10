@@ -1,6 +1,4 @@
 """Testes da varredura de segredos (F-base-1) e de texto oculto (K-04)."""
-import importlib.machinery
-import importlib.util
 import os
 import shutil
 import sys
@@ -128,10 +126,7 @@ class RobustezTest(unittest.TestCase):
             self.assertTrue(scan.is_instruction("novo/regra.txt"))
 
     def test_arquivo_grande_e_pulado_sem_ser_lido_inteiro(self):
-        carregador = importlib.machinery.SourceFileLoader("verify_sob_teste", str(KIT / "checks" / "verify"))
-        spec = importlib.util.spec_from_loader("verify_sob_teste", carregador)
-        verify = importlib.util.module_from_spec(spec)
-        carregador.exec_module(verify)
+        import _verify as verify  # a varredura mora no módulo que o `verify` e o `status` importam
         pedidos = []
         abrir = Path.open
 

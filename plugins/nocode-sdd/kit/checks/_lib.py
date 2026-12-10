@@ -8,6 +8,7 @@ Só biblioteca padrão.
 import hashlib
 import os
 import re
+import signal
 import subprocess
 import tomllib
 import xml.etree.ElementTree as ET
@@ -89,6 +90,50 @@ def git_output(folder, *args):
     return result.stdout.strip()
 
 
+TERM_WAIT = 2  # segundos entre pedir que a busca pare e matá-la
+
+
+def detached_git(root, *args):
+    """Inicia git em `root`, mudo e em grupo de processos próprio, com o ambiente de rede."""
+    return subprocess.Popen(
+        ["git", "-C", str(root), *args],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        env=network_env(), start_new_session=True,
+    )
+
+
+def fetch_main(root, seconds, extra=()):
+    """`git fetch origin refs/heads/main` em `root`, mudo e com limite de tempo; True se deu certo.
+
+    `extra` são argumentos a mais para o `git fetch`: opções vão antes de `origin`, e o que vem
+    depois do `refs/heads/main` (refspecs) o acompanha. O `start` chama sem `extra`.
+
+    Passado o limite, pede ao git que pare (para ele desfazer o que deixou pela metade) e, se
+    ele não para, mata o grupo de processos dele. Nunca pede senha nem abre janela.
+    """
+    options = [arg for arg in extra if arg.startswith("-")]
+    refspecs = [arg for arg in extra if not arg.startswith("-")]
+    process = detached_git(root, "fetch", "--quiet", *options, "origin", "refs/heads/main", *refspecs)
+    try:
+        return process.wait(timeout=seconds) == 0
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGTERM)
+        try:
+            process.wait(timeout=TERM_WAIT)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+        return False
+
+
+def gitleaks_path():
+    """O executável do gitleaks: o de `NOCODE_SDD_GITLEAKS` (vazia desliga) ou o que está no PATH."""
+    if "NOCODE_SDD_GITLEAKS" in os.environ:
+        return os.environ["NOCODE_SDD_GITLEAKS"] or None
+    import shutil  # aqui e não no topo: o módulo traz o zlib, e `_packages` importa `_lib` sem ele
+    return shutil.which("gitleaks")
+
+
 def project_files(root):
     """Caminhos (relativos à raiz) rastreados e os não rastreados que o .gitignore não exclui."""
     # Sem `strip` (um nome pode começar ou terminar por espaço) e sem exigir UTF-8 (nome em outra codificação).
@@ -144,6 +189,13 @@ def main_folder(folder):
         if line.startswith("worktree "):
             return Path(line.removeprefix("worktree "))
     return None
+
+
+def worktree_roots(folder):
+    """Pastas de todas as cópias do repositório de `folder` (a principal primeiro), resolvidas."""
+    listing = git_output(folder, "worktree", "list", "--porcelain") or ""
+    return [Path(line.removeprefix("worktree ")).resolve()
+            for line in listing.splitlines() if line.startswith("worktree ")]
 
 
 def copy_root(path):
@@ -249,6 +301,23 @@ def _check_record(record):
         raise ApprovalsError("registro de congelamento sem a lista de criterios")
 
 
+def parse_records(text):
+    """Registros de um texto de approvals.toml, em ordem.
+
+    Levanta ApprovalsError se o texto não é TOML ou não tem o formato esperado.
+    """
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise ApprovalsError(f"não foi possível ler {APPROVALS}: {error}") from error
+    records = data.get("registro", [])
+    if set(data) - {"registro"} or not isinstance(records, list):
+        raise ApprovalsError(f"{APPROVALS} não tem o formato esperado")
+    for record in records:
+        _check_record(record)
+    return records
+
+
 def load_records(change_dir):
     """Registros de approvals.toml, em ordem; lista vazia se o arquivo não existe.
 
@@ -258,15 +327,10 @@ def load_records(change_dir):
     if not path.exists():
         return []
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
         raise ApprovalsError(f"não foi possível ler {APPROVALS}: {error}") from error
-    records = data.get("registro", [])
-    if set(data) - {"registro"} or not isinstance(records, list):
-        raise ApprovalsError(f"{APPROVALS} não tem o formato esperado")
-    for record in records:
-        _check_record(record)
-    return records
+    return parse_records(text)
 
 
 def valid_record(records, kind):
@@ -404,3 +468,66 @@ def first_task_is_freeze(tasks_md):
         if _FIRST_TASK.match(line):
             return "congelamento" in line.lower()
     return False
+
+
+# --- Registro das instruções carregadas por sessão (K-01) ---
+
+SESSIONS = Path("nocode-sdd") / "sessions"
+_SESSION_ID = re.compile(r"[A-Za-z0-9_-]+")
+PROTOCOL = "scripts/checks/protocol.md"
+
+
+def session_log(root, session_id):
+    """Arquivo de registro da sessão, na pasta comum do git (fora dos arquivos versionados).
+
+    None se o id tem algo além de letras, números, `-` e `_`, ou se o git não responde.
+    """
+    if not isinstance(session_id, str) or not _SESSION_ID.fullmatch(session_id):
+        return None
+    common = git_output(root, "rev-parse", "--git-common-dir")
+    if not common:
+        return None
+    return (Path(root) / common).resolve() / SESSIONS / session_id
+
+
+def instructions_loaded(root, session_id):
+    """Se a sessão carregou o protocolo do projeto: None sem registro, True ou False.
+
+    Vale o `scripts/checks/protocol.md` de qualquer cópia do repositório; num projeto que ainda
+    não tem esse arquivo, o `AGENTS.md` da raiz de uma cópia.
+    """
+    log = session_log(root, session_id)
+    if log is None or not log.is_file():
+        return None
+    try:
+        lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    name = PROTOCOL if (Path(root) / PROTOCOL).is_file() else "AGENTS.md"
+    wanted = {copy / name for copy in worktree_roots(root) + [_resolved(root)]}
+    identities = {identity for identity in map(_identity, wanted) if identity}
+    return any(_is_wanted(line, wanted, identities) for line in lines if line)
+
+
+def _identity(path):
+    """(dispositivo, inode) do arquivo, ou None se ele não pode ser examinado."""
+    try:
+        info = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    return info.st_dev, info.st_ino
+
+
+def _is_wanted(line, wanted, identities):
+    """Compara pelo arquivo (o macOS não normaliza maiúsculas no caminho); sem `stat`, pelo caminho resolvido."""
+    identity = _identity(line)
+    if identity:
+        return identity in identities
+    return _resolved(line) in wanted
+
+
+def _resolved(path):
+    try:
+        return Path(path).resolve()
+    except (OSError, RuntimeError):
+        return Path(path)

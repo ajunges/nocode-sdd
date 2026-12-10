@@ -8,6 +8,7 @@ Este projeto usa o NoCode SDD. Quem decide o que o produto faz é o dono do proj
 - `scripts/test`: todos os testes, menos os de aceite.
 - `scripts/accept`: os testes de aceite. Grava o relatório em `reports/acceptance.xml`, no formato JUnit XML.
 - `scripts/build`: constrói o projeto.
+- `scripts/status`: mostra a situação do projeto (pasta principal, proteções, mudanças em andamento, verificações e o próximo passo). Só lê.
 - `scripts/checks/approve`: grava a aprovação de um gate, depois da confirmação do dono no aplicativo.
 - `scripts/checks/freeze`: congela o aceite da mudança.
 - `scripts/checks/archive`: arquiva a mudança concluída.
