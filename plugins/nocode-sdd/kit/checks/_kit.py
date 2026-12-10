@@ -132,6 +132,22 @@ def missing_wiring(settings, wiring):
     return missing
 
 
+def foreign_files(root, known):
+    """(caminho, pasta) de cada arquivo das pastas do kit que não está em `known` nem é o carimbo."""
+    found = []
+    for folder in KIT_DIRS:
+        base = Path(root) / folder
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*")):
+            rel = path.relative_to(root).as_posix()
+            if (not path.is_file() or path.name in _IGNORED or path.name.startswith("._")
+                    or "__pycache__" in path.parts or rel in known or rel == STAMP):
+                continue
+            found.append((rel, folder))
+    return found
+
+
 def _file_problems(root, stamp):
     found = []
     for name, expected in sorted(stamp["arquivos"].items()):
@@ -150,18 +166,9 @@ def _file_problems(root, stamp):
         path = root / name
         if path.is_file() and not path.stat().st_mode & 0o111:
             found.append(f"{name} perdeu a permissão de execução. Rode `chmod +x {name}`.")
-    known = set(stamp["arquivos"])
-    for folder in KIT_DIRS:
-        base = root / folder
-        if not base.is_dir():
-            continue
-        for path in sorted(base.rglob("*")):
-            rel = path.relative_to(root).as_posix()
-            if (not path.is_file() or path.name in _IGNORED or path.name.startswith("._")
-                    or "__pycache__" in path.parts or rel in known or rel == STAMP):
-                continue
-            found.append(f"{rel} não faz parte do kit {stamp['versao']}. "
-                         f"Se é do kit, {UPDATE[0].lower() + UPDATE[1:]} Se é seu, mova-o para fora de {folder}/.")
+    for rel, folder in foreign_files(root, set(stamp["arquivos"])):
+        found.append(f"{rel} não faz parte do kit {stamp['versao']}. "
+                     f"Se é do kit, {UPDATE[0].lower() + UPDATE[1:]} Se é seu, mova-o para fora de {folder}/.")
     return found
 
 

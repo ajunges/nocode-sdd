@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 André Junges
+# O que cada versão do kit trouxe, em ordem crescente, a partir da primeira que mudou o kit depois
+# da 0.2.6. Lido pelo `kit-update`; não é copiado para o projeto. Textos provisórios: o autor os troca
+# pelos definitivos.
+
+[[versao]]
+numero = "0.2.7"
+texto = "O guard que barra a leitura de arquivos protegidos ficou mais preciso e as perguntas do perfil foram ajustadas."
+
+[[versao]]
+numero = "0.2.8"
+texto = "Ao abrir uma sessão, o projeto confere se a pasta principal está em dia com a versão publicada e avisa se não estiver."
+
+[[versao]]
+numero = "0.2.9"
+texto = "O kit passou a ter carimbo: a verificação aponta o que foi alterado ou perdido. O protocolo de trabalho saiu do AGENTS.md e passou a ser importado de scripts/checks/protocol.md."
+
+[[versao]]
+numero = "0.2.10"
+texto = "A verificação ganhou conferências de documentação, de instruções e de segredos, e o CI passou a varrer segredos."
+
+[[versao]]
+numero = "0.2.11"
+texto = "O commit passa por uma verificação antes de ser gravado, e a instalação de pacotes passa por um guard."
+
+[[versao]]
+numero = "0.2.12"
+texto = "O comando scripts/status mostra em que ponto o projeto está, e o registro das instruções carregadas diz se o protocolo valeu na sessão."

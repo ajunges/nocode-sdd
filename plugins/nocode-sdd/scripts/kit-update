@@ -1,0 +1,157 @@
+#!/usr/bin/env -S uv run --no-cache --script
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 André Junges
+# /// script
+# requires-python = "==3.14.*"
+# dependencies = []
+# ///
+"""Leva o kit desta versão do plugin a um projeto já criado por uma versão anterior.
+
+Uso:
+    kit-update plan     --dest <pasta>   mostra o que mudaria; não grava nada
+    kit-update apply    --dest <pasta>   aplica; nunca grava o .claude/settings.json
+    kit-update settings --dest <pasta>   imprime o settings.json do projeto com as ligações do kit
+    kit-update agents   --dest <pasta>   imprime o parágrafo e a linha de importação do AGENTS.md novo
+
+Saída: 0 certo; 1 a pasta não é um projeto NoCode SDD ou o settings.json é inválido; 2 uso errado;
+3 falha ao gravar (o que já foi gravado se desfaz com `git restore` na cópia).
+"""
+import argparse
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _install  # noqa: E402
+
+TITLES = {
+    "plan": {
+        "novos": "Arquivos novos",
+        "mudam": "Arquivos que mudam",
+        "saem": "Arquivos que saem",
+        "alterados_a_mao": "Alterados à mão neste projeto (serão substituídos)",
+    },
+    "apply": {
+        "novos": "Arquivos novos",
+        "mudam": "Arquivos que mudaram",
+        "saem": "Arquivos que saíram",
+        "alterados_a_mao": "Alterados à mão neste projeto (foram substituídos)",
+    },
+}
+
+
+def block(title, lines):
+    return "\n".join([title, *lines])
+
+
+def versions_block(result):
+    antes = f"Kit deste projeto: {result['de']}." if result["de"] else "Kit deste projeto: sem carimbo (gerado antes dele)."
+    return block("Versões", [f"- {antes}", f"- Kit desta atualização: {result['para']}."])
+
+
+def blocks(result, mode):
+    titles = TITLES[mode]
+    out = [versions_block(result)]
+    if result["novidades"]:
+        out.append(block("O que esta atualização traz", [f"- {text}" for text in result["novidades"]]))
+    for key in ("novos", "mudam", "saem", "alterados_a_mao"):
+        if result[key]:
+            out.append(block(titles[key], [f"- {name}" for name in result[key]]))
+    if mode == "plan" and result["ligacoes"]:
+        lines = [f"- {item['evento']}: {item['acao']} `{hook['command']}`"
+                 for item in result["ligacoes"] for hook in item["grupo"]["hooks"]]
+        lines.append("Gravadas num passo à parte, com confirmação própria: `kit-update settings` mostra o arquivo.")
+        out.append(block("Ligações das proteções", lines))
+    if result["gitignore"]:
+        verb = "Linhas a acrescentar" if mode == "plan" else "Linhas acrescentadas"
+        out.append(block(".gitignore", [f"{verb}:", *[f"- {line}" for line in result["gitignore"]]]))
+    if result["agents"] == "migrar":
+        text = ("O protocolo sai deste arquivo e passa a ser importado de scripts/checks/protocol.md; "
+                "o título, o propósito e as regras do projeto ficam."
+                if mode == "plan" else
+                "O protocolo saiu deste arquivo e passou a ser importado de scripts/checks/protocol.md.")
+        out.append(block("AGENTS.md", [text]))
+    elif result["agents"] == "ajuste" and mode == "plan":
+        out.append(block("AGENTS.md", [
+            "O arquivo foi alterado pelo projeto e não será tocado. O ajuste é feito depois, à parte: "
+            "`kit-update agents` mostra a linha a acrescentar."]))
+    return out
+
+
+def strangers_block(result):
+    return block("Arquivos que não são do kit", [
+        *[f"- {name}" for name in result["estranhos"]],
+        "Ficam como estão; a verificação vai apontá-los."])
+
+
+def ignored_block(result):
+    return block("Entradas do carimbo ignoradas", [
+        *[f"- {name!r}" for name in result["ignorados"]],
+        "Não são caminhos do kit dentro do projeto; nada foi aberto nem apagado."])
+
+
+def pending_block(result):
+    lines = []
+    if result["ligacoes"]:
+        lines.append("- Ligações das proteções: gravar o .claude/settings.json é um passo à parte; "
+                     "`kit-update settings` mostra o arquivo com as ligações do kit.")
+    if result["agents"] == "ajuste":
+        lines.append("- AGENTS.md: foi alterado pelo projeto e não foi tocado; `kit-update agents` mostra a "
+                     "linha a acrescentar.")
+    return block("Falta", lines) if lines else None
+
+
+def report(result, mode):
+    if mode == "plan":
+        changes = not result["nada"]
+    else:
+        changes = bool(result["novos"] or result["mudam"] or result["saem"] or result["gitignore"]
+                       or result["agents"] == "migrar" or result["carimbo"])
+    parts = blocks(result, mode) if changes else []
+    if result["estranhos"]:
+        parts.append(strangers_block(result))
+    if result["ignorados"]:
+        parts.append(ignored_block(result))
+    pending = pending_block(result) if mode == "apply" else None
+    if pending:
+        parts.append(pending)
+    if not changes and not pending:
+        parts.insert(0, "Nada muda.")
+    return "\n\n".join(parts)
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("command", choices=("plan", "apply", "settings", "agents"))
+    parser.add_argument("--dest", required=True, type=Path)
+    args = parser.parse_args(argv)
+    root = args.dest
+    if not (root / "AGENTS.md").is_file() or not (root / "scripts" / "checks" / "guard").is_file():
+        print(f"A pasta {root} não é um projeto NoCode SDD: faltam o AGENTS.md ou o scripts/checks/guard. "
+              "Rode o comando dentro da pasta do projeto.", file=sys.stderr)
+        return 1
+    try:
+        if args.command == "agents":
+            print(_install.agents_snippet(), end="")
+        elif args.command == "settings":
+            print(_install.merged_settings(root), end="")
+        elif args.command == "plan":
+            print(report(_install.plan(root), "plan"))
+        else:
+            print(report(_install.apply(root), "apply"))
+    except _install.UpdateError as error:
+        print(error, file=sys.stderr)
+        return 1
+    except OSError as error:
+        if args.command == "apply":
+            print(f"Falha ao gravar em {root}: {error}. O carimbo do kit não foi gravado. Para desfazer o que já "
+                  "foi gravado, rode `git restore .` na cópia do projeto; arquivos novos que ficaram aparecem em "
+                  "`git status` e podem ser apagados.", file=sys.stderr)
+            return 3
+        print(f"Não consegui ler um arquivo do projeto: {error}.", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
