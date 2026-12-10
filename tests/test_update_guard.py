@@ -210,7 +210,7 @@ class UpdateGuardTest(unittest.TestCase):
             (f"! {caminho} apply", "deny"),
             (f"{caminho} apply --dest . #", "ask"),
             (f"{caminho} ap''ply", "ask"),
-            (f"{caminho} {{apply,x}}", "ask"),
+            (f"{caminho} {{apply,x}}", "deny"),
             (f"{caminho} --dest . $(echo apply)", "deny"),
         ]
         for comando, esperado in casos:
@@ -233,22 +233,103 @@ class UpdateGuardTest(unittest.TestCase):
         self.assertIn("kit-update apply --dest", razao)
         self.assertIn("chamado direto", razao)
 
-    def test_so_chama_o_guard_com_kit_update_e_apply_no_texto(self):
+    def test_filtro_calado_sem_kit_update_no_texto(self):
         ambiente = self.sem_uv()
-        for comando in ("git commit -m kit-update", "grep -rn kit-update docs", f"{self.kit_update()} plan",
-                        "echo apply", "git status"):
+        for comando in ("echo apply", "git status", "a\\pply", "app''ly"):
             with self.subTest(comando=comando):
                 processo, resposta = self.roda(self.evento(comando), env=ambiente)
                 self.assertEqual(processo.stdout, "")
                 self.assertEqual(processo.stderr, "")
                 self.assertIsNone(resposta)
 
-    def test_sem_uv_o_apply_e_negado_com_a_instrucao(self):
-        processo, resposta = self.roda(
-            self.evento(f"{self.kit_update()} apply --dest ."), env=self.sem_uv())
-        self.assertEqual(resposta["permissionDecision"], "deny")
-        self.assertIn("uv", resposta["permissionDecisionReason"])
-        self.assertIn("https://docs.astral.sh/uv/", resposta["permissionDecisionReason"])
+    def test_filtro_entrega_ao_guard_todo_evento_que_cita_kit_update(self):
+        # Com um update-guard de mentira que grava um marcador, o filtro o chama so com `kit-update`.
+        copia = self.tmp / "falso" / "nocode-sdd"
+        (copia / "hooks").mkdir(parents=True)
+        (copia / "scripts").mkdir()
+        shutil.copy(PLUGIN / "hooks" / "pre-bash", copia / "hooks" / "pre-bash")
+        marcador = self.tmp / "marcador"
+        guard = copia / "scripts" / "update-guard"
+        guard.write_text(f"#!/bin/sh\ncat >/dev/null\necho x >> '{marcador}'\n", encoding="utf-8")
+        guard.chmod(0o755)
+        uv = self.tmp / "uv"
+        uv.write_text("#!/bin/sh\n", encoding="utf-8")
+        uv.chmod(0o755)
+        env = {"NOCODE_SDD_UV": str(uv)}
+        for comando in ("echo apply", "git status"):
+            self.roda(self.evento(comando), root=copia, env=env)
+        self.assertFalse(marcador.exists())
+        for comando in ("grep -rn kit-update docs", "git commit -m 'ajusta o kit-update'",
+                        'x/kit-update app$X --dest .', "x/kit-update a\\pply", "kit-update"):
+            self.roda(self.evento(comando), root=copia, env=env)
+        self.assertEqual(len(marcador.read_text().split()), 5)
+
+    def test_sem_uv_todo_comando_que_cita_kit_update_e_negado_sem_afirmar_que_aplica(self):
+        ambiente = self.sem_uv()
+        for comando in ("git commit -m kit-update", "grep -rn kit-update docs", f"{self.kit_update()} plan",
+                        f"{self.kit_update()} apply --dest ."):
+            with self.subTest(comando=comando):
+                resposta = self.roda(self.evento(comando), env=ambiente)[1]
+                self.assertEqual(resposta["permissionDecision"], "deny")
+                razao = resposta["permissionDecisionReason"]
+                self.assertIn("Este comando cita o kit-update", razao)
+                self.assertIn("sem o uv não dá para conferir se ele aplica", razao)
+                self.assertIn("https://docs.astral.sh/uv/", razao)
+                self.assertNotIn("Aplicar a atualização do kit precisa", razao)
+
+    def test_apply_montado_com_este_kit_update_como_primeira_palavra_e_negado(self):
+        caminho = self.kit_update()
+        (self.tmp / "apply").write_text("", encoding="utf-8")  # para o glob `a*` casar
+        formas = (f'"{caminho}" app$X --dest .', f'"{caminho}" a{{p,}}ply', f'"{caminho}" a* --dest .',
+                  f'"{caminho}" $\'app\\x6cy\'', f'{caminho} a?ply', f'{caminho} [a]pply',
+                  f'{caminho} "$(printf app)ly"', f'{caminho} `printf apply`', f'{caminho} app~ly',
+                  f'{caminho} $A', f'{caminho} ${{A}}ply', f'{caminho} a\\pply', f'\\{caminho} apply',
+                  f"{caminho} {{apply,x}}")
+        for comando in formas:
+            with self.subTest(comando=comando):
+                resposta = self.decisao(comando)
+                self.assertIsNotNone(resposta, "saiu sem resposta")
+                self.assertEqual(resposta["permissionDecision"], "deny")
+                self.assertIn("roda sozinho", resposta["permissionDecisionReason"])
+        # plan, settings e agents tambem negam quando trazem algo que o shell expande.
+        for sub in ("plan", "settings", "agents"):
+            with self.subTest(sub=sub):
+                self.assertEqual(self.decisao(f"{caminho} {sub} --dest $X")["permissionDecision"], "deny")
+
+    def test_plan_settings_agents_canonicos_e_plan_com_pipe_sem_resposta(self):
+        caminho = self.kit_update()
+        for comando in (f"{caminho} plan --dest .", f"{caminho} settings --dest .", f"{caminho} agents --dest .",
+                        f"{caminho} plan --dest . | head", f"{caminho} plan --dest . && git status",
+                        f"{caminho} plan --dest ./apply-dir"):
+            with self.subTest(comando=comando):
+                self.assertIsNone(self.decisao(comando))
+
+    def test_apply_escondido_depois_de_um_plan_na_mesma_linha_e_negado(self):
+        caminho = self.kit_update()
+        for comando in (f"{caminho} plan; {caminho} apply", f"{caminho} plan;{caminho} apply",
+                        f"{caminho} plan | {caminho} apply", f"{caminho} plan <({caminho} apply)",
+                        f"{caminho} plan; ({caminho} apply)", f"{caminho} plan\n{caminho} apply",
+                        f"{caminho} plan && {caminho} app''ly", f"{caminho} plan; {caminho} a*"):
+            with self.subTest(comando=comando):
+                self.assertEqual(self.decisao(comando)["permissionDecision"], "deny")
+
+    def test_este_kit_update_fora_da_primeira_palavra_com_apply_ou_expansao_e_negado(self):
+        caminho = self.kit_update()
+        for comando in (f"echo . | xargs {caminho} a*", f"sh {caminho} app$X", f"env {caminho} a{{p,}}ply",
+                        f"cd x && {caminho} $A", f"cd {Path(caminho).parent} && ./kit-update a*",
+                        "$CLAUDE_PLUGIN_ROOT/scripts/kit-update a*", f"sh -c '{caminho} plan' apply"):
+            with self.subTest(comando=comando):
+                self.assertEqual(self.decisao(comando)["permissionDecision"], "deny")
+        # sem apply e sem expansao, citar este caminho e inofensivo
+        for comando in (f"ls {caminho}", f"cat {caminho}", f"sh {caminho} plan"):
+            with self.subTest(comando=comando):
+                self.assertIsNone(self.decisao(comando))
+
+    def test_citacoes_sem_apply_e_sem_este_caminho_nao_sao_decididas(self):
+        for comando in ("grep -rn kit-update docs", "git commit -m \"ajusta o kit-update\"",
+                        "ls plugins/*/scripts/kit-update*", "echo kit-update", "grep kit-update docs/*"):
+            with self.subTest(comando=comando):
+                self.assertIsNone(self.decisao(comando))
 
     def test_guard_que_nao_inicia_nega_com_a_frase_de_verificacao(self):
         copia = self.tmp / "copia" / "nocode-sdd"
@@ -281,8 +362,9 @@ class UpdateGuardTest(unittest.TestCase):
             with self.subTest(entrada=entrada[:50]):
                 resposta = self.roda(entrada)[1]
                 self.assertEqual(resposta["permissionDecision"], "deny")
-        # Evento inválido que não cita o `apply` não é decidido.
-        self.assertIsNone(self.roda(f"{caminho} plan {{")[1])
+        # Evento inválido que cita o `kit-update` também é negado (o filtro entrega tudo que o cita).
+        self.assertEqual(self.roda(f"{caminho} plan {{")[1]["permissionDecision"], "deny")
+        self.assertIsNone(self.roda("git status {")[1])
 
     def test_modos_que_pedem_a_confirmacao_sao_os_do_pretool(self):
         self.assertEqual(constante(GUARD, "PROMPT_MODES"), constante(PRETOOL, "PROMPT_MODES"))

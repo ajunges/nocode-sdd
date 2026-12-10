@@ -11,13 +11,15 @@ Lê o evento do hook em stdin e responde no mesmo formato do `pretool` do kit (d
 sempre com saída 0. "Este `kit-update`" é o arquivo ao lado deste script, comparado pelo caminho
 resolvido: um `kit-update` de outro caminho, ou a palavra só citada num texto, não é decidido.
 
-- `plan`, `settings` e `agents`, chamados direto (nenhuma palavra depois do `kit-update` é `apply`):
-  nenhuma resposta. O mesmo para o `kit-update` de outro caminho literal que existe e para o texto
-  que não traz as duas palavras.
-- `apply` (em qualquer posição depois do `kit-update`), chamado direto e sozinho na linha, num modo
-  em que o aviso chega à pessoa: pede a confirmação.
-- Todo o resto que cita `kit-update` e `apply` (outro comando na linha, outro programa, variável,
-  caminho relativo, texto citando, modo sem aviso): nega. Na dúvida, nega.
+- Este `kit-update` como primeira palavra, sem nada que o shell expande no comando: nenhuma
+  palavra seguinte `apply` -> nenhuma resposta (`plan`, `settings`, `agents`); `apply` (em qualquer
+  posição), sozinho na linha e num modo em que o aviso chega à pessoa -> pede a confirmação; senão nega.
+- Este `kit-update` como primeira palavra e algo que o shell expande (`$`, crase, chaves, glob, `~`
+  no meio da palavra, barra invertida): nega, porque o guard não resolve o que sairia dali.
+- Este `kit-update` em outra posição, com `apply` ou algo que o shell expande: nega.
+- Texto que cita `kit-update` e `apply` em forma não canônica: nega; `kit-update` de outro caminho
+  literal que existe, em comando limpo, e texto que cita `kit-update` sem `apply` nem este caminho:
+  nenhuma resposta. Comando que o `shlex` não separa e cita `kit-update`: nega. Na dúvida, nega.
 """
 import json
 import shlex
@@ -57,6 +59,7 @@ INVALID_MESSAGE = (
 )
 
 NOT_ALONE = set(";|&<>$`\n\r")
+EXPAND = set("$`{}*?[\\")
 
 
 def plugin_version() -> str:
@@ -83,6 +86,13 @@ def cites_apply(text: str) -> bool:
     return "kit-update" in text and "apply" in text
 
 
+def has_expansion(command: str) -> bool:
+    """O comando traz algo que o shell expande e o guard não resolve (`$`, crase, chaves, glob, `~`, `\\`)."""
+    if EXPAND & set(command):
+        return True
+    return any("~" in word[1:] for word in command.split())
+
+
 def is_other_existing(word: str, cwd: Path | None) -> bool:
     """A palavra é um caminho (com barra) de um `kit-update` que existe e não é este."""
     if "/" not in word or not word.endswith("kit-update"):
@@ -96,38 +106,55 @@ def is_other_existing(word: str, cwd: Path | None) -> bool:
         return False
 
 
+def apply_rule(command: str, mode) -> tuple[str, str] | None:
+    """Regra do `apply`: sozinho na linha e em modo com aviso, pede a confirmação; senão nega."""
+    if NOT_ALONE & set(command):
+        return "deny", ALONE_MESSAGE
+    if mode not in PROMPT_MODES:
+        return "deny", NO_PROMPT_MESSAGE
+    return "ask", ASK_MESSAGE.format(version=plugin_version())
+
+
 def decide_command(command: str, mode, cwd: Path | None) -> tuple[str, str] | None:
-    """Qualquer texto que cita `kit-update` e `apply` ou é decidido aqui, ou é de outro `kit-update`."""
+    """Todo texto que cita `kit-update` ou é decidido aqui, ou é de outro `kit-update`."""
     if "kit-update" not in command:
         return None
     try:
         words = shlex.split(command)
     except ValueError:
-        return ("deny", INVALID_MESSAGE) if cites_apply(command) else None
-    # `apply` escrito inteiro, ou só depois de o shlex desfazer aspas e barras (`a\\pply`).
-    if not (cites_apply(command) or any("apply" in w for w in words)):
+        return "deny", INVALID_MESSAGE
+    expands = has_expansion(command)
+    # 1. Este `kit-update` é a primeira palavra.
+    if words and is_this(words[0], cwd):
+        if expands:
+            return "deny", DIRECT_MESSAGE
+        rest = words[1:]
+        if "apply" in rest:
+            return apply_rule(command, mode)
+        # Palavra que só contém `apply` e traz um separador (`apply)`, `x;apply`): outro comando.
+        if any("apply" in w and set(";|&<>()\n\r") & set(w) for w in rest):
+            return "deny", DIRECT_MESSAGE
         return None
-    # Forma canônica: este `kit-update` como primeira palavra, sem barra invertida (que o shlex
-    # desfaz mas o shell trata de outro jeito: nega).
-    if words and "\\" not in command and is_this(words[0], cwd):
-        if not any("apply" in w for w in words[1:]):
-            return None
-        if NOT_ALONE & set(command):
-            return "deny", ALONE_MESSAGE
-        # Só um argumento que contém a palavra (`--dest ./apply-dir`); com chave é expansão (`{apply,x}`).
-        if "apply" not in words[1:] and not any("apply" in w and "{" in w for w in words[1:]):
-            return None
-        if mode not in PROMPT_MODES:
-            return "deny", NO_PROMPT_MESSAGE
-        return "ask", ASK_MESSAGE.format(version=plugin_version())
-    # Outro `kit-update`, de caminho literal que existe: não é deste plugin, ninguém decide.
-    if (words and is_other_existing(words[0], cwd)
-            and not (NOT_ALONE | set("\\(){}")) & set(command)
-            and not any("kit-update" in w for w in words[1:])):
+    # 2. Este `kit-update` aparece sem ser a primeira palavra.
+    here = str(THIS)
+    if any(is_this(w, cwd) or here in w for w in words) or here in command:
+        if expands or "apply" in command or any("apply" in w for w in words):
+            return "deny", DIRECT_MESSAGE
         return None
-    # Qualquer outra forma que cita os dois (chamada por outro programa, caminho que o guard não
-    # resolve, variável, citação num texto): nega.
-    return "deny", DIRECT_MESSAGE
+    # 3. Cita `kit-update` e `apply`, em forma que o guard não resolve.
+    if cites_apply(command) or any("apply" in w for w in words):
+        # Outro `kit-update`, de caminho literal que existe, em comando limpo: não é deste plugin.
+        if (is_other_existing(words[0], cwd)
+                and not (NOT_ALONE | EXPAND | set("()")) & set(command)
+                and not any("kit-update" in w for w in words[1:])):
+            return None
+        return "deny", DIRECT_MESSAGE
+    # 4. Palavra que seria o comando `kit-update` e que o guard não resolve (`$X/kit-update a*`).
+    if expands and any(
+            w.endswith("kit-update") and ("/" in w or EXPAND & set(w) or w is words[0])
+            and not is_other_existing(w, cwd) for w in words):
+        return "deny", DIRECT_MESSAGE
+    return None
 
 
 def decide(raw: str) -> tuple[str, str] | None:
@@ -137,7 +164,7 @@ def decide(raw: str) -> tuple[str, str] | None:
         if not isinstance(command, str):
             raise TypeError
     except (ValueError, KeyError, TypeError):
-        return ("deny", INVALID_MESSAGE) if cites_apply(raw) else None
+        return ("deny", INVALID_MESSAGE) if "kit-update" in raw else None
     cwd = event.get("cwd")
     return decide_command(command, event.get("permission_mode"),
                           Path(cwd) if isinstance(cwd, str) and cwd else None)
