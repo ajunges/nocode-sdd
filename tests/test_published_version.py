@@ -37,13 +37,11 @@ class PublishedVersionTest(unittest.TestCase):
         return arquivo.as_uri()
 
     def roda(self, url=None, env_extra=None):
-        env = {"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "HOME": str(self.dir)}
+        # O ambiente de quem roda a suíte (é nele que está o `uv`), sem as variáveis que mudam a consulta.
+        env = {k: v for k, v in os.environ.items() if not k.startswith("NOCODE_SDD_PUBLISHED_")}
         if url is not None:
             env["NOCODE_SDD_PUBLISHED_URL"] = url
         env.update(env_extra or {})
-        for chave in ("UV_CACHE_DIR", "TMPDIR"):
-            if chave in os.environ:
-                env[chave] = os.environ[chave]
         return subprocess.run([str(self.plugin / "scripts" / "published-version")],
                               capture_output=True, text=True, env=env, timeout=60)
 
