@@ -194,7 +194,7 @@ Continuam pendentes de fases anteriores e não são necessários agora: o porqu�
 - Skills não citam nenhum plugin além do superpowers, nem servidor MCP. `SKILL.md` abaixo de 20.000 bytes.
 - Teste escrito e visto falhar antes do código. `scripts/check` verde antes de cada commit; nesta máquina ele roda fora da área protegida.
 - Toda mudança dentro de `plugins/nocode-sdd/` sobe `version` em `plugin.json` no mesmo pull request.
-- Mensagens de commit em pt-BR, sem linha `Co-Authored-By`. Cada entrega em branch própria, nunca direto na `main`. Commit, envio, pull request e merge com verificação verde estão autorizados para esta fase (ver "Decisões do autor").
+- Mensagens de commit em pt-BR. Cada entrega em branch própria, nunca direto na `main`. Commit, envio, pull request e merge com verificação verde estão autorizados para esta fase (ver "Decisões do autor").
 - Nada de caminho absoluto, dado pessoal ou segredo em arquivo versionado.
 - Versões mínimas: Claude Code 2.1.334, superpowers 7.0.2.
 
