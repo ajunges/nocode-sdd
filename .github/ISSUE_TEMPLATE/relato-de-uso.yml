@@ -1,0 +1,46 @@
+name: Relato de uso
+description: Conte como foi usar o plugin numa sessão real.
+labels: ["relato de uso"]
+body:
+  - type: markdown
+    attributes:
+      value: Não inclua segredos, dados pessoais nem conteúdo de projetos de clientes.
+  - type: input
+    id: versao
+    attributes:
+      label: Versão do plugin
+      description: Aparece na lista de plugins do Claude Code.
+      placeholder: "0.2.11"
+    validations:
+      required: true
+  - type: dropdown
+    id: comando
+    attributes:
+      label: Comando usado
+      options: ["/nocode-sdd:setup", "/nocode-sdd:change", "/nocode-sdd:profile", "/nocode-sdd:status", "Outro"]
+    validations:
+      required: true
+  - type: dropdown
+    id: onde
+    attributes:
+      label: Onde
+      options: ["Aplicativo Desktop (macOS)", "Terminal (macOS)", "Terminal (Linux)", "Outro"]
+    validations:
+      required: true
+  - type: textarea
+    id: pedido
+    attributes:
+      label: O que você pediu
+    validations:
+      required: true
+  - type: textarea
+    id: aconteceu
+    attributes:
+      label: O que aconteceu
+      description: Onde o agente se perdeu, o que ficou confuso, quantas vezes o aplicativo pediu a sua confirmação.
+    validations:
+      required: true
+  - type: textarea
+    id: esperado
+    attributes:
+      label: O que você esperava

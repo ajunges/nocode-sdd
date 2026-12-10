@@ -1,0 +1,19 @@
+name: Sugestão
+description: Uma ideia para o plugin, descrita pelo problema que resolve.
+labels: ["sugestão"]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Que problema isso resolve
+      description: Para quem, e o que acontece hoje.
+    validations:
+      required: true
+  - type: textarea
+    id: proposta
+    attributes:
+      label: O que você propõe
+  - type: textarea
+    id: alternativas
+    attributes:
+      label: Alternativas consideradas
