@@ -1284,13 +1284,32 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("Não remova branches nem cópias", final4)
         self.assertIn("passo 5", final4)
 
-    def test_update_vai_direto_ao_passo_8_quando_o_plano_so_traz_versoes_e_ligacoes(self):
+    def test_update_vai_direto_ao_passo_8_quando_o_kit_do_projeto_ja_e_o_da_atualizacao(self):
         passo5 = self.passos_do_update()[5]
-        trecho = passo5[passo5.index("só traz"):]
-        for t in ("Versões", "Ligações das proteções", "AGENTS.md", "já foi feito", "passo 8", "sem nova aprovação", "novo `apply`"):
+        trecho = passo5[passo5.index("Se a saída não começa por `Nada muda.`, mas"):]
+        trecho = trecho[:trecho.index("\n\n")]
+        for t in ("Versões", "carimbo", "Ligações das proteções", "AGENTS.md", "passo 8", "sem nova aprovação",
+                  "novo `apply`", "Arquivos que não são do kit", "Entradas do carimbo ignoradas", "não entram"):
             self.assertIn(t, trecho)
         self.assertLess(trecho.index("passo 8"), trecho.index("sem nova aprovação"))
+        # o critério e a versão do carimbo, não só a lista de blocos: projeto ainda não aplicado fica de fora
+        self.assertNotIn("só traz", passo5)
         self.assertIn("passo 5", self.passos_do_update()[8][:600])
+
+    def test_update_so_remove_a_copia_que_criou_e_so_apaga_branch_kit(self):
+        passos = self.passos_do_update()
+        nada = passos[5][passos[5].index("começa por `Nada muda.`"):]
+        self.assertIn("nunca a pasta em que a sessão começou", nada)
+        self.assertLess(nada.index("nunca a pasta em que a sessão começou"), nada.index("git worktree remove"))
+        depois = nada[nada.index("git branch -d"):]
+        self.assertIn("começa por `kit/`", depois[:160])
+
+    def test_update_cita_a_conferencia_de_lugar_antes_do_reset_e_do_envio_forcado_do_segredo(self):
+        passo10 = self.passos_do_update()[10]
+        segredo = passo10.index("Se a verificação de segredos reprovar")
+        antes = passo10[:segredo].rstrip().split("\n\n")[-1]
+        for t in ("conferência de lugar", "git reset --soft", "envio forçado"):
+            self.assertIn(t, antes)
 
     def test_update_encerra_sem_o_bloco_de_novidades_na_retomada_que_dizia_nada_muda(self):
         passo11 = self.passos_do_update()[11]

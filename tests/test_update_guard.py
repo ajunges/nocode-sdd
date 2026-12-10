@@ -323,10 +323,10 @@ class UpdateGuardTest(unittest.TestCase):
                         "$CLAUDE_PLUGIN_ROOT/scripts/kit-update a*", f"sh -c '{caminho} plan' apply"):
             with self.subTest(comando=comando):
                 self.assertEqual(self.decisao(comando)["permissionDecision"], "deny")
-        # sem apply e sem expansao, citar este caminho e inofensivo
+        # Citar este caminho fora da forma canonica nega, com ou sem apply (rodada 2, regra b).
         for comando in (f"ls {caminho}", f"cat {caminho}", f"sh {caminho} plan"):
             with self.subTest(comando=comando):
-                self.assertIsNone(self.decisao(comando))
+                self.assertEqual(self.decisao(comando)["permissionDecision"], "deny")
 
     def test_citacoes_sem_apply_e_sem_este_caminho_nao_sao_decididas(self):
         for comando in ("grep -rn kit-update docs", "git commit -m \"ajusta o kit-update\"",
@@ -390,7 +390,7 @@ class UpdateGuardTest(unittest.TestCase):
             with self.subTest(aceito=texto):
                 self.assertTrue(so_literal(texto), texto)
         negados = ["a(b)", "a|b", "a;b", "a&b", "a<b", "a>b", "a#b", "a^b", "a!b", "a$b", "a`b", "a\\b", "a*b",
-                   "a?b", "a[b]", "a{b}", "a~b", "=apply", "x =apply", "x\t=apply", "a\nb", "a\rb", "a\x00b",
+                   "a?b", "a[b]", "a{b}", "a~b", "=apply", "''=x", '""=x', "x ''=apply", "x =apply", "x\t=apply", "a\nb", "a\rb", "a\x00b",
                    "a\x01b", "a\x7fb", "a\x85b", "a\x0bb", "a\x0cb", "a\x1bb", "a\u00a0b", "a\u2028b",
                    "a\u200bb", "'sem fechar", '"sem fechar', "'a\x00b'", "'a\nb'", "'a\tb'", "'a\x1bb'",
                    '"a$b"', '"a`b"', '"a\\b"', '"a!b"', '"a(b)"', "'a'\\'b'"]
@@ -444,6 +444,101 @@ class UpdateGuardTest(unittest.TestCase):
                 razao = self.decisao(comando)["permissionDecisionReason"]
                 self.assertIn("aplica", razao)
                 self.assertIn("aspas simples", razao)
+
+    # --- correção, rodada 2: qualquer outra ocorrência do caminho deste kit-update nega ---
+
+    def test_outra_ocorrencia_do_caminho_deste_kit_update_nega_com_ou_sem_apply(self):
+        k = self.kit_update()
+        plugin = str(PLUGIN)
+        pasta = str(Path(k).parent)
+        (self.tmp / "x").mkdir(exist_ok=True)
+        formas = [
+            "eval '{k} a\"\"pply --dest .'", "sh -c '{k} a\"\"pply --dest .'", "bash -c '{k} a\"\"pply --dest .'",
+            "zsh -c '{k} a\"\"pply --dest .'", "sh -c 'exec {k} a\"\"pply --dest .'",
+            "sh -c '{p}/scripts/./kit-update a\"\"pply --dest .'", "sh -c '{p}//scripts//kit-update a\"\"pply'",
+            "sh -c '{p}/hooks/../scripts/kit-update a\"\"pply --dest .'", "xargs {k} --dest . < arquivo",
+            "printf a%sly pp | xargs {k} --dest .", "command {k} a(p)ply --dest .",
+            "bash -O extglob -c '{k} @(a)pply --dest .'", "cat {k}", "grep x {k}", "ls {k}", "sh {k} plan",
+            "eval \"{k} plan\"", "echo x | xargs -I{{}} {k} settings --dest {{}}", "env X=1 {k} agents",
+            "exec {k} plan", "true && {k} plan", "{k} plan; {k} plan", "echo '{k}'", "echo \"{k}\"",
+            "echo x=\"{k}\"", "V={k}", "echo {{a,{k}}}", "sh -c 'cd {d} && ./kit-update plan'",
+            "cd {d} && ./kit-update plan", "cd {d}; ./kit-update a''pply", "cd x && {p}/scripts/../scripts/kit-update plan",
+            "echo $X && x/kit-update plan", "echo `pwd` && ./x/kit-update plan",
+            "pushd {d} >/dev/null && ./kit-update plan",
+        ]
+        for forma in formas:
+            comando = forma.format(k=k, p=plugin, d=pasta)
+            with self.subTest(comando=comando):
+                resposta = self.decisao(comando)
+                self.assertIsNotNone(resposta, "saiu sem resposta")
+                self.assertEqual(resposta["permissionDecision"], "deny")
+                self.assertIn("chamado direto", resposta["permissionDecisionReason"])
+
+    def test_caminho_com_aspas_no_meio_glob_e_maiuscula_que_chegam_a_este_kit_update_negam(self):
+        # Formas achadas na rodada 2 contra o proprio guard: o shell tira as aspas de `scr""ipts`, expande
+        # `kit-update*` e, no macOS, `KIT-UPDATE` abre o mesmo arquivo.
+        k = self.kit_update()
+        p = str(PLUGIN)
+        formas = ["sh -c '{p}/scr\"\"ipts/kit-update plan'", "sh -c \"{p}/scr''ipts/kit-update plan\"",
+                  "sh -c '{p}/scr\\ipts/kit-update plan'", "sh -c '{p}/scr\"\"ipts/kit-update* plan'",
+                  "sh -c '{p}/scripts/kit-update* plan'", "ls {p}/scripts/kit-update?", "cat {p}/*/kit-update",
+                  "sh -c '{k} a\"\"pply'"]
+        if (PLUGIN / "scripts" / "KIT-UPDATE").exists():  # disco que nao diferencia maiusculas (macOS)
+            formas += ["sh -c '{p}/scripts/KIT-UPDATE plan'", "{p}/scripts/Kit-Update apply --dest ."]
+        for forma in formas:
+            comando = forma.format(k=k, p=p)
+            with self.subTest(comando=comando):
+                resposta = self.decisao(comando)
+                self.assertIsNotNone(resposta, "saiu sem resposta")
+                self.assertEqual(resposta["permissionDecision"], "deny")
+        # Glob que nao chega a este arquivo, e a pasta de desenvolvimento citada por um caminho relativo.
+        for comando in ("ls plugins/*/scripts/kit-update*", "grep -rn KIT-UPDATE docs"):
+            with self.subTest(comando=comando):
+                self.assertIsNone(self.decisao(comando))
+
+    def test_caminho_relativo_que_resolve_para_este_kit_update_nega(self):
+        evento = json.loads(self.evento("cat ./kit-update"))
+        evento["cwd"] = str(PLUGIN / "scripts")
+        for comando in ("cat ./kit-update", "sh -c './kit-update a\"\"pply'", "cat ../scripts/kit-update",
+                        "sh -c 'x/../kit-update plan'"):
+            with self.subTest(comando=comando):
+                evento["tool_input"]["command"] = comando
+                self.assertEqual(self.roda(json.dumps(evento))[1]["permissionDecision"], "deny")
+        # A palavra solta, sem barra, nao e decidida (d).
+        evento["tool_input"]["command"] = "cat kit-update"
+        self.assertIsNone(self.roda(json.dumps(evento))[1])
+
+    def test_segunda_ocorrencia_na_forma_canonica_nega_e_a_primeira_nao_conta(self):
+        k = self.kit_update()
+        self.assertEqual(self.decisao(f"{k} apply --dest .")["permissionDecision"], "ask")
+        self.assertEqual(self.decisao(f"'{k}' apply --dest .")["permissionDecision"], "ask")
+        self.assertIsNone(self.decisao(f"{k} plan --dest ."))
+        for comando in (f"{k} apply --dest {k}", f"{k} plan --dest {k}", f"{k} plan --dest '{k}' {k}",
+                        f"{k} plan --dest={k}"):
+            with self.subTest(comando=comando):
+                self.assertEqual(self.decisao(comando)["permissionDecision"], "deny")
+
+    def test_trecho_que_nao_resolve_so_nega_com_cd_pushd_cifrao_ou_crase(self):
+        # (c) sem cd, `$` nem crase: sem resposta (nao negar `git show HEAD:.../kit-update`)
+        for comando in ("git show HEAD:plugins/nocode-sdd/scripts/kit-update", "git log -- x/y/kit-update",
+                        "grep -rn kit-update docs", "ls nao/existe/kit-update"):
+            with self.subTest(comando=comando):
+                self.assertIsNone(self.decisao(comando))
+        for comando in ("cd docs && git show HEAD:plugins/nocode-sdd/scripts/kit-update",
+                        "pushd x; ls nao/existe/kit-update", "ls $X/nao/existe/kit-update",
+                        "ls `pwd`/nao/existe/kit-update"):
+            with self.subTest(comando=comando):
+                self.assertEqual(self.decisao(comando)["permissionDecision"], "deny")
+
+    def test_outro_kit_update_existente_nao_e_decidido(self):
+        # (d): outro arquivo que existe, em qualquer posicao e sem apply; so a regra antiga do apply vale.
+        outro = self.tmp / "outro" / "kit-update"
+        outro.parent.mkdir()
+        outro.write_text("#!/bin/sh\n", encoding="utf-8")
+        for comando in (f"git log -- {outro}", f"cat {outro}", f"sh {outro} plan", "cat ./outro/kit-update",
+                        "cd outro && cat kit-update", f"ls -l {outro}"):
+            with self.subTest(comando=comando):
+                self.assertIsNone(self.decisao(comando))
 
     def test_modos_que_pedem_a_confirmacao_sao_os_do_pretool(self):
         self.assertEqual(constante(GUARD, "PROMPT_MODES"), constante(PRETOOL, "PROMPT_MODES"))

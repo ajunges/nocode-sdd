@@ -521,6 +521,23 @@ class KitUpdateTest(unittest.TestCase):
                 self.assertTrue((self.antigo / "scripts/checks/stop").is_file())
         self.assertEqual(install.plan(self.antigo)["saem"], [])
 
+    def test_carimbo_com_link_no_meio_do_caminho_nao_apaga_atraves_do_link(self):
+        self.atualiza_tudo()
+        real = self.antigo / "scripts/checks/real"
+        real.mkdir()
+        vitima = real / "victim"
+        vitima.write_text("do projeto\n", encoding="utf-8")
+        (self.antigo / "scripts/checks/sub").symlink_to(real, target_is_directory=True)
+        self.carimba('"scripts/checks/sub/victim" = "0"')
+        for subcomando in ("plan", "apply"):
+            with self.subTest(subcomando=subcomando):
+                saida = kit_update(self.antigo, subcomando)
+                self.assertEqual(saida.returncode, 0, saida.stderr)
+                self.assertNotIn("Arquivos que sa", saida.stdout)
+                self.assertIn("scripts/checks/sub/victim", section(saida.stdout, "Entradas do carimbo ignoradas"))
+                self.assertEqual(vitima.read_text(encoding="utf-8"), "do projeto\n")
+        self.assertEqual(install.plan(self.antigo)["saem"], [])
+
     def test_projeto_0_2_6_intacto_nao_tem_alterados_a_mao(self):
         with tempfile.TemporaryDirectory() as outro:
             intacto = make_old_project(outro, alter_verify=False)

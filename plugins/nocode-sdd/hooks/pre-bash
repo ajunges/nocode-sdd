@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 André Junges
 # Filtro do hook de PreToolUse do plugin. Roda em todo comando de terminal de toda sessão com o
-# plugin ativo: se o texto do evento não cita `kit-update`, sai sem dizer nada e sem iniciar outro
+# plugin ativo: se o texto do evento não cita `kit-update` (em qualquer caixa), sai sem dizer nada e sem iniciar outro
 # programa. Se cita, entrega a mesma entrada ao scripts/update-guard, que decide: o filtro não
 # tenta adivinhar o `apply` (ele pode ser montado sem a palavra inteira no texto), na dúvida quem
 # decide é o guard. Se o update-guard não inicia, responde negando: com a frase do uv se ele não
@@ -10,8 +10,9 @@
 
 entrada=$(cat)
 
+# Sem diferenciar maiúsculas: no macOS o disco não diferencia, e `KIT-UPDATE` abre o mesmo arquivo.
 case $entrada in
-  *kit-update*) ;;
+  *[Kk][Ii][Tt]-[Uu][Pp][Dd][Aa][Tt][Ee]*) ;;
   *) exit 0 ;;
 esac
 

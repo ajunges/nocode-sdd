@@ -339,7 +339,7 @@ def check_links(root):
 def _removable(root, rel):
     """Caminho do carimbo que o kit pode apagar: relativo, na forma normal, sem `..`, dentro das pastas do kit,
     que não seja o próprio carimbo nem destino de classe `modelo` (esses passam a ser do projeto), sem link
-    simbólico. O carimbo vem do projeto e não é confiável."""
+    simbólico em nenhum componente do caminho. O carimbo vem do projeto e não é confiável."""
     parts = PurePosixPath(rel).parts
     if not parts or rel.startswith(("/", "\\")) or ".." in parts or "\\" in rel or "\0" in rel:
         return False
@@ -352,8 +352,12 @@ def _removable(root, rel):
         return False
     if not any(rel.startswith(folder + "/") for folder in _kit.KIT_DIRS):
         return False
-    path = Path(root) / rel
-    return not path.is_symlink() and _inside(root, path)
+    path = Path(root)
+    for part in parts:  # nenhum componente, nem pasta no meio do caminho, pode ser link simbólico
+        path = path / part
+        if path.is_symlink():
+            return False
+    return _inside(root, path)
 
 
 def _exec(mode):
