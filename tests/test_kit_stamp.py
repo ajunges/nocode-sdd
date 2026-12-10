@@ -189,6 +189,18 @@ class StampContentTest(unittest.TestCase):
         self.assertEqual(json.loads(dados["ligacoes"]), install.wiring())
         self.assertNotIn('": ', dados["ligacoes"])
 
+    def test_linhas_de_arquivo_do_carimbo_trazem_a_marca_de_falso_alarme_do_gitleaks(self):
+        # Caminho com "secrets" ao lado de um hash: a regra genérica de chave do gitleaks reprova a
+        # linha, e o commit e o CI da atualização param no carimbo do próprio kit. A marca é comentário:
+        # quem lê o carimbo como TOML não a vê.
+        texto = install.expected_stamp()
+        linhas = texto.split("[arquivos]\n", 1)[1].splitlines()
+        self.assertEqual(len(linhas), len(tomllib.loads(texto)["arquivos"]))
+        self.assertIn(".github/workflows/secrets.yml", tomllib.loads(texto)["arquivos"])
+        for linha in linhas:
+            self.assertTrue(linha.endswith('"  # gitleaks:allow'), linha)
+        self.assertNotIn("gitleaks:allow", texto.split("[arquivos]\n", 1)[0])
+
     def test_protocolo_do_kit_cabe_no_teto(self):
         self.assertLessEqual(len((KIT / "checks/protocol.md").read_bytes()), 10000)
 

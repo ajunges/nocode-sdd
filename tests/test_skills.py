@@ -1247,6 +1247,14 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("começar por `Nada muda.`", status2)
         self.assertIn("Arquivos que não são do kit", status2)
 
+    def test_status_roda_a_previa_da_atualizacao_sozinha_na_linha(self):
+        # Achado da validação da fase 4: o agente somou `; echo "exit=$?"` à prévia e o hook do
+        # plugin negou o comando; a pessoa viu "1 bloqueada" sem explicação.
+        status2 = self.passos_do_status()[2]
+        self.assertIn("sozinho na linha", status2)
+        self.assertLess(status2.index('kit-update" plan'), status2.index("sozinho na linha"))
+        self.assertLess(status2.index("sozinho na linha"), status2.index("começar por `Nada muda.`"))
+
     def test_update_religa_os_hooks_ao_retomar_depois_de_trocar_ou_entrar_na_copia(self):
         passo4 = self.passos_do_update()[4]
         retomar = passo4[passo4.index("**Retomar.**"):passo4.index("**Criar.**")]
@@ -1374,7 +1382,7 @@ class SkillsTest(unittest.TestCase):
 
     def test_novidades_estao_em_linguagem_de_negocio(self):
         dados = tomllib.loads((KIT / "novidades.toml").read_text(encoding="utf-8"))
-        self.assertEqual(len(dados["versao"]), 7)
+        self.assertEqual(len(dados["versao"]), 8)
         for versao in dados["versao"]:
             texto = versao["texto"]
             for proibido in ("scripts/", ".md", ".toml", "`"):

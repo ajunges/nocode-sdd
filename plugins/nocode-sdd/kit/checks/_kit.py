@@ -50,7 +50,10 @@ def render_stamp(version, files, executables, wiring):
         "",
         "[arquivos]",
     ]
-    lines.extend(f"{_quote(path)} = {_quote(files[path])}" for path in sorted(files))
+    # Caminho ao lado de hash parece chave ao gitleaks quando o nome traz "secret", "token" ou "key"
+    # (o `secrets.yml` do kit já basta): a marca, comentário para o TOML, evita o falso alarme no
+    # commit e no CI de toda atualização.
+    lines.extend(f"{_quote(path)} = {_quote(files[path])}  # gitleaks:allow" for path in sorted(files))
     return "\n".join(lines) + "\n"
 
 

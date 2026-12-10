@@ -31,3 +31,7 @@ texto = "Passou a existir um comando que mostra em que ponto o projeto está, e 
 [[versao]]
 numero = "0.2.13"
 texto = "O comando que mostra a situação do projeto passou a avisar quando uma atualização das proteções está em andamento, e a configuração das proteções ganhou um aviso próprio para a atualização."
+
+[[versao]]
+numero = "0.2.14"
+texto = "A conferência de segredos deixou de acusar por engano o registro que as proteções fazem dos próprios arquivos, o que impedia a entrega da atualização."
