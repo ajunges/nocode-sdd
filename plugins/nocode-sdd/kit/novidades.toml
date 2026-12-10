@@ -6,7 +6,7 @@
 
 [[versao]]
 numero = "0.2.7"
-texto = "O guard que barra a leitura de arquivos protegidos ficou mais preciso e as perguntas do perfil foram ajustadas."
+texto = "A proteção que barra a leitura de arquivos reservados ficou mais precisa, e as perguntas feitas sobre o projeto foram ajustadas."
 
 [[versao]]
 numero = "0.2.8"
@@ -14,20 +14,20 @@ texto = "Ao abrir uma sessão, o projeto confere se a pasta principal está em d
 
 [[versao]]
 numero = "0.2.9"
-texto = "O kit passou a ter carimbo: a verificação aponta o que foi alterado ou perdido. O protocolo de trabalho saiu do AGENTS.md e passou a ser importado de scripts/checks/protocol.md."
+texto = "O projeto passou a registrar quais arquivos das proteções vieram do kit, e a verificação aponta o que foi alterado ou perdido. As regras de trabalho saíram do arquivo de instruções do agente e passaram a ficar num arquivo próprio, que o projeto importa."
 
 [[versao]]
 numero = "0.2.10"
-texto = "A verificação ganhou conferências de documentação, de instruções e de segredos, e o CI passou a varrer segredos."
+texto = "A verificação do projeto ganhou conferências da documentação, das instruções do agente e de segredos, e a verificação automática do GitHub passou a procurar segredos nos arquivos."
 
 [[versao]]
 numero = "0.2.11"
-texto = "O commit passa por uma verificação antes de ser gravado, e a instalação de pacotes passa por um guard."
+texto = "O projeto passou a conferir, antes de gravar cada alteração, se algum segredo ou senha ficou nos arquivos, e a instalação de pacotes passou a ser vigiada."
 
 [[versao]]
 numero = "0.2.12"
-texto = "O comando scripts/status mostra em que ponto o projeto está, e o registro das instruções carregadas diz se o protocolo valeu na sessão."
+texto = "Passou a existir um comando que mostra em que ponto o projeto está, e o registro de cada sessão diz se as regras de trabalho valeram nela."
 
 [[versao]]
 numero = "0.2.13"
-texto = "O comando scripts/status passou a avisar quando uma atualização das proteções está em andamento, e a configuração das proteções ganhou um aviso próprio para a atualização."
+texto = "O comando que mostra a situação do projeto passou a avisar quando uma atualização das proteções está em andamento, e a configuração das proteções ganhou um aviso próprio para a atualização."

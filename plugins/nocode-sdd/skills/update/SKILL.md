@@ -27,21 +27,23 @@ Sem `docs/profile.toml`: diga que a pasta não é um projeto preparado com `/noc
 
 Anote a versão instalada (`claude plugin list --json`). Rode, nesta ordem, `claude plugin marketplace update nocode-sdd` e depois `claude plugin update nocode-sdd@nocode-sdd`. A ordem importa: sem atualizar o catálogo antes, o plugin responde que já está na última versão.
 
-Se o plugin foi atualizado (a versão mudou, ou o comando disse que atualizou): diga à pessoa que o aplicativo só carrega o plugin novo numa sessão nova, que ela abra uma e digite `/nocode-sdd:update` de novo, e pare. Se já estava em dia, siga.
+Depois dos dois comandos, leia de novo a versão instalada (`claude plugin list --json`) e a versão que esta sessão carregou, em `"${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json"` (campo `version`), com a ferramenta de ler arquivos. Se o plugin foi atualizado agora (a versão instalada mudou, ou o comando disse que atualizou) ou se a versão instalada é diferente da carregada (outra sessão já atualizou o plugin, e esta ainda roda o `kit-update` antigo): diga à pessoa que o aplicativo só carrega o plugin novo numa sessão nova, que ela abra uma e digite `/nocode-sdd:update` de novo, e pare. Se as duas são iguais e nada foi atualizado, siga.
 
 ## 3. Prévia
 
-Rode `git fetch origin` e depois `"${CLAUDE_PLUGIN_ROOT}/scripts/kit-update" plan --dest <pasta principal do projeto>` (a primeira linha de `git worktree list`; o `plan` só lê, não grava nada).
+Rode `git fetch origin` e depois `"${CLAUDE_PLUGIN_ROOT}/scripts/kit-update" plan --dest <pasta principal do projeto>`, na forma do passo 7. A pasta é a primeira linha de `git worktree list`, escrita por extenso no lugar do marcador, sem `~` nem variável; o `plan` só lê, não grava nada.
 
-Se a saída for `Nada muda.`: diga à pessoa que o projeto já está em dia e termine, sem criar nada.
+Se a saída começa por `Nada muda.` e a pasta principal está na `main`, sem alteração pendente (`git status --porcelain` nela não imprime nada) e igual a `origin/main` (`git rev-list --count HEAD...origin/main` nela dá `0`): diga à pessoa que o projeto já está em dia e termine, sem criar nada. Se vierem blocos depois do `Nada muda.` ("Arquivos que não são do kit" ou "Entradas do carimbo ignoradas"), conte-os em uma frase.
+
+Em qualquer outro caso (a prévia lista mudanças, ou a pasta principal está em outra branch, com alterações ou fora de compasso com o GitHub), siga para o passo 4: a prévia lê a pasta principal, que pode não ser a versão principal do GitHub, e quem decide é o `plan` da cópia, no passo 5.
 
 ## 4. Preparar a cópia isolada
 
-A branch da atualização é `kit/<versão nova>`, a partir de `origin/main`; a versão nova é a que a prévia mostra em "Kit desta atualização".
+A branch da atualização é `kit/<versão nova>`, a partir de `origin/main`; a versão nova é a que a prévia mostra em "Kit desta atualização" (se a prévia disse `Nada muda.`, a versão do plugin, lida como no passo 2).
 
 **Procurar.** Antes de criar qualquer coisa, procure uma atualização em andamento: veja as branches `kit/*`, locais e remotas (`git branch -a --list "*kit/*"`), e as cópias isoladas (`git worktree list`). Só contam branches cujo nome, sem o `remotes/origin/` das remotas, começa com `kit/`. Para cada branch achada, rode `gh pr list --head <branch> --state all --json number,state`: com pull request mesclado (`MERGED`), a atualização terminou e não conta. Se a sessão já está na cópia de uma branch `kit/`, é dela que se trata. Havendo uma em andamento, diga à pessoa, em uma frase, o que ela é (a versão, e se já foi enviada para revisão) e pergunte se quer retomá-la ou começar outra.
 
-**Retomar.** Se a sessão está na cópia de uma mudança (`change/`), saia dela antes de entrar na cópia, como no caso da sessão na cópia de uma mudança, abaixo. Se a branch não tem cópia isolada, crie a cópia para essa branch, sem criar outra (`git worktree add <pasta> <branch>`). Entre nela com a ferramenta `EnterWorktree`, passando a pasta no parâmetro `path`, ou com `cd <pasta>` se a ferramenta não estiver disponível ou recusar. Rode o passo 5 dentro dela: o `plan` mostra o que ainda falta, e a retomada segue dali (se só falta a gravação das ligações ou do arquivo de instruções, o passo 8; se tudo está gravado e sem pull request, o passo 9 ou 10; com o pull request aberto, a espera do passo 10). Se a branch achada não tem nada gravado, reuse-a em vez de criar outra. Quando a sessão está numa cópia criada pelo aplicativo (a branch começa com `claude/`) e a branch achada não tem cópia isolada, troque para ela nessa mesma pasta (`git switch <branch>`), atualize-a com `git merge --ff-only origin/main` e deixe a branch `claude/` sem uso.
+**Retomar.** Se a sessão está na cópia de uma mudança (`change/`), saia dela antes de entrar na cópia, como no caso da sessão na cópia de uma mudança, abaixo. Se a branch não tem cópia isolada, crie a cópia para essa branch, sem criar outra (`git worktree add <pasta> <branch>`). Entre nela com a ferramenta `EnterWorktree`, passando a pasta no parâmetro `path`, ou com `cd <pasta>` se a ferramenta não estiver disponível ou recusar. Se a cópia já tem a pasta `.githooks` (a atualização já foi aplicada), rode nela `git config core.hooksPath .githooks`: essa configuração não vem junto com a cópia, e o guard de encerramento reprovaria o fim da sessão sem ela. Rode o passo 5 dentro dela: o `plan` mostra o que ainda falta nas proteções e, se nada falta, o passo 5 confere o que ainda há por entregar; a retomada segue dali (se só falta a gravação das ligações ou do arquivo de instruções, o passo 8; se tudo está gravado e sem pull request, o passo 9 ou 10; com o pull request aberto, a espera do passo 10). Se a branch achada não tem nada gravado, reuse-a em vez de criar outra. Quando a sessão está numa cópia criada pelo aplicativo (a branch começa com `claude/`) e a branch achada não tem cópia isolada, troque para ela nessa mesma pasta (`git switch <branch>`), atualize-a com `git merge --ff-only origin/main` e deixe a branch `claude/` sem uso.
 
 - Sessão numa cópia criada pelo aplicativo (a branch começa com `claude/`): renomeie com `git branch -m kit/<versão nova>` e confira que ela parte de `origin/main`: se estiver atrás, `git merge --ff-only origin/main`; se tiver commits próprios, pare e pergunte à pessoa, em palavras simples, o que são.
 - Sessão na cópia de uma mudança (a branch começa com `change/`): saia dela e volte à pasta principal do projeto com `ExitWorktree`, mantendo a cópia, ou com `cd`, sem remover a cópia, e crie a cópia da atualização como no caso seguinte.
@@ -53,7 +55,14 @@ Se a conversa terminar daqui em diante sem aplicar nada (a pessoa não aprova, o
 
 ## 5. Mostrar o plano
 
-Rode `"${CLAUDE_PLUGIN_ROOT}/scripts/kit-update" plan --dest .` dentro da cópia, que parte da versão principal do GitHub. Repasse em linguagem de negócio, nesta ordem:
+Rode `"${CLAUDE_PLUGIN_ROOT}/scripts/kit-update" plan --dest .` dentro da cópia, que parte da versão principal do GitHub.
+
+Se a saída começa por `Nada muda.`, as proteções da cópia estão em dia, mas isso só encerra a conversa quando também não há nada por entregar. Confira, na cópia: `git status --porcelain` (alteração pendente), `git log origin/main..HEAD --oneline` (commit à frente de `origin/main`) e `gh pr list --head <branch> --state all --json number,state` (pull request da branch).
+
+- Sem alteração pendente, sem commit à frente e sem pull request aberto, ou com o pull request já mesclado (`MERGED`): diga que já está em dia e termine, como diz o passo 4. Se vierem blocos depois do `Nada muda.` ("Arquivos que não são do kit" ou "Entradas do carimbo ignoradas"), conte-os em uma frase.
+- Com algo por entregar, não diga que está em dia: é uma atualização já aplicada que falta entregar. Com alteração pendente, ou com commit e sem pull request, siga para o passo 9 (conferir) e depois o 10. Com o pull request aberto, vá direto à espera do passo 10.
+
+Se a saída não começa por `Nada muda.`, repasse em linguagem de negócio, nesta ordem:
 
 1. O bloco "O que esta atualização traz", como está, sem reescrever.
 2. Em uma frase, quantos arquivos das proteções mudam (some os blocos de arquivos novos, que mudam e que saem).
@@ -62,21 +71,29 @@ Rode `"${CLAUDE_PLUGIN_ROOT}/scripts/kit-update" plan --dest .` dentro da cópia
 
 Se vier "Entradas do carimbo ignoradas" ou "Arquivos que não são do kit", conte em uma frase que o comando deixou esses itens como estão e que a verificação vai apontar o que for preciso.
 
-Se a saída for `Nada muda.`, diga que a cópia já está em dia e termine, como diz o passo 4.
-
 ## 6. Aprovação
 
 Pergunte em uma frase, por exemplo: "É isso que você quer atualizar nas proteções? Se sim, eu aplico e entrego para revisão." Sem o "sim" da pessoa, nada é aplicado: termine aqui, como diz o passo 4.
 
 ## 7. Aplicar
 
-Com o "sim", avise a pessoa de que o aplicativo vai pedir uma confirmação para aplicar a atualização, que o clique dela é o registro da aprovação e que, se ela negar, nada muda. Depois rode, sozinho e dentro da área protegida, `"${CLAUDE_PLUGIN_ROOT}/scripts/kit-update" apply --dest .`
+Com o "sim", avise a pessoa de que o aplicativo vai pedir uma confirmação para aplicar a atualização, que o clique dela é o registro da aprovação e que, se ela negar, nada muda.
 
-O comando é chamado direto e fica sozinho na linha: sem `cd`, sem `&&`, sem pipe e sem redirecionamento. É o que permite ao plugin reconhecê-lo e pedir a confirmação; um comando misturado a outros é negado. Se a negação disser que falta o `uv`, repasse à pessoa a instrução de instalar o `uv` que a frase traz, e pare até ela instalar.
+Antes de qualquer comando que grava ou apaga, confira onde está: rode `git rev-parse --show-toplevel` e `git branch --show-current`. A pasta tem de ser a da cópia da atualização (a que você entrou no passo 4) e a branch tem de começar por `kit/`. Se não bater, não rode o comando: volte para a cópia, como no passo 4, e confira de novo; se ainda não bater, pare e diga à pessoa, em palavras simples, que a atualização não foi aplicada. Esta conferência vale também antes de cada desfazer (`git restore .` e `git clean -fd`), aqui e nos passos 8 e 9. Motivo: esses comandos agem na pasta atual, e a pasta do shell pode ter voltado à principal.
 
-Confirmação negada: nada foi gravado. Diga isso, como diz o passo 4, e termine.
+Depois rode, sozinho e dentro da área protegida:
 
-Na saída 3 (falha ao gravar), siga a frase de como desfazer que o comando imprimiu (`git restore .` e, para os arquivos novos que ficaram, `git clean -fd`), só dentro da cópia da atualização; diga à pessoa que nada foi entregue e pare.
+```
+"${CLAUDE_PLUGIN_ROOT}/scripts/kit-update" apply --dest .
+```
+
+A forma vale para os quatro comandos do `kit-update` (`plan`, `apply`, `settings` e `agents`): o comando vai com o caminho do plugin já escrito por extenso (o que este texto mostra no lugar da variável do plugin), entre aspas, como primeira palavra, sem variável (`$`), sem `sh`, `uv run`, `cd`, `&&`, pipe nem redirecionamento, e sem mais nada na linha; a pasta de `--dest` também vai por extenso, sem `~` nem variável. Qualquer outra forma é negada pelo aplicativo, e é essa forma que permite ao plugin reconhecer o `apply` e pedir a confirmação.
+
+Se o aplicativo negar o comando sem ter perguntado à pessoa (a mensagem diz que o comando roda sozinho, que o modo de permissão atual não mostra o aviso, ou que falta o `uv`), não é decisão da pessoa: repasse a instrução da mensagem em palavras simples (por exemplo, trocar o modo de permissão) e pare, sem tentar outra forma do comando. Quando falta o `uv`, a instrução é instalar o `uv`; essa é a exceção à regra de nunca pedir à pessoa que rode um comando. Siga quando ela disser que instalou.
+
+Confirmação negada (a pessoa clicou em negar): nada foi gravado. Diga isso, como diz o passo 4, e termine.
+
+Na saída 3 (falha ao gravar), siga a frase de como desfazer que o comando imprimiu (`git restore .` e, para os arquivos novos que ficaram, `git clean -fd`), só dentro da cópia da atualização e depois de conferir onde está; diga à pessoa que nada foi entregue e pare.
 
 Deu certo: ligue as verificações de commit desta cópia com `git config core.hooksPath .githooks`. Elas passam a valer assim que a cópia ganha o `.githooks` do kit, e o guard de encerramento reprovaria o fim da sessão sem elas. Em seguida leia a saída do `apply`: se ela trouxe o bloco `Falta`, siga para o passo 8; senão, para o 9.
 
@@ -84,16 +101,29 @@ Deu certo: ligue as verificações de commit desta cópia com `git config core.h
 
 Só se a saída do passo 7 trouxe o bloco `Falta`. Faça o que o bloco pede, um item de cada vez.
 
-- **Ligações das proteções.** Antes, avise a pessoa de que vem mais uma confirmação, desta vez para alterar a configuração das proteções do projeto no aplicativo, e que, se ela negar, nada é gravado. Leia o arquivo de configuração das proteções do projeto com a ferramenta de ler arquivos, rode `kit-update settings --dest .`, chamado como no passo 7, e grave a saída, inteira e sem alterar, em `.claude/settings.json` da cópia, numa gravação só, pela ferramenta de escrever arquivos. Nunca grave por redirecionamento: o clique só aparece na ferramenta.
-- **Instruções do agente (`AGENTS.md`).** Rode `kit-update agents --dest .` e reescreva o arquivo pela ferramenta de escrever arquivos, mantendo o título, o propósito e o que for do projeto, tirando o texto antigo do protocolo e pondo no lugar o que o comando imprimiu, sem alterar. Antes, avise a pessoa da confirmação, como acima.
+**Ligações das proteções.** Antes, avise a pessoa de que o aplicativo pode pedir mais uma confirmação, desta vez para alterar a configuração das proteções do projeto, e que, se ela negar, nada é gravado. Leia o arquivo de configuração das proteções do projeto com a ferramenta de ler arquivos e rode, na forma do passo 7, sozinho na linha:
 
-Confirmação negada em qualquer um dos dois: desfaça com `git restore .` e `git clean -fd`, só dentro da cópia da atualização, e diga à pessoa que nada mudou.
+```
+"${CLAUDE_PLUGIN_ROOT}/scripts/kit-update" settings --dest .
+```
+
+Grave a saída, inteira e sem alterar, em `.claude/settings.json` da cópia, numa gravação só, pela ferramenta de escrever arquivos. Nunca grave por redirecionamento: o clique só aparece na ferramenta.
+
+**Instruções do agente (`AGENTS.md`).** Antes, avise a pessoa de que o aplicativo pode pedir mais uma confirmação, desta vez para alterar o arquivo de instruções do agente, e que, se ela negar, nada é gravado. Diga também, em palavras simples, o que sai (o texto antigo do protocolo de trabalho, que passa a morar num arquivo próprio do projeto) e o que fica (o título, o propósito e o que é do projeto). Rode, na forma do passo 7, sozinho na linha:
+
+```
+"${CLAUDE_PLUGIN_ROOT}/scripts/kit-update" agents --dest .
+```
+
+Reescreva o arquivo pela ferramenta de escrever arquivos, mantendo o título, o propósito e o que for do projeto, tirando o texto antigo do protocolo e pondo no lugar o que o comando imprimiu, sem alterar.
+
+Confirmação negada em qualquer um dos dois: confira onde está (`git rev-parse --show-toplevel` e `git branch --show-current`, como no passo 7), desfaça com `git restore .` e `git clean -fd`, só dentro da cópia da atualização, e diga à pessoa que nada mudou.
 
 ## 9. Conferir
 
 Rode `scripts/check` dentro da cópia. Se passar, siga.
 
-Se uma verificação que a atualização trouxe reprovar algo que já estava no projeto: conte à pessoa o que é, em palavras simples, e ofereça duas saídas. Ajuste de documento (uma seção que falta, um link quebrado) é corrigido aqui, no mesmo pull request da atualização. O que for mudança de comportamento do sistema não é: desfaça a atualização (`git restore .` e `git clean -fd`, só dentro da cópia) e diga que o conserto vai por `/nocode-sdd:change`, antes de tentar atualizar de novo.
+Se uma verificação que a atualização trouxe reprovar algo que já estava no projeto: conte à pessoa o que é, em palavras simples, e ofereça duas saídas. Ajuste de documento (uma seção que falta, um link quebrado) é corrigido aqui, no mesmo pull request da atualização. O que for mudança de comportamento do sistema não é: desfaça a atualização (confira onde está, com `git rev-parse --show-toplevel` e `git branch --show-current`, como no passo 7, e então `git restore .` e `git clean -fd`, só dentro da cópia) e diga que o conserto vai por `/nocode-sdd:change`, antes de tentar atualizar de novo.
 
 ## 10. Entregar
 
@@ -106,9 +136,13 @@ Nesta ordem:
 5. Tudo verde: `gh pr merge --squash`. Algo vermelho: siga o que está depois da lista e não mescle.
 6. Depois do merge: `git fetch origin` e, se a pasta principal do projeto estiver na `main` e sem alterações pendentes, `git pull --ff-only` nela, para a pessoa ver o resultado.
 
-Se `scripts/check` falhar ou se as verificações voltarem vermelhas: diga à pessoa, em linguagem de negócio, o que bloqueou, e ofereça duas saídas. Corrigir e enviar de novo, se a causa é um ajuste de documento (passo 9). Ou desistir: com o "sim" dela, cancele a entrega (`gh pr close`, se já houver pull request), e a versão principal fica como estava. Nunca mescle com verificação vermelha.
+Ao retomar, pule o que já foi feito: sem alteração pendente, não há o que gravar; com a branch já enviada, pule o envio; com o pull request já aberto (`gh pr list --head kit/<versão nova> --state open`), pule o `gh pr create`.
 
-Se a verificação de segredos reprovar por um valor que já foi tirado dos arquivos (ele ficou num commit anterior da branch): diga ao dono do projeto que o valor precisa ser trocado no serviço de onde veio, porque já foi enviado ao GitHub. Depois refaça a branch a partir de `origin/main` com um commit só, com o conteúdo atual (`git fetch origin`, `git reset --soft "$(git merge-base origin/main HEAD)"` e um novo commit), e envie-a de novo com `git push --force-with-lease`. Nunca crie `.gitleaks.toml` nem `.gitleaksignore` para a verificação passar.
+Se o `git push` for recusado porque a conta do GitHub neste computador não tem a permissão `workflow` (a atualização traz o arquivo que roda as verificações automáticas, e o GitHub exige essa permissão para enviá-lo): explique à pessoa, em palavras simples, que falta uma autorização a mais para enviar esse arquivo, peça o "sim" dela e só então rode `gh auth refresh -s workflow` (abre o navegador para ela confirmar); depois tente o envio de novo.
+
+Se `scripts/check` falhar ou se as verificações voltarem vermelhas: diga à pessoa, em linguagem de negócio, o que bloqueou, e ofereça duas saídas. Corrigir e enviar de novo, se a causa é um ajuste de documento (passo 9). Ou desistir: com o "sim" dela, cancele a entrega (`gh pr close`, se já houver pull request), e a versão principal fica como estava; a cópia fica onde está, e da próxima vez que a pessoa invocar `/nocode-sdd:update` o passo 4 a encontra e pergunta se quer retomá-la. Nunca mescle com verificação vermelha.
+
+Se a verificação de segredos reprovar por um valor que já foi tirado dos arquivos (ele ficou num commit anterior da branch): diga ao dono do projeto que o valor precisa ser trocado no serviço de onde veio, porque já foi enviado ao GitHub. Depois refaça a branch a partir de `origin/main` com um commit só, com o conteúdo atual (`git fetch origin`, `git reset --soft "$(git merge-base origin/main HEAD)"` e um novo commit), e envie-a de novo com `git push --force-with-lease`. Depois do envio forçado, volte à espera da verificação automática da lista acima, agora sobre o commit novo, e diga à pessoa, em uma frase, que a branch da entrega foi refeita com um commit só. Nunca crie `.gitleaks.toml` nem `.gitleaksignore` para a verificação passar.
 
 ## 11. Encerrar
 
