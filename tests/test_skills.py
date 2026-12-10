@@ -873,6 +873,61 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("o caminho é `/nocode-sdd:profile`", passo8)
         self.assertIn("nunca altera `docs/profile.toml`", passo8)
 
+    def texto_do_status(self):
+        return (SKILLS / "status" / "SKILL.md").read_text(encoding="utf-8")
+
+    def passos_do_status(self):
+        partes = re.split(r"^## (\d+)\. ", self.texto_do_status(), flags=re.M)
+        return {int(n): corpo for n, corpo in zip(partes[1::2], partes[2::2])}
+
+    def test_status_continua_podendo_ser_invocada_pelo_agente(self):
+        campos = frontmatter(SKILLS / "status" / "SKILL.md")
+        self.assertEqual(campos["name"], "status")
+        self.assertNotIn("disable-model-invocation", campos)
+
+    def test_status_roda_o_script_com_o_id_da_sessao(self):
+        passos = self.passos_do_status()
+        self.assertEqual(sorted(passos), [1, 2, 3])
+        self.assertIn("scripts/status --sessao ${CLAUDE_SESSION_ID}", passos[1])
+        self.assertIn("de novo fora da área protegida", self.texto_do_status().split("\n## 1. ", 1)[0])
+        self.assertIn("não consultei", passos[1])
+        self.assertIn("fora da área protegida", passos[1])
+
+    def test_status_trata_projeto_anterior_e_pasta_que_nao_e_projeto(self):
+        passo1 = self.passos_do_status()[1]
+        self.assertIn("`AGENTS.md`", passo1)
+        self.assertIn("scripts/checks/guard", passo1)
+        self.assertIn("/nocode-sdd:update", passo1)
+        self.assertIn("/nocode-sdd:setup", passo1)
+        self.assertIn("pasta vazia", passo1)
+
+    def test_status_compara_a_versao_instalada_com_a_publicada(self):
+        passo2 = self.passos_do_status()[2]
+        self.assertIn("claude plugin list --json", passo2)
+        self.assertIn("superpowers", passo2)
+        self.assertIn('"${CLAUDE_PLUGIN_ROOT}/scripts/published-version"', passo2)
+        self.assertIn("/nocode-sdd:update", passo2)
+        self.assertIn("não comparou", passo2)
+
+    def test_status_nao_inventa_e_poe_primeiro_o_que_pede_atencao(self):
+        passo3 = self.passos_do_status()[3]
+        minusculo = passo3.lower()
+        atencao = minusculo.index("o que pede a atenção")
+        situacao = minusculo.index("a situação:")
+        proximo = minusculo.index("o próximo passo,")
+        self.assertLess(atencao, situacao)
+        self.assertLess(situacao, proximo)
+        self.assertIn("gitleaks", passo3)
+        self.assertIn("recomendação", passo3)
+        self.assertIn("Não invente", passo3)
+        self.assertIn("identificadores de regra", passo3)
+        self.assertIn("nomes de branch", passo3)
+
+    def test_setup_aponta_o_status_no_encerramento(self):
+        passo8 = (SKILLS / "setup" / "SKILL.md").read_text(encoding="utf-8").split("\n## 8. ", 1)[1]
+        self.assertIn("/nocode-sdd:status", passo8)
+        self.assertIn("proteções estão ligadas", passo8)
+
     def test_profile_descricao_diz_que_so_roda_quando_a_pessoa_invoca(self):
         descricao = frontmatter(SKILLS / "profile" / "SKILL.md")["description"]
         self.assertIn("Só roda quando a pessoa invoca.", descricao)

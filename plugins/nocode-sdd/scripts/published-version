@@ -1,0 +1,89 @@
+#!/usr/bin/env -S uv run --no-cache --script
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 André Junges
+# /// script
+# requires-python = "==3.14.*"
+# dependencies = []
+# ///
+"""Imprime a versão do plugin publicada na branch main do repositório dele.
+
+Uso:
+    published-version
+
+O endereço sai do campo `repository` do `plugin.json` instalado (o arquivo ao lado
+deste script, em ../.claude-plugin/plugin.json): de um repositório do GitHub, o
+`plugin.json` cru da main. Nos testes, `NOCODE_SDD_PUBLISHED_URL` troca o endereço.
+Não pede credencial. O limite de 5 segundos vale para a consulta inteira.
+
+Saída: 0 imprimiu a versão; 1 não conseguiu (sem texto na saída padrão).
+"""
+import json
+import os
+import re
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+LIMIT_SECONDS = 5
+MAX_BYTES = 256 * 1024
+MANIFEST_PATH = "plugins/nocode-sdd/.claude-plugin/plugin.json"
+GITHUB_REPOSITORY = re.compile(r"https://github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/?")
+
+
+def default_url(repository):
+    """Endereço do plugin.json cru da main; None se `repository` não é um repositório do GitHub."""
+    if not isinstance(repository, str):
+        return None
+    found = GITHUB_REPOSITORY.fullmatch(repository.strip())
+    if not found:
+        return None
+    return f"https://raw.githubusercontent.com/{found[1]}/{found[2]}/main/{MANIFEST_PATH}"
+
+
+def installed_repository():
+    manifest = Path(__file__).resolve().parent.parent / ".claude-plugin" / "plugin.json"
+    return json.loads(manifest.read_text(encoding="utf-8")).get("repository")
+
+
+def fetch(url):
+    """Corpo da resposta, com limite de tempo para o todo e de tamanho; levanta se passar de um deles."""
+    deadline = time.monotonic() + LIMIT_SECONDS
+    request = urllib.request.Request(url, headers={"Accept-Encoding": "identity"})
+    chunks, size = [], 0
+    with urllib.request.urlopen(request, timeout=LIMIT_SECONDS) as response:
+        while True:
+            if time.monotonic() > deadline:
+                raise TimeoutError("passou do limite de tempo")
+            chunk = response.read(16 * 1024)
+            if not chunk:
+                break
+            size += len(chunk)
+            if size > MAX_BYTES:
+                raise ValueError("resposta grande demais")
+            chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def published_version():
+    url = os.environ.get("NOCODE_SDD_PUBLISHED_URL") or default_url(installed_repository())
+    if not url:
+        return None
+    data = json.loads(fetch(url).decode("utf-8"))
+    version = data.get("version") if isinstance(data, dict) else None
+    return version.strip() if isinstance(version, str) and version.strip() else None
+
+
+def main():
+    try:
+        version = published_version()
+    except Exception:  # noqa: BLE001 - qualquer falha de consulta vira saída 1, nunca traceback
+        return 1
+    if version is None:
+        return 1
+    print(version)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
