@@ -1,0 +1,49 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 André Junges
+# Filtro do hook de PreToolUse do plugin. Roda em todo comando de terminal de toda sessão com o
+# plugin ativo: se o texto do evento não cita `kit-update` (em qualquer caixa), sai sem dizer nada e sem iniciar outro
+# programa. Se cita, entrega a mesma entrada ao scripts/update-guard, que decide: o filtro não
+# tenta adivinhar o `apply` (ele pode ser montado sem a palavra inteira no texto), na dúvida quem
+# decide é o guard. Se o update-guard não inicia, responde negando: com a frase do uv se ele não
+# foi encontrado, com outra se falhou.
+
+entrada=$(cat)
+
+# Sem diferenciar maiúsculas: no macOS o disco não diferencia, e `KIT-UPDATE` abre o mesmo arquivo.
+case $entrada in
+  *[Kk][Ii][Tt]-[Uu][Pp][Dd][Aa][Tt][Ee]*) ;;
+  *) exit 0 ;;
+esac
+
+# NOCODE_SDD_UV, se definida, é o único lugar procurado (caminho do executável).
+achar_uv() {
+  if [ -n "${NOCODE_SDD_UV:-}" ]; then
+    [ -x "$NOCODE_SDD_UV" ] && printf '%s\n' "$NOCODE_SDD_UV"
+    return
+  fi
+  found=$(command -v uv 2>/dev/null) && [ -x "$found" ] && { printf '%s\n' "$found"; return; }
+  for d in "$HOME/.local/bin" "$HOME/.cargo/bin" /opt/homebrew/bin /usr/local/bin; do
+    [ -x "$d/uv" ] && { printf '%s\n' "$d/uv"; return; }
+  done
+}
+
+nega() {
+  printf '%s\n' '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "Este comando cita o kit-update, e sem o uv não dá para conferir se ele aplica uma atualização das proteções; por isso não rodou. Instale o uv em https://docs.astral.sh/uv/ (no macOS: brew install uv) e repita."}}'
+  exit 0
+}
+
+nega_falha() {
+  printf '%s\n' '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "Não foi possível verificar o comando que aplica a atualização das proteções, então ele não rodou. Tente de novo; se continuar, confira se o uv está instalado e funcionando."}}'
+  exit 0
+}
+
+uv=$(achar_uv)
+[ -n "$uv" ] || nega
+
+PATH="$(dirname "$uv"):$PATH"
+export PATH
+
+resposta=$(printf '%s' "$entrada" | "${CLAUDE_PLUGIN_ROOT}/scripts/update-guard") || nega_falha
+[ -z "$resposta" ] || printf '%s\n' "$resposta"
+exit 0

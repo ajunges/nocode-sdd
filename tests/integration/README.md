@@ -1,10 +1,11 @@
 # Regressão contra o Claude Code e o superpowers
 
-Dois scripts repetem, com o projeto gerado de verdade pelo `scaffold`, experimentos que foram feitos uma vez à mão. O comportamento do plugin depende de duas coisas fora do nosso controle, e as duas podem mudar sem aviso.
+Três scripts repetem, com o projeto gerado de verdade pelo `scaffold`, experimentos que foram feitos uma vez à mão. O comportamento do plugin depende de duas coisas fora do nosso controle, e as duas podem mudar sem aviso.
 
 | Script | O que verifica | Repete |
 |---|---|---|
 | `permissions/run` | Como o Claude Code trata o pedido de confirmação de um guard em cada modo de permissão: o pedido chega ao host onde deve, é negado onde não há aviso, e nada roda sem o "permitir". | ADR 0006, seção "O que foi testado" |
+| `permissions/update` | O hook do plugin que pede a confirmação antes de aplicar uma atualização do kit (`kit-update apply`): o plugin do repositório é carregado na sessão e o pedido chega ao host onde deve, em cada modo; o `plan` não pede nada; o `apply` com outro comando na linha é negado. | ADR 0013 |
 | `superpowers/run` | Como as skills do superpowers reagem às instruções do `AGENTS.md` gerado: triagem a partir de `origin/main`, atalho que não pula a conversa, plano em `changes/<id>/tasks.md` e nenhum pull request aberto ao concluir. | ADR 0007, seções "O que foi testado" e os dois cenários |
 
 As verificações olham os eventos da sessão e os arquivos do projeto, nunca o que o agente diz. O que só uma pessoa julga sai como `CONFIRA`, com o texto, e não reprova.
@@ -19,6 +20,7 @@ As verificações olham os eventos da sessão e os arquivos do projeto, nunca o 
 As sessões gastam uso pago. Não rodam no CI nem na descoberta do `unittest`.
 
 - `permissions/run`: US$ 0,11 na execução de 2026-12-04 (15 sessões curtas com o modelo `haiku`, teto de US$ 0,30 cada).
+- `permissions/update`: cerca de US$ 0,10 (15 sessões curtas com o modelo `haiku`, teto de US$ 0,30 cada).
 - `superpowers/run`: US$ 4,31 na execução de 2026-12-05, nos dois cenários padrão (`triagem-e-atalho`, com dois turnos, e `plano`; teto de US$ 2 por sessão).
 - `superpowers/run sem-pr-ao-concluir`: o mais caro, com teto de US$ 5, porque a execução por subagents pode passar de US$ 2 mesmo com o comportamento certo. Só roda quando citado. Ainda não rodou de verdade.
 
@@ -28,6 +30,7 @@ As sessões gastam uso pago. Não rodam no CI nem na descoberta do `unittest`.
 
 ```
 tests/integration/permissions/run [--dry-run [--work PASTA]] [--keep] [modo ...]
+tests/integration/permissions/update [--dry-run [--work PASTA]] [--keep] [modo ...]
 tests/integration/superpowers/run [--dry-run [--work PASTA]] [--keep] [cenário ...]
 ```
 

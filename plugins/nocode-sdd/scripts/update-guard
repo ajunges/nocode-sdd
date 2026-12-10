@@ -1,0 +1,311 @@
+#!/usr/bin/env -S uv run --no-cache --script
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 André Junges
+# /// script
+# requires-python = "==3.14.*"
+# dependencies = []
+# ///
+"""Decide, para o hook do plugin, o que fazer com um comando que cita o `kit-update`.
+
+Lê o evento do hook em stdin e responde no mesmo formato do `pretool` do kit (decisão e frase),
+sempre com saída 0. "Este `kit-update`" é o arquivo ao lado deste script, comparado pelo caminho
+resolvido: um `kit-update` de outro caminho, ou a palavra só citada num texto, não é decidido.
+
+- Este `kit-update` como primeira palavra: o comando cru é lido caractere a caractere (`literal_only`),
+  com o estado das aspas. Qualquer caractere fora da lista do que é literal em qualquer shell (letras,
+  dígitos, espaço, tabulação e `_ . / = : @ % + , -`; dentro de aspas simples, tudo que não é de
+  controle) nega, porque o guard não resolve o que o shell faria dali: expansão, glob, `a(p)ply` do
+  zsh, outro comando na linha. Passando, nenhuma palavra seguinte `apply` -> nenhuma resposta (`plan`,
+  `settings`, `agents`); `apply` (em qualquer posição) num modo em que o aviso chega à pessoa -> pede a
+  confirmação; senão nega. Consequência aceita: `plan --dest . | head` é negado.
+- Qualquer outra ocorrência do caminho deste `kit-update` no texto cru (dentro de `sh -c '...'`, depois
+  de `xargs`, `command`, `exec`, `env`, em qualquer posição, com ou sem `apply`; uma segunda ocorrência
+  na forma canônica também): nega. Ocorrência é o trecho com `/` que termina em `kit-update` e, normalizado
+  (`~`, relativo ao `cwd`, `..` e `.`), resolve para este arquivo. Trecho com `/` que termina em
+  `kit-update` e não resolve para arquivo existente: nega só se o comando tem `cd`, `pushd`, `$` ou crase
+  (senão `git show HEAD:plugins/nocode-sdd/scripts/kit-update` seria negado). Trecho que resolve para
+  outro `kit-update` existente e a palavra solta `kit-update`, sem barra: não decididos. Consequência
+  aceita: ler o script instalado (`cat <caminho>`) é negado. Ficam fora da barreira, por definição, os
+  comandos que não citam o caminho: arquivo de outro nome (link, cópia), `kit-update` achado pelo
+  `PATH`, script gravado antes e executado depois.
+- Texto que cita `kit-update` e `apply` em forma não canônica: nega; `kit-update` de outro caminho
+  literal que existe, em comando limpo, e texto que cita `kit-update` sem `apply` nem este caminho:
+  nenhuma resposta. Comando que o `shlex` não separa e cita `kit-update`: nega. Na dúvida, nega.
+"""
+import glob
+import json
+import os
+import re
+import shlex
+import sys
+import unicodedata
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+THIS = (Path(__file__).resolve().parent / "kit-update")
+PLUGIN_JSON = THIS.parent.parent / ".claude-plugin" / "plugin.json"
+
+# As duas constantes abaixo repetem as do `kit/checks/pretool`; um teste confere que não divergem.
+# Só nestes modos o pedido de confirmação chega à pessoa; qualquer outro (ou nenhum) nega.
+PROMPT_MODES = ("default", "acceptEdits", "auto", "plan")
+NO_PROMPT_MESSAGE = (
+    "Esta ação precisa da sua confirmação, e o modo de permissão atual não mostra o aviso. "
+    "Troque para Manual, Aceitar edições ou Automático e repita."
+)
+
+ASK_MESSAGE = (
+    "Atualizar as proteções deste projeto para a versão {version} do NoCode SDD. "
+    "Os arquivos das proteções são trocados na cópia da atualização; "
+    "nada chega à versão principal antes do pull request. Você confirma?"
+)
+DIRECT_MESSAGE = (
+    "O comando que aplica a atualização do kit roda sozinho, chamado direto pelo caminho do "
+    "kit-update, e não por sh, uv run ou outro programa; o texto que cita kit-update e apply "
+    "também é barrado. Forma aceita: <caminho do plugin>/scripts/kit-update apply --dest <pasta>, "
+    "com os caminhos entre aspas simples quando tiverem algo além de letras, dígitos e / . _ -."
+)
+PLAIN_MESSAGE = (
+    "O comando do kit-update roda sozinho, chamado direto pelo caminho do kit-update, sem outros "
+    "comandos na mesma linha e com os caminhos entre aspas simples quando tiverem algo além de "
+    "letras, dígitos e / . _ -."
+)
+INVALID_MESSAGE = (
+    "Não foi possível entender este comando, e ele cita o que aplica a atualização do kit. "
+    "O comando que aplica a atualização roda sozinho, chamado direto: kit-update apply --dest <pasta>."
+)
+
+NOT_ALONE = set(";|&<>$`\n\r")
+# Fora de aspas e entre aspas duplas só vale isto (além de letras e dígitos): nada que algum shell expanda.
+LITERAL = set(" \t_./=:@%+,-")
+EXPAND = set("$`{}*?[\\")
+# Onde o comando cru é cortado para achar os trechos com caminho: o shell separa palavras e tira aspas.
+PATH_SEPARATORS = re.compile(r"""[\s'";|&()<>={},`]+""")
+CD_WORDS = ("cd", "pushd")
+
+
+def plugin_version() -> str:
+    try:
+        return str(json.loads(PLUGIN_JSON.read_text(encoding="utf-8"))["version"])
+    except (OSError, ValueError, KeyError):
+        return "nova"
+
+
+def is_this(word: str, cwd: Path | None) -> bool:
+    """A palavra aponta para o `kit-update` deste plugin."""
+    if not word.endswith("kit-update"):
+        return False
+    try:
+        path = Path(word).expanduser()
+        if not path.is_absolute() and cwd is not None:
+            path = cwd / path
+        return path.resolve() == THIS
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def cites_apply(text: str) -> bool:
+    return "kit-update" in text and "apply" in text
+
+
+def literal_only(command: str) -> bool:
+    """O comando só tem caractere que nenhum shell interpreta (ver a lista no cabeçalho do módulo).
+
+    Lê caractere a caractere, com o estado das aspas. Fora de aspas e entre aspas duplas: letras, dígitos
+    (acentuados inclusive) e `LITERAL`. Entre aspas simples, o shell deixa tudo literal: vale qualquer
+    caractere que não seja de controle. Aspas sem fechar, `=` no começo de uma palavra fora de aspas (o
+    `=cmd` do zsh) e qualquer outro caractere (NUL, controle, quebra de linha, `| ( ) < > # ^ !`) falham.
+    """
+    quote = None
+    start = True  # o caractere é o primeiro de uma palavra
+    before = True  # `start` no momento em que a aspa aberta começou
+    empty = False  # nada ainda dentro da aspa aberta
+    for char in command:
+        if quote == "'":
+            if char == "'":
+                quote = None
+                start = before if empty else False
+            elif unicodedata.category(char) == "Cc":
+                return False
+            else:
+                empty = False
+            continue
+        if char in "'\"" and (quote is None or char == quote):
+            if quote:
+                quote = None
+                start = before if empty else False
+            else:
+                quote, before, empty = char, start, True
+                start = False
+            continue
+        if char in " \t":
+            start = quote is None
+            if quote:
+                empty = False
+            continue
+        if char == "=" and quote is None and start:
+            return False
+        if not (char.isalnum() or char in LITERAL):
+            return False
+        start = False
+        empty = False
+    return quote is None
+
+
+def has_expansion(command: str) -> bool:
+    """O comando traz algo que o shell expande e o guard não resolve (`$`, crase, chaves, glob, `~`, `\\`)."""
+    if EXPAND & set(command):
+        return True
+    return any("~" in word[1:] for word in command.split())
+
+
+def is_other_existing(word: str, cwd: Path | None) -> bool:
+    """A palavra é um caminho (com barra) de um `kit-update` que existe e não é este."""
+    if "/" not in word or not word.endswith("kit-update"):
+        return False
+    try:
+        path = Path(word).expanduser()
+        if not path.is_absolute() and cwd is not None:
+            path = cwd / path
+        return path.is_file() and path.resolve() != THIS
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def _same_file(path: Path) -> bool:
+    """O caminho existe e é este arquivo (`samefile` vale também em disco que não diferencia maiúsculas)."""
+    try:
+        return path.exists() and os.path.samefile(path, THIS)
+    except OSError:
+        return False
+
+
+def path_citations(command: str, cwd: Path | None) -> tuple[int, bool]:
+    """Os trechos do comando cru com `/` que citam `kit-update`.
+
+    Devolve (quantos resolvem para este arquivo, se algum não resolve para arquivo existente). O texto é
+    olhado como está e sem aspas nem barra invertida (o shell as tira: `scr""ipts/kit-update`); o trecho é normalizado
+    (`~`, relativo ao `cwd`, `..` e `.`, com e sem seguir links) antes de comparar, sem diferenciar
+    maiúsculas e, se tiver `*`, `?` ou `[`, expandido como glob.
+    """
+    most = 0
+    unknown = False
+    # A pasta do plugin pode ter espaço no nome, e o corte em trechos separa por espaço: enquanto se
+    # corta, ela vira uma marca sem espaço.
+    root = str(THIS.parent.parent)
+    mark = re.sub(r"\s", "\N{SYMBOL FOR UNIT SEPARATOR}", root)
+    for text in (command, re.sub(r"""['"\\]""", "", command)):
+        here = 0
+        for token in PATH_SEPARATORS.split(text.replace(root, mark)):
+            token = token.replace(mark, root)
+            low = token.lower()
+            glob_chars = any(c in token for c in "*?[")
+            if "/" not in token or "kit-update" not in low or not (low.endswith("kit-update") or glob_chars):
+                continue
+            try:
+                path = Path(token).expanduser()
+                if not path.is_absolute() and cwd is not None:
+                    path = cwd / path
+                plain = Path(os.path.normpath(path))
+                found = [path, plain] + ([Path(m) for m in glob.glob(str(plain))] if glob_chars else [])
+                if any(_same_file(c) or c.resolve() == THIS for c in found):
+                    here += 1
+                elif not glob_chars and not any(c.is_file() for c in found):
+                    unknown = True
+            except (OSError, RuntimeError, ValueError):
+                here += 1  # na dúvida, conta como este
+        most = max(most, here)  # as duas leituras do mesmo texto não se somam
+    return most, unknown
+
+
+def moves_or_expands(command: str) -> bool:
+    """O comando tem `cd`, `pushd`, `$` ou crase: um caminho relativo pode apontar para outro lugar."""
+    if "$" in command or "`" in command:
+        return True
+    return any(word in CD_WORDS for word in re.split(r"""[\s;|&()<>'"{}]+""", command))
+
+
+def apply_rule(command: str, mode) -> tuple[str, str] | None:
+    """Regra do `apply` (a linha já passou por `literal_only`): em modo com aviso, pede a confirmação."""
+    if mode not in PROMPT_MODES:
+        return "deny", NO_PROMPT_MESSAGE
+    return "ask", ASK_MESSAGE.format(version=plugin_version())
+
+
+def decide_command(command: str, mode, cwd: Path | None) -> tuple[str, str] | None:
+    """Todo texto que cita `kit-update` ou é decidido aqui, ou é de outro `kit-update`."""
+    if "kit-update" not in command.lower():
+        return None
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return "deny", INVALID_MESSAGE
+    expands = has_expansion(command)
+    # 1. Este `kit-update` é a primeira palavra.
+    if words and is_this(words[0], cwd):
+        rest = words[1:]
+        if not literal_only(command):
+            plain = rest and rest[0] in ("plan", "settings", "agents") and "apply" not in rest
+            return "deny", PLAIN_MESSAGE if plain else DIRECT_MESSAGE
+        if path_citations(command, cwd)[0] > 1:  # a primeira é a forma canônica; outra, não
+            return "deny", DIRECT_MESSAGE
+        if "apply" in rest:
+            return apply_rule(command, mode)
+        return None
+    # 2. Qualquer outra ocorrência do caminho deste `kit-update`, ou um trecho com caminho que não
+    # resolve num comando que muda de pasta ou tem variável: nega, com ou sem `apply`.
+    here = str(THIS)
+    cited, unknown = path_citations(command, cwd)
+    if cited or here in command or (unknown and moves_or_expands(command)):
+        return "deny", DIRECT_MESSAGE
+    # 2b. Este `kit-update` como palavra solta (sem barra), a partir do `cwd`, com `apply` ou expansão.
+    if any(is_this(w, cwd) or here in w for w in words) or here in command:
+        if expands or "apply" in command or any("apply" in w for w in words):
+            return "deny", DIRECT_MESSAGE
+        return None
+    # 3. Cita `kit-update` e `apply`, em forma que o guard não resolve.
+    if cites_apply(command) or any("apply" in w for w in words):
+        # Outro `kit-update`, de caminho literal que existe, em comando limpo: não é deste plugin.
+        if (is_other_existing(words[0], cwd)
+                and not (NOT_ALONE | EXPAND | set("()")) & set(command)
+                and not any("kit-update" in w for w in words[1:])):
+            return None
+        return "deny", DIRECT_MESSAGE
+    # 4. Palavra que seria o comando `kit-update` e que o guard não resolve (`$X/kit-update a*`).
+    if expands and any(
+            w.endswith("kit-update") and ("/" in w or EXPAND & set(w) or w is words[0])
+            and not is_other_existing(w, cwd) for w in words):
+        return "deny", DIRECT_MESSAGE
+    return None
+
+
+def decide(raw: str) -> tuple[str, str] | None:
+    try:
+        event = json.loads(raw)
+        command = event["tool_input"]["command"]
+        if not isinstance(command, str):
+            raise TypeError
+    except (ValueError, KeyError, TypeError):
+        return ("deny", INVALID_MESSAGE) if "kit-update" in raw.lower() else None
+    cwd = event.get("cwd")
+    return decide_command(command, event.get("permission_mode"),
+                          Path(cwd) if isinstance(cwd, str) and cwd else None)
+
+
+def main() -> int:
+    try:
+        raw = sys.stdin.read()
+        decision = decide(raw)
+    except Exception:  # nunca traceback: o hook roda em todo comando que cita o kit-update
+        decision = ("deny", INVALID_MESSAGE)
+    if decision:
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": decision[0],
+            "permissionDecisionReason": decision[1],
+        }}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

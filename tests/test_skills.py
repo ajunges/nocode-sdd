@@ -1,6 +1,10 @@
 """Testes das skills do plugin que dependem de outros arquivos do repositório."""
 import ast
+import json
+import os
 import re
+import subprocess
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
@@ -63,7 +67,8 @@ class SkillsTest(unittest.TestCase):
         for path in [*SKILLS.rglob("*.md"), *AGENTS_DIR.glob("*.md")]:
             texto = path.read_text(encoding="utf-8")
             self.assertNotIn("mcp__", texto, path.name)
-            for plugin in re.findall(r"\b([a-z][a-z0-9-]+):[a-z][a-z0-9-]+\b", texto):
+            # `gitleaks:allow` é a marca de linha do verificador de segredos, não um plugin.
+            for plugin in re.findall(r"\b([a-z][a-z0-9-]+):[a-z][a-z0-9-]+\b", texto.replace("gitleaks:allow", "")):
                 self.assertIn(plugin, ("superpowers", "nocode-sdd"), path.name)
 
     def test_reviewer_le_as_regras_no_protocolo_do_projeto(self):
@@ -968,6 +973,440 @@ class SkillsTest(unittest.TestCase):
     def test_profile_descricao_diz_que_so_roda_quando_a_pessoa_invoca(self):
         descricao = frontmatter(SKILLS / "profile" / "SKILL.md")["description"]
         self.assertIn("Só roda quando a pessoa invoca.", descricao)
+
+    def texto_do_update(self):
+        return (SKILLS / "update" / "SKILL.md").read_text(encoding="utf-8")
+
+    def passos_do_update(self):
+        partes = re.split(r"^## (\d+)\. ", self.texto_do_update(), flags=re.M)
+        return {int(n): corpo for n, corpo in zip(partes[1::2], partes[2::2])}
+
+    def test_update_so_roda_por_invocacao_da_pessoa(self):
+        campos = frontmatter(SKILLS / "update" / "SKILL.md")
+        self.assertEqual(campos["name"], "update")
+        self.assertEqual(campos["disable-model-invocation"], "true")
+        self.assertIn("Só roda quando a pessoa invoca.", campos["description"])
+        self.assertIn("plugin", campos["description"])
+        self.assertIn("proteções", campos["description"])
+        self.assertLess(len(self.texto_do_update().encode("utf-8")), 20000)
+
+    def test_update_percorre_os_passos_na_ordem(self):
+        texto = self.texto_do_update()
+        ordem = ["claude plugin marketplace update nocode-sdd", "claude plugin update nocode-sdd@nocode-sdd",
+                 "kit-update\" plan", "kit/<versão", "kit-update\" apply", "kit-update\" settings",
+                 ".claude/settings.json", "scripts/check", "gh pr create", "gh pr merge --squash"]
+        posicoes = [texto.index(t) for t in ordem]
+        self.assertEqual(posicoes, sorted(posicoes))
+        self.assertEqual(sorted(self.passos_do_update()), list(range(1, 12)))
+
+    def test_update_confere_as_pre_condicoes(self):
+        passo1 = self.passos_do_update()[1]
+        self.assertIn("docs/profile.toml", passo1)
+        self.assertIn("/nocode-sdd:setup", passo1)
+        self.assertIn("GitHub", passo1)
+        self.assertIn("pare", passo1)
+
+    def test_update_para_e_pede_sessao_nova_quando_o_plugin_mudou(self):
+        passo2 = self.passos_do_update()[2]
+        self.assertIn("sessão nova", passo2)
+        self.assertIn("`/nocode-sdd:update` de novo", passo2)
+        self.assertIn("pare", passo2)
+        self.assertLess(passo2.index("claude plugin marketplace update"), passo2.index("claude plugin update"))
+
+    def test_update_termina_sem_criar_nada_quando_nada_muda(self):
+        passo3 = self.passos_do_update()[3]
+        self.assertIn("git fetch origin", passo3)
+        self.assertIn("`Nada muda.`", passo3)
+        self.assertIn("já está em dia", passo3)
+        self.assertIn("sem criar nada", passo3)
+        self.assertNotIn("kit-update\" apply", passo3)
+
+    def test_update_repassa_o_que_a_atualizacao_traz_e_os_alterados_a_mao(self):
+        passo5 = self.passos_do_update()[5]
+        self.assertIn("O que esta atualização traz", passo5)
+        self.assertIn("como está", passo5)
+        self.assertIn("quantos arquivos", passo5)
+        self.assertIn("Alterados à mão", passo5)
+        self.assertIn("serão substituídos", passo5)
+        self.assertIn("(será removido)", passo5)
+
+    def test_update_diz_o_que_fazer_com_as_saidas_1_e_3_do_kit_update(self):
+        texto = self.texto_do_update()
+        regras = texto.split("\n## 1. ", 1)[0]
+        self.assertIn("saída 1", regras)
+        self.assertIn("repasse a frase", regras)
+        self.assertIn("saída 3", self.passos_do_update()[7])
+        self.assertIn("git restore .", self.passos_do_update()[7])
+        self.assertIn("instalar o `uv`", self.passos_do_update()[7])
+
+    def test_update_nao_aplica_sem_o_sim_e_roda_o_apply_sozinho_dentro_da_area_protegida(self):
+        passos = self.passos_do_update()
+        self.assertIn("\"sim\"", passos[6])
+        self.assertIn("nada é aplicado", passos[6])
+        for n in (3, 4, 5, 6):
+            self.assertNotIn("kit-update\" apply", passos[n])
+        passo7 = passos[7]
+        self.assertIn("confirmação", passo7)
+        self.assertIn("nada muda", passo7)
+        self.assertIn("sozinho", passo7)
+        self.assertIn("dentro da área protegida", passo7)
+        for proibido in ("`cd`", "`&&`", "pipe", "redirecionamento"):
+            self.assertIn(proibido, passo7)
+        self.assertLess(passo7.index("confirmação"), passo7.index("kit-update\" apply"))
+
+    def test_update_termina_quando_a_confirmacao_do_apply_e_negada(self):
+        passo7 = self.passos_do_update()[7]
+        negada = passo7[passo7.index("Confirmação negada"):]
+        self.assertIn("nada foi gravado", negada)
+        self.assertIn("termine", negada)
+
+    def test_update_liga_os_hooks_depois_do_apply_e_antes_de_gravar_o_settings(self):
+        texto = self.texto_do_update()
+        liga = "git config core.hooksPath .githooks"
+        passo7 = self.passos_do_update()[7]
+        self.assertIn(liga, passo7)
+        self.assertNotIn(liga, self.passos_do_update()[9])
+        self.assertLess(passo7.index("kit-update\" apply"), passo7.index(liga))
+        self.assertLess(texto.rindex(liga), texto.index("kit-update\" settings"))
+
+    def test_update_grava_o_settings_pela_ferramenta_de_arquivos(self):
+        texto = self.texto_do_update()
+        passo8 = self.passos_do_update()[8]
+        self.assertIn("Falta", passo8)
+        self.assertIn("ferramenta de escrever arquivos", passo8)
+        self.assertIn("inteira e sem alterar", passo8)
+        self.assertLess(passo8.index("avise"), passo8.index("ferramenta de escrever arquivos"))
+        self.assertNotRegex(texto, r">\s*\.claude/settings\.json")
+        self.assertNotRegex(texto, r">\s*AGENTS\.md")
+
+    def test_update_desfaz_so_dentro_da_copia_quando_uma_confirmacao_seguinte_e_negada(self):
+        passo8 = self.passos_do_update()[8]
+        self.assertIn("`git restore .`", passo8)
+        self.assertIn("`git clean -fd`", passo8)
+        self.assertIn("só dentro da cópia da atualização", passo8)
+        self.assertIn("nada mudou", passo8)
+
+    def test_update_trata_agents_alterado_e_verificacao_nova_que_reprova(self):
+        passos = self.passos_do_update()
+        self.assertIn("kit-update\" agents", passos[8])
+        self.assertIn("o que for do projeto", passos[8])
+        passo9 = passos[9]
+        self.assertIn("scripts/check", passo9)
+        self.assertIn("duas saídas", passo9)
+        self.assertIn("no mesmo pull request", passo9)
+        self.assertIn("/nocode-sdd:change", passo9)
+        self.assertIn("desfaça a atualização", passo9)
+
+    def test_update_entrega_como_o_profile_e_nunca_mescla_com_verificacao_vermelha(self):
+        passo10 = self.passos_do_update()[10]
+        for trecho in ("git push -u origin kit/<versão nova>", "gh pr create", "gh pr checks --watch",
+                       "gh pr merge --squash", "git pull --ff-only",
+                       "`/nocode-sdd:update` de novo retoma a espera"):
+            self.assertIn(trecho, passo10)
+        self.assertIn("Nunca mescle com verificação vermelha", passo10)
+        self.assertIn("sessão nova", self.passos_do_update()[11])
+
+    def test_update_prepara_a_copia_como_o_profile(self):
+        passo4 = self.passos_do_update()[4]
+        for trecho in ('git branch -a --list "*kit/*"', "git worktree list", "gh pr list --head <branch> --state all --json number,state",
+                       "`MERGED`", "git branch -m kit/<versão nova>", "`ExitWorktree`", "superpowers:using-git-worktrees",
+                       "origin/main"):
+            self.assertIn(trecho, passo4)
+        self.assertLess(passo4.index('git branch -a --list "*kit/*"'), passo4.index("git branch -m"))
+
+    def test_skills_de_entrega_dizem_o_que_fazer_com_segredo_em_commit_anterior(self):
+        for nome in ("change/entrega.md", "profile/SKILL.md", "update/SKILL.md"):
+            texto = (SKILLS / nome).read_text(encoding="utf-8")
+            self.assertIn("já foi enviado ao GitHub", texto, nome)
+            self.assertIn("o valor precisa ser trocado", texto, nome)
+            self.assertIn("um commit só", texto, nome)
+            self.assertIn("git push --force-with-lease", texto, nome)
+            self.assertIn("Nunca crie `.gitleaks.toml` nem `.gitleaksignore`", texto, nome)
+            self.assertLess(texto.index("o valor precisa ser trocado"), texto.index("git push --force-with-lease"), nome)
+
+    def test_skills_de_entrega_voltam_a_espera_e_avisam_que_a_branch_foi_refeita(self):
+        paragrafos = []
+        for nome in ("change/entrega.md", "profile/SKILL.md", "update/SKILL.md"):
+            texto = (SKILLS / nome).read_text(encoding="utf-8")
+            paragrafo = next(p for p in texto.split("\n\n") if p.startswith("Se a verificação de segredos reprovar"))
+            paragrafos.append(paragrafo)
+            self.assertIn("reset --soft", paragrafo, nome)
+            self.assertIn("merge-base", paragrafo, nome)
+            depois = paragrafo[paragrafo.index("git push --force-with-lease"):]
+            self.assertIn("volte à espera da verificação automática", depois, nome)
+            self.assertIn("foi refeita com um commit só", depois, nome)
+            self.assertLess(depois.index("volte à espera"), depois.index("Nunca crie"), nome)
+        self.assertEqual(len(set(paragrafos)), 1)
+
+    def test_update_so_encerra_com_nada_muda_quando_nao_ha_o_que_entregar(self):
+        passos = self.passos_do_update()
+        nada = passos[5][passos[5].index("começa por `Nada muda.`"):]
+        for trecho in ("git status --porcelain", "git log origin/main..HEAD", "gh pr list --head", "MERGED", "por entregar"):
+            self.assertIn(trecho, nada)
+        self.assertLess(nada.index("git status --porcelain"), nada.index("já está em dia"))
+        self.assertLess(nada.index("gh pr list --head"), nada.index("já está em dia"))
+        self.assertIn("passo 9", nada)
+        self.assertIn("passo 10", nada)
+        self.assertIn("por entregar", passos[4][passos[4].index("**Retomar.**"):])
+        self.assertIn("a próxima vez", passos[10][passos[10].index("desistir"):])
+
+    def test_update_confere_onde_esta_uma_vez_e_cita_antes_de_gravar_entregar_e_desfazer(self):
+        passos = self.passos_do_update()
+        regras = self.texto_do_update().split("\n## 1. ", 1)[0]
+        conferencia = regras[regras.index("Conferência de lugar"):]
+        conferencia = conferencia[:conferencia.index("\n- ")] if "\n- " in conferencia else conferencia
+        for trecho in ("git rev-parse --show-toplevel", "git branch --show-current", "`kit/`", "não rode o comando",
+                       "a atualização não foi aplicada", "`git restore .`", "`git clean -fd`", "`git add -A`"):
+            self.assertIn(trecho, conferencia)
+        for n, comando in ((7, 'kit-update" apply'), (8, "git restore ."), (9, "git restore ."), (10, "git add -A")):
+            passo = passos[n]
+            self.assertIn("conferência de lugar", passo, n)
+            self.assertLess(passo.index("conferência de lugar"), passo.index(comando), n)
+        self.assertNotIn("git rev-parse --show-toplevel", passos[7].replace(conferencia, ""))
+
+    def test_update_para_quando_o_plugin_carregado_e_mais_velho_que_o_instalado(self):
+        passo2 = self.passos_do_update()[2]
+        depois = passo2[passo2.index("claude plugin update"):]
+        self.assertIn("claude plugin list --json", depois)
+        self.assertIn('"${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json"', depois)
+        self.assertIn("mais velha", depois)
+        self.assertIn("mais nova", depois)
+        self.assertIn("pasta de desenvolvimento", depois)
+        self.assertNotIn("diferente", depois)
+        self.assertIn("sessão nova", depois)
+        self.assertIn("pare", depois)
+        self.assertLess(depois.index("plugin.json"), depois.index("sessão nova"))
+
+    def linhas_do_kit_update(self, texto):
+        achados = re.findall(r'"\$\{CLAUDE_PLUGIN_ROOT\}/scripts/kit-update" (plan|apply|settings|agents) --dest (\.|<[^>]+>)', texto)
+        return achados
+
+    def decisao_do_hook(self, comando, modo="default"):
+        """Entrega o comando ao `hooks/pre-bash` do plugin, como o aplicativo faz. Devolve a decisão ou None."""
+        with tempfile.TemporaryDirectory() as tmp:
+            evento = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "permission_mode": modo,
+                                 "cwd": str(Path(tmp).resolve()), "tool_input": {"command": comando}})
+            processo = subprocess.run(["sh", str(PLUGIN / "hooks" / "pre-bash")], input=evento, capture_output=True,
+                                      text=True, cwd=tmp, env={**os.environ, "CLAUDE_PLUGIN_ROOT": str(PLUGIN)})
+        self.assertEqual(processo.returncode, 0, processo.stderr)
+        if not processo.stdout.strip():
+            return None
+        return json.loads(processo.stdout)["hookSpecificOutput"]["permissionDecision"]
+
+    def test_update_manda_os_comandos_do_kit_update_na_forma_que_o_hook_aceita(self):
+        passos = self.passos_do_update()
+        passo7, passo8 = passos[7], passos[8]
+        for trecho in ("por extenso", "entre aspas", "primeira palavra", "sem variável", "`sh`", "`uv run`", "`cd`",
+                       "`&&`", "pipe", "redirecionamento", "sem mais nada na linha", "negada pelo aplicativo"):
+            self.assertIn(trecho, passo7)
+        for n in (3, 5):
+            self.assertIn("sem `~` nem variável" if n == 3 else "kit-update\" plan --dest .", passos[n])
+        self.assertIn("sem `~` nem variável", self.passos_do_status()[2])
+        self.assertNotIn("chamado como no passo 7", passo8)
+        # As linhas reais da skill, com o caminho do plugin no lugar da variável, passam pelo hook de verdade.
+        linhas = {}
+        for n in (3, 5, 7, 8):
+            for verbo, dest in self.linhas_do_kit_update(passos[n]):
+                linhas[verbo] = (n, dest)
+        for n, passo in ((7, passo7), (8, passo8)):
+            for linha in passo.splitlines():
+                if linha.startswith('"${CLAUDE_PLUGIN_ROOT}'):
+                    self.assertRegex(linha, r'^"\$\{CLAUDE_PLUGIN_ROOT\}/scripts/kit-update" (apply|settings|agents) --dest \.$')
+        self.assertEqual(sorted(linhas), ["agents", "apply", "plan", "settings"])
+        for verbo, (n, dest) in linhas.items():
+            if dest.startswith("<"):
+                dest = "/tmp/projeto-principal"
+            comando = f'"{PLUGIN}/scripts/kit-update" {verbo} --dest {dest}'
+            self.assertEqual(self.decisao_do_hook(comando), "ask" if verbo == "apply" else None, comando)
+        for linha in self.linhas_do_kit_update(self.texto_do_status()):
+            comando = f'"{PLUGIN}/scripts/kit-update" {linha[0]} --dest /tmp/projeto-principal'
+            self.assertIsNone(self.decisao_do_hook(comando), comando)
+
+    def test_update_repassa_a_negacao_que_nao_e_da_pessoa_sem_tentar_outra_forma(self):
+        passo7 = self.passos_do_update()[7]
+        nega = passo7[passo7.index("sem ter perguntado"):]
+        for trecho in ("o comando roda sozinho", "modo de permissão", "falta o `uv`", "não é decisão da pessoa",
+                       "palavras simples", "pare", "sem tentar outra forma", "exceção"):
+            self.assertIn(trecho, nega)
+        self.assertLess(passo7.index("kit-update\" apply"), passo7.index("sem ter perguntado"))
+        self.assertLess(passo7.index("sem ter perguntado"), passo7.index("Confirmação negada"))
+
+    def test_update_so_encerra_na_previa_com_a_pasta_principal_em_dia(self):
+        passo3 = self.passos_do_update()[3]
+        for trecho in ("`main`", "git status --porcelain", "igual a `origin/main`", "passo 4", "decide"):
+            self.assertIn(trecho, passo3)
+        self.assertLess(passo3.index("igual a `origin/main`"), passo3.index("já está em dia"))
+        self.assertLess(passo3.index("já está em dia"), passo3.index("passo 4"))
+
+    def test_update_e_status_so_leem_nada_muda_como_primeira_linha(self):
+        passos = self.passos_do_update()
+        for n in (3, 5):
+            self.assertIn("começa por `Nada muda.`", passos[n])
+            self.assertIn("Arquivos que não são do kit", passos[n])
+        status2 = self.passos_do_status()[2]
+        self.assertIn("começar por `Nada muda.`", status2)
+        self.assertIn("Arquivos que não são do kit", status2)
+
+    def test_update_religa_os_hooks_ao_retomar_depois_de_trocar_ou_entrar_na_copia(self):
+        passo4 = self.passos_do_update()[4]
+        retomar = passo4[passo4.index("**Retomar.**"):passo4.index("**Criar.**")]
+        liga = "git config core.hooksPath .githooks"
+        self.assertIn(liga, retomar)
+        self.assertLess(retomar.index("`git switch <branch>`"), retomar.index("`EnterWorktree`"))
+        self.assertLess(retomar.index("`git switch <branch>`"), retomar.index(liga))
+        self.assertLess(retomar.index("`EnterWorktree`"), retomar.index(liga))
+        self.assertLess(retomar.index(liga), retomar.index("Rode o passo 5"))
+        self.assertNotIn("não vem junto com a cópia", passo4)
+        self.assertIn("repositório inteiro", retomar)
+        self.assertIn("rodar de novo não faz mal", retomar)
+
+    def test_update_usa_outro_nome_quando_a_branch_da_versao_ja_existe_e_nao_e_para_retomar(self):
+        passo4 = self.passos_do_update()[4]
+        self.assertIn("kit/<versão nova>-<AAAA-MM-DD>", passo4)
+        self.assertIn("`-2`", passo4)
+        self.assertIn("`-3`", passo4)
+        trecho = passo4[passo4.index("kit/<versão nova>-<AAAA-MM-DD>") - 700:passo4.index("kit/<versão nova>-<AAAA-MM-DD>")]
+        for t in ("já existe", "mesclado", "começar outra"):
+            self.assertIn(t, trecho)
+        self.assertLess(passo4.index("kit/<versão nova>-<AAAA-MM-DD>"), passo4.index("git branch -m"))
+
+    def test_update_remove_a_copia_e_a_branch_vazias_antes_de_dizer_que_esta_em_dia(self):
+        passos = self.passos_do_update()
+        nada = passos[5][passos[5].index("começa por `Nada muda.`"):]
+        em_dia = nada.index("já está em dia")
+        for trecho in ("git worktree remove", "git branch -d", "recusar", "não insista"):
+            self.assertIn(trecho, nada)
+            self.assertLess(nada.index(trecho), em_dia, trecho)
+        self.assertLess(nada.index("git worktree remove"), nada.index("git branch -d"))
+        self.assertLess(nada.index("`ExitWorktree`"), nada.index("git worktree remove"))
+        self.assertNotIn("git branch -D", self.texto_do_update())
+        final4 = passos[4][passos[4].index("Se a conversa terminar"):]
+        self.assertIn("Não remova branches nem cópias", final4)
+        self.assertIn("passo 5", final4)
+
+    def test_update_vai_direto_ao_passo_8_quando_o_kit_do_projeto_ja_e_o_da_atualizacao(self):
+        passo5 = self.passos_do_update()[5]
+        trecho = passo5[passo5.index("Se a saída não começa por `Nada muda.`, mas"):]
+        trecho = trecho[:trecho.index("\n\n")]
+        for t in ("Versões", "carimbo", "Ligações das proteções", "AGENTS.md", "passo 8", "sem nova aprovação",
+                  "novo `apply`", "Arquivos que não são do kit", "Entradas do carimbo ignoradas", "não entram"):
+            self.assertIn(t, trecho)
+        self.assertLess(trecho.index("passo 8"), trecho.index("sem nova aprovação"))
+        # o critério e a versão do carimbo, não só a lista de blocos: projeto ainda não aplicado fica de fora
+        self.assertNotIn("só traz", passo5)
+        self.assertIn("passo 5", self.passos_do_update()[8][:600])
+
+    def test_update_so_remove_a_copia_que_criou_e_so_apaga_branch_kit(self):
+        passos = self.passos_do_update()
+        nada = passos[5][passos[5].index("começa por `Nada muda.`"):]
+        self.assertIn("nunca a pasta em que a sessão começou", nada)
+        self.assertLess(nada.index("nunca a pasta em que a sessão começou"), nada.index("git worktree remove"))
+        depois = nada[nada.index("git branch -d"):]
+        self.assertIn("começa por `kit/`", depois[:160])
+
+    def test_update_cita_a_conferencia_de_lugar_antes_do_reset_e_do_envio_forcado_do_segredo(self):
+        passo10 = self.passos_do_update()[10]
+        segredo = passo10.index("Se a verificação de segredos reprovar")
+        antes = passo10[:segredo].rstrip().split("\n\n")[-1]
+        for t in ("conferência de lugar", "git reset --soft", "envio forçado"):
+            self.assertIn(t, antes)
+
+    def test_update_encerra_sem_o_bloco_de_novidades_na_retomada_que_dizia_nada_muda(self):
+        passo11 = self.passos_do_update()[11]
+        self.assertIn("O que esta atualização traz", passo11)
+        self.assertIn("`Nada muda.`", passo11)
+        self.assertIn("não existe", passo11)
+        self.assertIn("descrição do pull request", passo11)
+        self.assertIn("versão do kit", passo11)
+
+    def test_update_diz_onde_instalar_o_uv_e_mostra_o_codigo_do_gh(self):
+        passo7 = self.passos_do_update()[7]
+        uv = passo7[passo7.index("Quando falta o `uv`"):]
+        uv = uv[:uv.index("Siga quando")]
+        self.assertIn("painel Terminal", uv)
+        self.assertIn("comando que a mensagem traz", uv)
+        passo10 = self.passos_do_update()[10]
+        refresh = passo10[passo10.index("gh auth refresh -s workflow"):]
+        self.assertIn("código", refresh[:400])
+        self.assertIn("digita no navegador", refresh[:400])
+
+    def test_update_escreve_o_dest_e_os_caminhos_na_forma_do_hook_e_grava_com_o_caminho_completo(self):
+        passos = self.passos_do_update()
+        passo7 = passos[7]
+        for t in ("`--dest .`", "aspas simples", "letras, dígitos e `/ . _ -`"):
+            self.assertIn(t, passo7)
+        passo8 = passos[8]
+        self.assertIn("caminho completo da cópia", passo8)
+        self.assertLess(passo8.index("caminho completo da cópia"), passo8.index("ferramenta de escrever arquivos"))
+        self.assertIn("aspas simples", passos[3])
+
+    def test_update_e_status_tratam_link_simbolico_e_apply_fora_de_kit_como_saida_1(self):
+        regras = self.texto_do_update().split("\n## 1. ", 1)[0]
+        saida1 = regras[regras.index("Na saída 1"):]
+        for t in ("link simbólico", "fora de uma branch `kit/`"):
+            self.assertIn(t, saida1)
+        self.assertIn("link simbólico", self.passos_do_status()[2])
+
+    def test_update_a_linha_com_caminho_de_pasta_com_espaco_e_parenteses_passa_pelo_hook(self):
+        dest = "'/tmp/Meu Projeto (v2) & [a]'"
+        for verbo in ("plan", "apply", "settings", "agents"):
+            comando = f'"{PLUGIN}/scripts/kit-update" {verbo} --dest {dest}'
+            self.assertEqual(self.decisao_do_hook(comando), "ask" if verbo == "apply" else None, comando)
+        sem_aspas = f'"{PLUGIN}/scripts/kit-update" apply --dest /tmp/Meu Projeto (v2)'
+        self.assertEqual(self.decisao_do_hook(sem_aspas), "deny")
+
+    def test_update_avisa_do_que_sai_e_do_que_fica_no_agents_e_so_diz_que_pode_haver_confirmacao(self):
+        passo8 = self.passos_do_update()[8]
+        self.assertNotIn("vem mais uma confirmação", passo8)
+        self.assertEqual(passo8.count("o aplicativo pode pedir mais uma confirmação"), 2)
+        agents = passo8[passo8.index("**Instruções do agente"):]
+        for trecho in ("o que sai", "o que fica", "o texto antigo do protocolo", "o título, o propósito e o que é do projeto"):
+            self.assertIn(trecho, agents)
+        self.assertLess(agents.index("o que fica"), agents.index("ferramenta de escrever arquivos"))
+
+    def test_update_pede_o_sim_antes_de_autorizar_o_envio_do_arquivo_de_workflow(self):
+        passo10 = self.passos_do_update()[10]
+        workflow = passo10[passo10.index("permissão `workflow`"):]
+        self.assertIn("git push", passo10[:passo10.index("permissão `workflow`")])
+        self.assertLess(workflow.index("\"sim\""), workflow.index("gh auth refresh -s workflow"))
+        self.assertIn("abre o navegador", workflow)
+        self.assertIn("tente o envio de novo", workflow)
+
+    def test_novidades_estao_em_linguagem_de_negocio(self):
+        dados = tomllib.loads((KIT / "novidades.toml").read_text(encoding="utf-8"))
+        self.assertEqual(len(dados["versao"]), 7)
+        for versao in dados["versao"]:
+            texto = versao["texto"]
+            for proibido in ("scripts/", ".md", ".toml", "`"):
+                self.assertNotIn(proibido, texto, versao["numero"])
+            self.assertIsNone(re.search(r"\b(guard|commit|carimbo)\b|\bCI\b", texto, re.I), versao["numero"])
+
+    def test_status_diz_quando_ha_atualizacao_das_protecoes(self):
+        passo2 = self.passos_do_status()[2]
+        self.assertIn('"${CLAUDE_PLUGIN_ROOT}/scripts/kit-update" plan --dest', passo2)
+        self.assertIn("`Nada muda.`", passo2)
+        self.assertIn("atualização das proteções", passo2)
+        self.assertIn("saída 1", passo2)
+        self.assertIn("pasta principal", passo2)
+
+    def test_profile_aponta_o_update_para_projeto_sem_o_comando(self):
+        passo1 = self.passos_do_profile()[1]
+        self.assertIn("`/nocode-sdd:update`", passo1)
+        self.assertNotIn("que ainda não existe", passo1)
+
+    def test_reviewer_lista_o_marcador_de_segredo_em_riscos(self):
+        confere = self.secoes_do_reviewer()["O que você confere"]
+        self.assertIn("`gitleaks:allow`", confere)
+        self.assertIn("entra em `## Riscos`, com o arquivo", confere)
+
+    def test_reviewer_explica_o_marcador_de_segredo_fora_da_condicao_de_quem_usa_o_produto(self):
+        item5 = next(l for l in self.secoes_do_reviewer()["O que você confere"].splitlines() if l.startswith("5. "))
+        condicao, marcador = item5.split("Independentemente da condição acima,", 1)
+        self.assertIn("aponte só violação que afeta quem usa o produto", condicao)
+        self.assertNotIn("gitleaks:allow", condicao)
+        self.assertIn("`gitleaks:allow`", marcador)
+        self.assertIn("um trecho que a varredura de segredos foi instruída a ignorar", marcador)
+        self.assertIn("palavras simples", marcador)
 
 
 def constante(path, nome):

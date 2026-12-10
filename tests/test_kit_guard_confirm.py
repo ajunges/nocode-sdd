@@ -197,6 +197,19 @@ class ConfirmRuleTest(unittest.TestCase):
             self.assertNotIn("numa mudança de perfil", motivo, branch)
             self.assertIn("docs/profile.toml, o perfil do projeto, fora de uma mudança em andamento", motivo, branch)
 
+    def test_aviso_de_arquivo_de_regras_diz_atualizacao_das_protecoes_na_branch_do_kit(self):
+        git(self.p, "checkout", "-b", "kit/0.3.0")
+        decisao, motivo = pretool(self.p, "Write", {"file_path": str(self.p / ".claude/settings.json")})
+        self.assertEqual(decisao, "ask")
+        self.assertEqual(motivo, "O agente quer alterar .claude/settings.json, a configuração das proteções do projeto "
+                                 "no aplicativo, numa atualização das proteções. Você confirma?")
+
+    def test_aviso_da_atualizacao_so_vale_para_a_branch_que_comeca_com_kit(self):
+        for branch in ("feature/kit/x", "mykit/x"):
+            git(self.p, "checkout", "-b", branch)
+            motivo = pretool(self.p, "Write", {"file_path": str(self.p / "AGENTS.md")})[1]
+            self.assertNotIn("numa atualização das proteções", motivo, branch)
+
     def test_frase_do_arquivo_fora_de_uma_mudanca(self):
         main = make_project(self.tmp2)
         decisao, motivo = pretool(main, "Edit", {"file_path": str(main / "scripts/build")})

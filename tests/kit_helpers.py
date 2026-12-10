@@ -397,6 +397,66 @@ def profile_cli(project, *args, cwd=None):
     return run(project, "profile", *args, cwd=cwd)
 
 
+KIT_UPDATE = PLUGIN / "scripts" / "kit-update"
+ANSWERS = ROOT / "tests" / "fixtures" / "scaffold" / "answers.json"
+OLD_FIXTURES = ROOT / "tests" / "fixtures" / "update" / "0.2.6"
+# Os arquivos de scripts/checks/ que a 0.2.6 publicou, copiados do commit 4bf93a4 sem alteração (o CI faz
+# checkout raso: nenhum teste lê o histórico do git). Os executáveis da lista voltam com o bit de execução.
+OLD_CHECKS = OLD_FIXTURES / "checks"
+OLD_EXECUTABLES = {"approve", "archive", "freeze", "guard", "pretool", "profile", "stop", "verify"}
+UPDATE_BRANCH = "kit/atualizacao"
+
+
+def kit_update(project, *args, env=None):
+    """Roda `kit-update <args> --dest <project>`; `env` é somado ao ambiente herdado."""
+    child_env = {k: v for k, v in os.environ.items() if k != "GITHUB_HEAD_REF"}
+    child_env.update(env or {})
+    return subprocess.run(
+        [str(KIT_UPDATE), *args, "--dest", str(project)],
+        env=child_env, capture_output=True, text=True,
+    )
+
+
+def make_old_project(tmp, branch=UPDATE_BRANCH, alter_verify=True):
+    """Um projeto como a 0.2.6 o deixaria: gerado e depois recuado, num repositório com um commit.
+
+    Gera com o `scaffold` de hoje; apaga o carimbo, os hooks de git, o `scripts/status`, o fluxo de
+    segredos e os arquivos de `scripts/checks/`; põe no lugar os `scripts/checks/` reais da 0.2.6 e troca
+    `.claude/settings.json`, `AGENTS.md` e `.gitignore` pelos que a 0.2.6 gerou (tudo em
+    `tests/fixtures/update/0.2.6/`). Com `alter_verify`, acrescenta uma linha a `scripts/checks/verify`,
+    como quem alterou o arquivo à mão. Depois do commit, vai para a `branch` (a cópia da atualização,
+    onde o `apply` roda); `branch=None` deixa na `main`.
+    """
+    project = Path(tmp).resolve() / "antigo"
+    resultado = scaffold(project, ANSWERS)
+    if resultado.returncode != 0:
+        raise AssertionError(f"scaffold falhou: {resultado.stderr}")
+    (project / "scripts/checks/KIT.toml").unlink()
+    for caminho in (project / "scripts/checks").iterdir():
+        caminho.unlink()
+    for caminho in OLD_CHECKS.iterdir():
+        destino = project / "scripts/checks" / caminho.name
+        shutil.copyfile(caminho, destino)
+        destino.chmod(0o755 if caminho.name in OLD_EXECUTABLES else 0o644)
+    shutil.rmtree(project / ".githooks")
+    (project / "scripts/status").unlink()
+    (project / ".github/workflows/secrets.yml").unlink()
+    for nome, destino in (("settings.json", ".claude/settings.json"), ("AGENTS.md", "AGENTS.md"),
+                          ("gitignore", ".gitignore")):
+        shutil.copyfile(OLD_FIXTURES / nome, project / destino)
+    if alter_verify:
+        with (project / "scripts/checks/verify").open("a", encoding="utf-8") as f:
+            f.write("# alterado à mão neste projeto\n")
+    git(project, "init", "-b", "main")
+    git(project, "config", "user.name", "Teste")
+    git(project, "config", "user.email", "teste@example.invalid")
+    git(project, "add", "-A")
+    git(project, "commit", "-m", "Projeto antigo")
+    if branch:
+        git(project, "switch", "-c", branch)
+    return project
+
+
 def section(output, title):
     """As linhas do bloco cujo título contém `title`, até a próxima linha em branco."""
     for bloco in output.split("\n\n"):

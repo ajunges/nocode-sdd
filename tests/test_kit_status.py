@@ -368,6 +368,22 @@ class StatusTest(unittest.TestCase):
         self.assertIn("/nocode-sdd:update", passo)
         self.assertIn("o carimbo do kit está ilegível", passo)
 
+    def test_kit_que_nao_confere_na_branch_kit_manda_concluir_a_atualizacao_em_andamento(self):
+        git(self.p, "checkout", "-b", "kit/0.2.13")
+        with (self.p / "scripts" / "checks" / "_scan.py").open("a", encoding="utf-8") as f:
+            f.write("# alterado\n")
+        passo = self.bloco("Próximo passo")
+        self.assertIn("Conclua a atualização das proteções em andamento pelo `/nocode-sdd:update`.", passo)
+        self.assertNotIn("Rode", passo)
+
+    def test_kit_que_nao_confere_em_outra_branch_continua_mandando_rodar_o_update(self):
+        for branch in ("feature/kit/x", "mykit/x"):
+            git(self.p, "checkout", "-b", branch)
+            with (self.p / "scripts" / "checks" / "_scan.py").open("a", encoding="utf-8") as f:
+                f.write("# alterado\n")
+            self.assertIn("Rode `/nocode-sdd:update`", self.bloco("Próximo passo"), branch)
+            git(self.p, "checkout", "--", ".")
+
     def test_comandos_nao_configurados_levam_a_fundacao(self):
         outro = self.tmp / "outro"
         outro.mkdir()

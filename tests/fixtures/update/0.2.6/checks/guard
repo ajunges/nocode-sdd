@@ -1,0 +1,57 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 André Junges
+# Invólucro dos guards: acha o uv e roda o script do kit com a política de falha.
+# Uso: guard <nome do script>, com a entrada do hook em stdin.
+# Saída do script 0 ou 2: repassada (no `stop`, só 0). Qualquer outra, script ou uv ausente: o guard de
+# encerramento (`stop`) só avisa e sai com 0; os demais bloqueiam (saída 2).
+
+name=$1
+dir=$(dirname "$0")
+
+falha() {
+  if [ "$name" = stop ]; then
+    printf '{"systemMessage": "%s"}\n' "$1"
+    exit 0
+  fi
+  printf '%s\n' "$1" >&2
+  exit 2
+}
+
+# NOCODE_SDD_UV, se definida, é o único lugar procurado (caminho do executável).
+achar_uv() {
+  if [ -n "${NOCODE_SDD_UV:-}" ]; then
+    [ -x "$NOCODE_SDD_UV" ] && printf '%s\n' "$NOCODE_SDD_UV"
+    return
+  fi
+  found=$(command -v uv 2>/dev/null) && [ -x "$found" ] && { printf '%s\n' "$found"; return; }
+  for d in "$HOME/.local/bin" "$HOME/.cargo/bin" /opt/homebrew/bin /usr/local/bin; do
+    [ -x "$d/uv" ] && { printf '%s\n' "$d/uv"; return; }
+  done
+}
+
+for arquivo in "$name" _lib.py; do
+  if [ ! -f "$dir/$arquivo" ]; then
+    falha "O conjunto de guards do projeto está incompleto: não existe scripts/checks/$arquivo. Restaure a pasta scripts/checks/ a partir do git (git checkout -- scripts/checks) e abra uma sessão nova."
+  fi
+done
+
+uv=$(achar_uv)
+if [ -z "$uv" ]; then
+  falha "Os guards do projeto precisam do uv e ele não foi encontrado. Instale em https://docs.astral.sh/uv/ (no macOS: brew install uv) e abra uma sessão nova."
+fi
+
+PATH="$(dirname "$uv"):$PATH"
+export PATH
+
+"$uv" run --no-cache --script "$dir/$name"
+codigo=$?
+# No encerramento, a saída 2 faria o agente continuar: só 0 passa.
+if [ "$name" = stop ]; then
+  [ "$codigo" -eq 0 ] && exit 0
+else
+  case $codigo in
+    0|2) exit "$codigo" ;;
+  esac
+fi
+falha "O guard '$name' quebrou (saída $codigo). Avise quem mantém o projeto e abra uma sessão nova depois da correção."
