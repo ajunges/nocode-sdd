@@ -117,6 +117,7 @@ def parse(args):
 
 def project_block(root, today, facts):
     lines = ["Projeto"]
+    facts["copy_branch"] = lib.current_branch(root)
     try:
         profile = prof.load(root)
     except prof.ProfileError as error:
@@ -450,6 +451,8 @@ def next_step(facts):
         return f"Não sei o próximo passo: não consegui ler {names}."
     if "kit_ok" not in facts:
         return "Não sei se o kit confere: não consegui ler a situação do kit (veja o bloco Projeto)."
+    if not facts["kit_ok"] and (facts.get("copy_branch") or "").startswith("kit/"):
+        return f"Conclua a atualização das proteções em andamento pelo `{UPDATE}`."
     if not facts["kit_ok"]:
         why = {"sem carimbo": "o projeto está sem o carimbo do kit",
                "carimbo ilegível": "o carimbo do kit está ilegível"}.get(

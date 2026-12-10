@@ -28,11 +28,13 @@ Rode `claude plugin list --json` e leia a versão instalada do `nocode-sdd` e a 
 
 Depois rode `"${CLAUDE_PLUGIN_ROOT}/scripts/published-version"`. Se a versão publicada for mais nova que a instalada, diga isso e sugira `/nocode-sdd:update`. Compare número a número, da esquerda para a direita (0.2.12 é mais nova que 0.2.9), não como texto. Se o comando sair sem versão, rode-o uma vez de novo fora da área protegida (o script não diz a causa da falha, então a área protegida pode ser ela); se ainda sair sem versão, diga que não comparou com a versão publicada, sem apontar causa.
 
+Depois rode `"${CLAUDE_PLUGIN_ROOT}/scripts/kit-update" plan --dest <pasta principal do projeto>` (a primeira linha de `git worktree list`; é só leitura, não grava nada). Se a saída for diferente de `Nada muda.`, há atualização das proteções para este projeto: diga isso e sugira `/nocode-sdd:update`. Se o comando sair com saída 1, isso não é falha do status: relate a frase que ele imprimiu (a pasta não é um projeto NoCode SDD, ou o projeto está num kit mais novo que o plugin instalado, e então a frase pede a atualização do plugin).
+
 ## 3. Relato
 
 Conte à pessoa, nesta ordem:
 
-1. O que pede a atenção dela: proteção desligada, sessão sem o protocolo do projeto, verificação que reprova, pasta principal atrás do GitHub, versão nova do plugin. Para cada item, diga o que significa para ela e o que fazer, usando o que o script e o passo 2 trouxeram.
+1. O que pede a atenção dela: proteção desligada, sessão sem o protocolo do projeto, verificação que reprova, pasta principal atrás do GitHub, versão nova do plugin, atualização das proteções. Para cada item, diga o que significa para ela e o que fazer, usando o que o script e o passo 2 trouxeram.
 2. O gitleaks ausente da máquina entra na situação, como recomendação, e não como alerta: diga que a varredura de segredos antes de gravar fica mais limitada sem ele e como instalar, nas palavras do próprio script.
 3. A situação: o estágio do projeto, as mudanças em andamento (cada uma com o ponto em que está) e os adiamentos, com as datas em que vencem.
 4. O próximo passo, que é o do script.

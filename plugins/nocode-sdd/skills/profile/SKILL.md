@@ -23,7 +23,7 @@ Regras que valem do início ao fim:
 
 Confirme, com a busca de arquivos, que existem `docs/profile.toml` e `scripts/checks/profile`.
 
-Sem `docs/profile.toml`, ou sem o perfil em condições de leitura: diga que o projeto não foi preparado com `/nocode-sdd:setup` e pare. Sem `scripts/checks/profile`: diga que o projeto foi preparado por uma versão anterior do plugin e precisa da atualização do kit, que ainda não existe; pare.
+Sem `docs/profile.toml`, ou sem o perfil em condições de leitura: diga que o projeto não foi preparado com `/nocode-sdd:setup` e pare. Sem `scripts/checks/profile`: diga que o projeto foi preparado por uma versão anterior do plugin e precisa da atualização do kit: diga que `/nocode-sdd:update` leva o projeto à versão atual; pare.
 
 ## 2. Mostrar o perfil
 
@@ -108,5 +108,7 @@ Nesta ordem:
 7. Depois do merge: `git fetch origin` e, se a pasta principal do projeto estiver na `main` e sem alterações pendentes, `git pull --ff-only` nela, para a pessoa ver o resultado.
 
 Se `scripts/check` falhar ou se as verificações voltarem vermelhas: diga à pessoa, em linguagem de negócio, o que bloqueou, e ofereça duas saídas. Corrigir e enviar de novo: se a causa está no projeto e não no perfil, é uma mudança para `/nocode-sdd:change`, e a mudança do perfil espera. Ou desistir: com o "sim" dela, cancele a entrega (`gh pr close`, se já houver pull request), e a versão principal fica como estava. Nunca mescle com verificação vermelha.
+
+Se a verificação de segredos reprovar por um valor que já foi tirado dos arquivos (ele ficou num commit anterior da branch): diga ao dono do projeto que o valor precisa ser trocado no serviço de onde veio, porque já foi enviado ao GitHub. Depois refaça a branch a partir de `origin/main` com um commit só, com o conteúdo atual (`git fetch origin`, `git reset --soft "$(git merge-base origin/main HEAD)"` e um novo commit), e envie-a de novo com `git push --force-with-lease`. Nunca crie `.gitleaks.toml` nem `.gitleaksignore` para a verificação passar.
 
 Termine dizendo à pessoa, em linguagem de negócio, o que mudou no perfil e o que passa a valer na próxima mudança.

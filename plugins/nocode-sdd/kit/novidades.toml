@@ -27,3 +27,7 @@ texto = "O commit passa por uma verificação antes de ser gravado, e a instala�
 [[versao]]
 numero = "0.2.12"
 texto = "O comando scripts/status mostra em que ponto o projeto está, e o registro das instruções carregadas diz se o protocolo valeu na sessão."
+
+[[versao]]
+numero = "0.2.13"
+texto = "O comando scripts/status passou a avisar quando uma atualização das proteções está em andamento, e a configuração das proteções ganhou um aviso próprio para a atualização."

@@ -364,6 +364,7 @@ SENSITIVE_MESSAGE = "O agente quer alterar {}, {}, {}. Você confirma?"
 IN_CHANGE = "como parte da mudança {}"
 NO_CHANGE = "fora de uma mudança em andamento"
 PROFILE_CHANGE = "numa mudança de perfil"
+KIT_CHANGE = "numa atualização das proteções"
 APPROVE_MESSAGES = {
     "gate1": "Aprovar o gate 1 da mudança {}: o comportamento esperado e os critérios de aceite. "
              "Você confirma?",
@@ -415,9 +416,11 @@ def _sensitive_file_decision(event: dict) -> tuple[str, str] | None:
         if lib.matches(pattern, parts):
             change = lib.active_change(located[0])
             context = IN_CHANGE.format(change) if change else NO_CHANGE
-            if (located[1].as_posix().casefold() == "docs/profile.toml"
-                    and (lib.current_branch(located[0]) or "").startswith("profile/")):
+            branch = lib.current_branch(located[0]) or ""
+            if located[1].as_posix().casefold() == "docs/profile.toml" and branch.startswith("profile/"):
                 context = PROFILE_CHANGE
+            elif branch.startswith("kit/"):
+                context = KIT_CHANGE
             return "ask", SENSITIVE_MESSAGE.format(located[1].as_posix(), role, context)
     return None
 
