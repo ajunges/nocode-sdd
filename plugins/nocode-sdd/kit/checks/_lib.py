@@ -102,6 +102,41 @@ def project_files(root):
     return sorted(set(listing.split("\0")) - {""})
 
 
+def hooks_state(root):
+    """Estado dos hooks de git da cópia em `root`.
+
+    Só a configuração local do repositório conta: um `core.hooksPath` global da máquina não
+    é lido, porque é a configuração local que o `setup` e o `start` gravam.
+
+    `"sem-hooks"`: a cópia não tem `.githooks/pre-commit`, ou o git falhou por outro motivo que
+    não "sem valor". `"ligados"`: `core.hooksPath`, resolvido a partir da raiz da cópia, é a
+    pasta `.githooks` dela. `"desligados"`: sem valor local. `"outro:<valor>"`: aponta para
+    outro lugar.
+    """
+    root = Path(root)
+    if not (root / ".githooks" / "pre-commit").is_file():
+        return "sem-hooks"
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "config", "--local", "--get", "--type=path", "core.hooksPath"],
+            capture_output=True, text=True, env=git_env(), stdin=subprocess.DEVNULL,
+        )
+    except OSError:
+        return "sem-hooks"
+    if result.returncode == 1:  # o git diz que não há a chave
+        return "desligados"
+    value = result.stdout.strip()
+    if result.returncode != 0:
+        return "sem-hooks"
+    if not value:
+        return "desligados"
+    try:
+        ours = (root / value).resolve() == (root / ".githooks").resolve()
+    except (OSError, RuntimeError):
+        ours = False
+    return "ligados" if ours else f"outro:{value}"
+
+
 def main_folder(folder):
     """Pasta principal do repositório de `folder`: a primeira de `git worktree list`."""
     listing = git_output(folder, "worktree", "list", "--porcelain") or ""

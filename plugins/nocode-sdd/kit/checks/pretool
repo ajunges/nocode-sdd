@@ -17,6 +17,7 @@ Limite conhecido: comando recursivo que nunca nomeia o arquivo (`grep -r KEY .`,
 """
 import fnmatch
 import json
+import os
 import re
 import shlex
 import sys
@@ -25,6 +26,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _lib as lib  # noqa: E402
+import _packages  # noqa: E402
 from _scan import SECRET_EXCEPTIONS, is_secret  # noqa: E402
 
 READ_MESSAGE = (
@@ -85,6 +87,128 @@ def secret_rule(event: dict) -> tuple[str, str] | None:
         if _command_cites_secret(str(tool_input.get("command") or "")):
             return "deny", TERMINAL_MESSAGE
     return None
+
+
+HOOKS_MESSAGE = (
+    "Este comando pula ou desliga as verificações que rodam a cada commit deste projeto, e o "
+    "agente não faz isso. Citar a opção ou a chave `core.hooksPath` num comando já conta; para "
+    "ligar as verificações, a forma permitida é `git config core.hooksPath .githooks`, sozinho, "
+    "num comando só para isso. Se um commit foi barrado, corrija o que a verificação apontou."
+)
+WRAPPED_MESSAGE = (
+    "Este comando está embrulhado demais para ser conferido (um shell dentro de outro, ou `eval` "
+    "dentro de `eval`), e o agente não o roda. Escreva o comando sem os embrulhos."
+)
+_HOOKS_ALLOWED = ("git config core.hooksPath .githooks", "git config --get core.hooksPath")
+_SHELLS = ("bash", "sh", "zsh", "dash")
+_SHORT_OPTIONS = re.compile(r"^-[A-Za-z]+$")
+_SHELL_C = re.compile(r"^-[A-Za-z]*c$")  # `-c`, `-lc`, `-ec`: o grupo termina em `c`
+_OPERATORS = set(";|&()<>")
+MAX_WRAP_DEPTH = 3  # shells e `eval` dentro de shells e `eval`, reanalisados até este nível
+
+
+class _TooWrapped(Exception):
+    """Embrulho (`bash -c`, `eval`) além de `MAX_WRAP_DEPTH` níveis."""
+
+
+def _command_tokens(command: str) -> list[str]:
+    """Palavras do comando, com os operadores do shell (`;`, `|`, `&&`...) como palavras à parte.
+    A quebra de linha separa comandos, como o `;`; a barra invertida antes dela só continua a linha."""
+    command = re.sub(r"\\\r?\n", " ", command)
+    command = command.replace("`", " ; ").replace("\r", " ").replace("\n", " ; ")  # a crase abre e fecha um comando
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    try:
+        return list(lexer)
+    except ValueError:
+        return command.split()
+
+
+def _segments(tokens: list[str]) -> list[list[str]]:
+    """Os comandos simples: as palavras entre dois operadores do shell."""
+    segments: list[list[str]] = []
+    segment: list[str] = []
+    for token in [*tokens, ";"]:
+        if token and set(token) <= _OPERATORS:
+            if segment:
+                segments.append(segment)
+            segment = []
+        else:
+            segment.append(token)
+    return segments
+
+
+def _wrapped_texts(segment: list[str]):
+    """Os textos do comando que o shell roda como outro comando: o que vem depois de `-c` (ou
+    `-lc`, `-ec`) de um shell, com opções antes dele, e o que vem depois do primeiro `eval`. Os
+    demais `eval` do trecho ficam dentro desse texto e são vistos na reanálise."""
+    for i, token in enumerate(segment):
+        if _SHELL_C.match(token) and i + 1 < len(segment) \
+                and any(word.rsplit("/", 1)[-1] in _SHELLS for word in segment[:i]):
+            yield segment[i + 1]
+            break
+    for i, token in enumerate(segment):
+        if token.rsplit("/", 1)[-1] == "eval":
+            yield " ".join(segment[i + 1:])
+            break
+
+
+def _skips_commit_hooks(tokens: list[str], depth: int = 0) -> bool:
+    """Algum `git ... commit` com um grupo de opções curtas que contém `n` (`-n`, `-nm`, `-anm`),
+    também dentro de um comando embrulhado. Levanta `_TooWrapped` além de `MAX_WRAP_DEPTH` níveis."""
+    segments = _segments(tokens)
+    for segment in segments:
+        for text in _wrapped_texts(segment):
+            if depth >= MAX_WRAP_DEPTH:
+                raise _TooWrapped
+            if _skips_commit_hooks(_command_tokens(text), depth + 1):
+                return True
+    for segment in segments:
+        words = [word.rsplit("/", 1)[-1] if i == 0 else word for i, word in enumerate(segment)]
+        git = next((i for i, word in enumerate(words) if word == "git"), None)
+        if git is not None and "commit" in words[git + 1:]:
+            after = words[words.index("commit", git + 1) + 1:]
+            if any(_SHORT_OPTIONS.match(word) and "n" in word for word in after):
+                return True
+    return False
+
+
+def _cites_hooks_path(tokens: list[str]) -> bool:
+    """Algum trecho de comando cita `core.hooksPath` (sem diferenciar maiúsculas) sem ser uma das
+    duas formas permitidas, escritas por inteiro."""
+    return any(
+        any("core.hookspath" in word.casefold() for word in segment)
+        and " ".join(segment) not in _HOOKS_ALLOWED
+        for segment in _segments(tokens))
+
+
+def hooks_rule(event: dict) -> tuple[str, str] | None:
+    """Nega o comando que pula (`--no-verify`, `git commit -n`) ou troca os hooks (`core.hooksPath`)."""
+    if event.get("tool_name") != "Bash":
+        return None
+    command = str((event.get("tool_input") or {}).get("command") or "")
+    tokens = _command_tokens(command)
+    if any(token.rsplit("/", 1)[-1] == "git" for token in tokens) and "--no-verify" in command:
+        return "deny", HOOKS_MESSAGE
+    try:
+        if _skips_commit_hooks(tokens):
+            return "deny", HOOKS_MESSAGE
+    except _TooWrapped:
+        return "deny", WRAPPED_MESSAGE
+    if _cites_hooks_path(tokens):
+        return "deny", HOOKS_MESSAGE
+    return None
+
+
+def package_rule(event: dict) -> tuple[str, str] | None:
+    """R-07: pacote que o projeto ainda não tem pede a confirmação; nome que não existe é negado."""
+    if event.get("tool_name") != "Bash":
+        return None
+    command = str((event.get("tool_input") or {}).get("command") or "")
+    if not _packages.has_install(command):
+        return None  # a maioria dos comandos termina aqui, sem ler arquivo nem chamar o git
+    cwd = Path(str(event.get("cwd") or ".")).resolve()
+    return _packages.check(lib.copy_root(cwd) or cwd, command)
 
 
 APPROVALS_ONLY_MESSAGE = "O registro de aprovações só é gravado pelos comandos do kit."
@@ -378,7 +502,7 @@ def confirm_rule(event: dict) -> tuple[str, str] | None:
     return None
 
 
-RULES = (secret_rule, frozen_rule, confirm_rule)
+RULES = (secret_rule, hooks_rule, package_rule, frozen_rule, confirm_rule)
 
 
 def decide(event: dict) -> tuple[str, str] | None:
@@ -401,6 +525,11 @@ def main() -> int:
             "permissionDecision": decision[0],
             "permissionDecisionReason": decision[1],
         }}, ensure_ascii=False))
+    if _packages.LEFTOVER:
+        # Uma consulta de pacote passou do prazo da regra e ainda está na rede: o Python esperaria
+        # por ela para sair. A resposta já foi dada; encerra à força.
+        sys.stdout.flush()
+        os._exit(0)
     return 0
 
 

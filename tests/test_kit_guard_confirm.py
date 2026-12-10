@@ -1,14 +1,27 @@
 """Testes da regra de confirmação da pessoa do `pretool` (arquivos sensíveis e `approve`)."""
+import importlib.machinery
+import importlib.util
+import shlex
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kit_helpers import (  # noqa: E402
-    add_change, add_worktree, git, make_project, pretool, run,
+    KIT, add_change, add_worktree, git, make_project, pretool, run,
 )
+
+
+def carrega_pretool():
+    """O módulo do `pretool` (script sem extensão), para medir o `hooks_rule` sem o `uv`."""
+    caminho = str(KIT / "checks" / "pretool")
+    carregador = importlib.machinery.SourceFileLoader("pretool_teste", caminho)
+    modulo = importlib.util.module_from_spec(importlib.util.spec_from_loader("pretool_teste", carregador))
+    carregador.exec_module(modulo)
+    return modulo
 
 RODA_SOZINHO = (
     "O comando de aprovação roda sozinho, sem outros comandos na mesma linha e sem os "
@@ -36,6 +49,104 @@ class ConfirmRuleTest(unittest.TestCase):
         tmp3 = tempfile.TemporaryDirectory()
         self.addCleanup(tmp3.cleanup)
         self.fora = Path(tmp3.name).resolve()
+
+    def test_nega_o_que_pula_ou_desliga_os_hooks(self):
+        for comando in ("git commit --no-verify -m x", "git commit -nm x", "git commit -anm x",
+                        "git push --no-verify", "git -c core.hooksPath=/dev/null commit -m x",
+                        "git config core.hooksPath outra", "git config --unset core.hooksPath",
+                        "git commit -m x -n", "git add -A && git commit -sn -m x",
+                        "git -c CORE.HOOKSPATH=/dev/null commit -m x",
+                        "git config core.hooksPath outra && ls",
+                        "ls && git config core.hooksPath outra",
+                        "git config core.hooksPath .githooks outra",
+                        "git add .\ngit commit -n -m x",
+                        "git config core.hooksPath outra\ngit add .",
+                        "git commit -m 'a; b' -n"):
+            decisao, motivo = pretool(self.p, "Bash", {"command": comando})
+            self.assertEqual(decisao, "deny", comando)
+            self.assertIn("pula ou desliga as verificações que rodam a cada commit", motivo)
+
+    def test_frase_da_recusa_diz_que_citar_conta_e_traz_a_forma_permitida(self):
+        decisao, motivo = pretool(self.p, "Bash", {"command": "git config core.hooksPath outra"})
+        self.assertEqual(decisao, "deny")
+        self.assertIn("Citar a opção ou a chave `core.hooksPath` num comando já conta", motivo)
+        self.assertIn("`git config core.hooksPath .githooks`, sozinho", motivo)
+
+    def test_comando_de_varias_linhas_so_e_negado_se_uma_linha_pula_os_hooks(self):
+        for comando in ("git add .\ngit commit -m x\ngit log -n 3", "git status\r\ngit log -n 3\n",
+                        "git add . \\\n  && git commit -m x",
+                        "git commit -m 'primeira linha\nsegunda linha com -n'"):
+            self.assertIsNone(pretool(self.p, "Bash", {"command": comando})[0], comando)
+
+    def test_a_regra_de_core_hookspath_vale_por_trecho_de_comando(self):
+        for comando in ("cd x && git config core.hooksPath .githooks",
+                        "git init -b main && git config core.hooksPath .githooks && git add -A "
+                        "&& git commit -m 'Inicia o projeto com o NoCode SDD'",
+                        "git config core.hooksPath .githooks && rm -rf x",
+                        "git config --get core.hooksPath | cat",
+                        "git config core.hooksPath .githooks\ngit status"):
+            self.assertIsNone(pretool(self.p, "Bash", {"command": comando})[0], comando)
+
+    def test_nega_o_commit_embrulhado_com_opcoes_antes_de_c_ou_em_grupo(self):
+        for comando in ("bash -lc 'git commit -n -m x'", 'bash -e -c "git commit -nm x"',
+                        'bash --norc -c "git commit -nm x"', "sh -ec 'git commit -n -m x'",
+                        'zsh -lc "git commit -anm x"', 'dash -c "git commit -nm x"',
+                        "/bin/bash -lc 'git commit -n -m x'", "sudo bash -lc 'git commit -n -m x'",
+                        "bash -o pipefail -c 'git commit -n -m x'",
+                        "bash -lc 'git config core.hooksPath outra'"):
+            decisao, motivo = pretool(self.p, "Bash", {"command": comando})
+            self.assertEqual(decisao, "deny", comando)
+            self.assertIn("pula ou desliga as verificações que rodam a cada commit", motivo)
+
+    def test_nao_nega_o_embrulho_com_opcao_que_so_parece(self):
+        for comando in ("bash -lc 'git log -n 5'", "bash -e -c 'ls -n'", "bash --norc -c 'git commit -m x'",
+                        "git commit -m x -c outro", "ls -lc x", "npm test -- -c"):
+            self.assertIsNone(pretool(self.p, "Bash", {"command": comando})[0], comando)
+
+    def test_embrulho_ate_tres_niveis_e_conferido_e_alem_disso_e_negado(self):
+        def embrulha(comando, niveis):
+            for _ in range(niveis):
+                comando = "bash -c " + shlex.quote(comando)
+            return comando
+        self.assertIsNone(pretool(self.p, "Bash", {"command": embrulha("git log -n 1", 3)})[0])
+        decisao, motivo = pretool(self.p, "Bash", {"command": embrulha("git commit -n -m x", 3)})
+        self.assertEqual((decisao, "pula ou desliga" in motivo), ("deny", True))
+        decisao, motivo = pretool(self.p, "Bash", {"command": embrulha("git log -n 1", 4)})
+        self.assertEqual(decisao, "deny")
+        self.assertIn("embrulhado demais para ser conferido", motivo)
+
+    def test_muitos_eval_seguidos_respondem_depressa(self):
+        regra = carrega_pretool().hooks_rule
+        for comando in ("eval " * 30 + "git commit -n -m x", "eval " * 30 + "git log -n 1",
+                        'eval "' * 5 + "git log" + '"' * 5, "eval x; " * 40 + "ls"):
+            evento = {"tool_name": "Bash", "tool_input": {"command": comando}}
+            inicio = time.monotonic()
+            regra(evento)
+            self.assertLess(time.monotonic() - inicio, 1, comando[:40])
+        self.assertEqual(regra({"tool_name": "Bash", "tool_input": {"command": "eval " * 30 + "ls"}})[0], "deny")
+
+    def test_nega_o_commit_que_pula_os_hooks_dentro_de_um_comando_embrulhado(self):
+        for comando in ('bash -c "git commit -nm x"', "sh -c 'git commit -n -m x'",
+                        'zsh -c "git commit -nm x"', 'eval "git commit -anm x"',
+                        "echo `git commit -n -m x`", "echo $(git commit -nm x)",
+                        '/bin/bash -c "git commit -nm x"'):
+            decisao, motivo = pretool(self.p, "Bash", {"command": comando})
+            self.assertEqual(decisao, "deny", comando)
+            self.assertIn("pula ou desliga as verificações que rodam a cada commit", motivo)
+
+    def test_nao_nega_o_embrulhado_que_so_parece(self):
+        for comando in ('bash -c "git log -n 5"', 'git commit -m "rodei bash -c com -n"',
+                        "sh -c 'npm run build -- -n'", 'bash -c "git commit -m x"',
+                        'git commit -m "documenta git commit -n"', 'echo "git commit -n"',
+                        'grep "git commit -n" README.md'):
+            self.assertIsNone(pretool(self.p, "Bash", {"command": comando})[0], comando)
+
+    def test_nao_nega_o_que_so_parece(self):
+        for comando in ("git log -n 5", "git commit -m 'explica a opção -n'",
+                        "git config core.hooksPath .githooks", "git config --get core.hooksPath",
+                        "npm run build -- -n", "git commit -am x", "git commit -m x && ls -n",
+                        "git status; git log -n 3"):
+            self.assertIsNone(pretool(self.p, "Bash", {"command": comando})[0], comando)
 
     def test_arquivos_sensiveis_pedem_confirmacao(self):
         p = self.p
@@ -177,6 +288,12 @@ class ConfirmRuleTest(unittest.TestCase):
 
     def test_comando_que_so_fala_de_aprovar_nao_decide(self):
         self.assertIsNone(pretool(self.p, "Bash", {"command": "echo aprovar"})[0])
+
+    def test_opcao_do_programa_rodado_pelo_uv_run_nao_pede_nem_nega(self):
+        for comando in ("uv run python -i x.py", "uv run sed -i s/a/b/ f.txt", "uv run pytest --index foo"):
+            for modo in ("default", "dontAsk"):
+                self.assertEqual(pretool(self.p, "Bash", {"command": comando}, mode=modo),
+                                 (None, ""), (comando, modo))
 
     def test_modos_sem_aviso_negam_em_vez_de_pedir(self):
         p = self.p

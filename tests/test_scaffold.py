@@ -45,14 +45,17 @@ COPIADOS = {
     "scripts/checks/_profile.py": ("checks/_profile.py", False),
     "scripts/checks/_docs.py": ("checks/_docs.py", False),
     "scripts/checks/_runtime.py": ("checks/_runtime.py", False),
+    "scripts/checks/_packages.py": ("checks/_packages.py", False),
     "scripts/checks/questions.toml": ("checks/questions.toml", False),
     "scripts/checks/rules.toml": ("checks/rules.toml", False),
     **{f"scripts/checks/{n}": (f"checks/{n}", True)
-       for n in ("guard", "pretool", "stop", "start", "approve", "freeze", "archive", "verify", "profile")},
+       for n in ("guard", "pretool", "stop", "start", "approve", "freeze", "archive", "verify", "profile",
+                 "precommit")},
     ".github/workflows/secrets.yml": ("workflows/secrets.yml", False),
+    ".githooks/pre-commit": ("githooks/pre-commit", True),
 }
 # Cópia pura (classe `kit`) fora de scripts/checks/: destinos listados um a um.
-KIT_FORA_DE_CHECKS = {".github/workflows/secrets.yml"}
+KIT_FORA_DE_CHECKS = {".github/workflows/secrets.yml", ".githooks/pre-commit"}
 
 
 class ScaffoldTest(unittest.TestCase):
@@ -332,8 +335,11 @@ class ScaffoldTest(unittest.TestCase):
                 self.assertIn("$RUNNER_TEMP", linha, linha)
         self.assertIn('"$RUNNER_TEMP/gitleaks" git', texto)
 
-    def test_varredura_do_ci_nao_mostra_o_valor(self):
-        self.assertIn("--redact", self.secrets_yml())
+    def test_varredura_do_ci_nao_mostra_o_valor_e_diz_onde_esta_o_achado(self):
+        texto = self.secrets_yml()
+        linha = next(l for l in texto.splitlines() if 'gitleaks" git' in l)
+        for opcao in ("--redact", "-v", "--no-color"):
+            self.assertRegex(linha, rf"\s{opcao}(\s|$)", opcao)
 
     def test_recusa_destino_que_e_um_arquivo(self):
         self.dest.write_text("x", encoding="utf-8")
@@ -395,7 +401,7 @@ class ScaffoldTest(unittest.TestCase):
         fontes = [origem for origem, _, _, _ in install.KIT_FILES]
         existentes = {
             f.relative_to(KIT).as_posix()
-            for d in ("checks", "commands", "templates", "workflows") for f in (KIT / d).rglob("*")
+            for d in ("checks", "commands", "githooks", "templates", "workflows") for f in (KIT / d).rglob("*")
             if f.is_file() and "__pycache__" not in f.parts
         }
         self.assertEqual(len(fontes), len(set(fontes)))
@@ -477,6 +483,15 @@ class ScaffoldTest(unittest.TestCase):
         texto = (self.dest / "scripts/checks/protocol.md").read_text(encoding="utf-8")
         for trecho in ("docs/profile.toml", "scripts/checks/profile rules", "/nocode-sdd:profile"):
             self.assertIn(trecho, texto)
+
+    def test_protocolo_gerado_deixa_ligar_os_hooks_quando_o_guard_de_encerramento_pedir(self):
+        self.gera()
+        texto = (self.dest / "scripts/checks/protocol.md").read_text(encoding="utf-8")
+        linha = next(l for l in texto.splitlines() if "troque `core.hooksPath`" in l)
+        for trecho in ("guard de encerramento", "K-10", "git config core.hooksPath .githooks",
+                       "num comando só para isso", "dono"):
+            self.assertIn(trecho, linha)
+        self.assertLessEqual(len(texto.encode("utf-8")), 10000)
 
     def test_settings_json_liga_os_tres_guards(self):
         self.gera()

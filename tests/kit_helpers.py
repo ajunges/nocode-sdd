@@ -14,6 +14,9 @@ from xml.sax.saxutils import quoteattr
 _EMPTY_GIT_CONFIG = tempfile.NamedTemporaryFile(prefix="gitconfig-vazio-", delete=True)
 os.environ["GIT_CONFIG_GLOBAL"] = _EMPTY_GIT_CONFIG.name
 os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
+# O hook de commit soma o gitleaks quando ele existe na máquina; vazia, a variável o desliga,
+# e a suíte não depende do que está instalado. O teste do gitleaks define a sua.
+os.environ["NOCODE_SDD_GITLEAKS"] = ""
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "nocode-sdd"
@@ -51,11 +54,18 @@ def write_check(project, body):
     path.chmod(0o755)
 
 
-def make_project(tmp, branch="main", stage="rascunho", configured=True):
+def enable_hooks(project):
+    """Liga os hooks do projeto, como o `setup` faz: `core.hooksPath` aponta para `.githooks`."""
+    git(project, "config", "core.hooksPath", ".githooks")
+
+
+def make_project(tmp, branch="main", stage="rascunho", configured=True, hooks=False):
     """Cria um repositório com o kit instalado (e carimbado), tudo num commit, na branch pedida.
 
     Grava um perfil válido no `stage`. Com `configured`, tira a marca de "não configurado"
-    dos quatro comandos copiados, como a mudança de fundação fará.
+    dos quatro comandos copiados, como a mudança de fundação fará. Com `hooks`, liga os hooks de
+    git depois do commit inicial; por padrão ficam desligados, porque cada commit pelo hook custa
+    uma partida do `uv` e só os testes em que o hook é o objeto precisam dele.
     """
     project = Path(tmp).resolve() / "project"
     project.mkdir(parents=True)
@@ -83,6 +93,8 @@ def make_project(tmp, branch="main", stage="rascunho", configured=True):
     git(project, "commit", "-m", "Projeto de teste")
     if branch != "main":
         git(project, "checkout", "-b", branch)
+    if hooks:
+        enable_hooks(project)
     return project
 
 
@@ -314,6 +326,7 @@ def init_git(path):
     git(path, "config", "user.email", "teste@example.invalid")
     git(path, "add", "-A")
     git(path, "commit", "-m", "Projeto gerado")
+    enable_hooks(path)
 
 
 PROFILE_ANSWERS = {

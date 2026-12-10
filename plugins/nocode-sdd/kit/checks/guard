@@ -6,6 +6,7 @@
 # Saída do script 0 ou 2: repassada (no `stop`, só 0). Qualquer outra, script ou uv ausente: o guard de
 # encerramento (`stop`) só avisa e sai com 0; os demais bloqueiam (saída 2).
 # O guard de início de sessão (`start`) nunca bloqueia e nunca fala: sai sempre com 0 e sem texto.
+# O guard do hook de commit (`precommit`) bloqueia o commit (saída 2) quando o `uv` falta ou o script quebra.
 
 name=$1
 dir=$(dirname "$0")

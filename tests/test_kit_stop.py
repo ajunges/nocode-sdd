@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from kit_helpers import add_worktree, make_project, stop_hook, write_check  # noqa: E402
+from kit_helpers import add_worktree, git, make_project, stop_hook, write_check  # noqa: E402
 
 PRIMEIRA_FRASE = "scripts/check falhou. Corrija antes de encerrar."
 
@@ -18,10 +18,73 @@ class StopTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name).resolve()
-        self.p = make_project(self.tmp)
+        self.p = make_project(self.tmp, hooks=True)
 
     def test_check_verde_deixa_encerrar(self):
         write_check(self.p, "exit 0")
+        r = stop_hook(self.p)
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(r.stdout.strip(), "")
+
+    def test_stop_bloqueia_com_hooks_desligados_e_o_check_roda_de_qualquer_forma(self):
+        write_check(self.p, "touch rodou.txt\nexit 0")
+        git(self.p, "config", "--unset", "core.hooksPath")
+        r = stop_hook(self.p)
+        self.assertEqual(r.returncode, 0)
+        saida = json.loads(r.stdout)
+        self.assertEqual(saida["decision"], "block")
+        self.assertIn("K-10", saida["reason"])
+        self.assertIn("`git config core.hooksPath .githooks`", saida["reason"])
+        self.assertIn("sozinho", saida["reason"])
+        self.assertNotIn(PRIMEIRA_FRASE, saida["reason"])
+        self.assertTrue((self.p / "rodou.txt").exists())
+
+    def test_stop_com_hooks_desligados_e_check_vermelho_junta_os_dois_motivos(self):
+        write_check(self.p, 'echo "teste X falhou"; exit 1')
+        git(self.p, "config", "--unset", "core.hooksPath")
+        r = stop_hook(self.p)
+        self.assertEqual(r.stdout.count('"decision"'), 1)  # um bloqueio só
+        saida = json.loads(r.stdout)
+        self.assertEqual(saida["decision"], "block")
+        self.assertIn("K-10", saida["reason"])
+        self.assertIn(PRIMEIRA_FRASE, saida["reason"])
+        self.assertIn("teste X falhou", saida["reason"])
+        self.assertLess(saida["reason"].index("K-10"), saida["reason"].index(PRIMEIRA_FRASE))
+
+    def test_stop_com_hookspath_em_outro_lugar_avisa_a_pessoa_e_nao_bloqueia(self):
+        write_check(self.p, "touch rodou.txt\nexit 0")
+        git(self.p, "config", "core.hooksPath", "outra")
+        r = stop_hook(self.p)
+        self.assertEqual(r.returncode, 0)
+        saida = json.loads(r.stdout)
+        self.assertNotIn("decision", saida)
+        self.assertEqual(
+            saida["systemMessage"],
+            "As verificações de commit deste projeto estão desligadas: o git está apontando para "
+            "outra. Peça ao agente para investigar que ferramenta configurou isso.")
+        self.assertTrue((self.p / "rodou.txt").exists())
+
+    def test_stop_com_hookspath_em_outro_lugar_e_check_vermelho_bloqueia_so_pelo_check(self):
+        write_check(self.p, 'echo "teste X falhou"; exit 1')
+        git(self.p, "config", "core.hooksPath", "outra")
+        saida = json.loads(stop_hook(self.p).stdout)
+        self.assertEqual(saida["decision"], "block")
+        self.assertTrue(saida["reason"].startswith(PRIMEIRA_FRASE + "\n"))
+        self.assertNotIn("K-10", saida["reason"])
+        self.assertIn("outra", saida["systemMessage"])
+
+    def test_stop_com_hooks_desligados_e_check_que_passa_do_limite_bloqueia_e_avisa(self):
+        write_check(self.p, "sleep 30")
+        git(self.p, "config", "--unset", "core.hooksPath")
+        saida = json.loads(stop_hook(self.p, env={"NOCODE_SDD_CHECK_TIMEOUT": "1"}).stdout)
+        self.assertEqual(saida["decision"], "block")
+        self.assertIn("K-10", saida["reason"])
+        self.assertTrue(saida["systemMessage"].startswith("scripts/check não terminou em 1 segundo;"))
+
+    def test_projeto_sem_githooks_nao_e_cobrado(self):
+        write_check(self.p, "exit 0")
+        git(self.p, "config", "--unset", "core.hooksPath")
+        (self.p / ".githooks" / "pre-commit").unlink()
         r = stop_hook(self.p)
         self.assertEqual(r.returncode, 0)
         self.assertEqual(r.stdout.strip(), "")

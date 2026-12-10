@@ -62,7 +62,7 @@ Saída 0: apague o arquivo temporário num comando só para isso, sem juntar com
 
 ## 5. Guardar o ponto de partida
 
-Rode `git init -b main`, `git add -A` e `git commit -m "Inicia o projeto com o NoCode SDD"`.
+Rode `git init -b main`, `git config core.hooksPath .githooks` (liga as verificações que rodam a cada commit; rode-o num comando só para isso, sem juntar com outro), `git add -A` e `git commit -m "Inicia o projeto com o NoCode SDD"`.
 
 - O commit falhou porque o git não sabe quem é a pessoa (a mensagem pede `user.name` e `user.email`): pergunte o nome e o e-mail dela, configure só neste projeto com `git config user.name "<nome>"` e `git config user.email "<e-mail>"`, e repita o commit.
 - Qualquer outra falha: explique em palavras simples e pare, dizendo que digitar `/nocode-sdd:setup` de novo nesta pasta retoma daqui.

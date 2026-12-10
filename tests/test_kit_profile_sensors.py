@@ -125,7 +125,7 @@ class SensorsTest(unittest.TestCase):
         self.assertIn(K09, r.stderr)
 
     def test_guard_de_encerramento_bloqueia_com_a_frase_do_perfil_invalido(self):
-        p = make_project(self.tmp)
+        p = make_project(self.tmp, hooks=True)
         (p / "docs/profile.toml").write_text('estagio = 3\n', encoding="utf-8")
         bloqueio = json.loads(stop_hook(p).stdout)
         self.assertEqual(bloqueio["decision"], "block")
@@ -133,7 +133,7 @@ class SensorsTest(unittest.TestCase):
         self.assertNotIn("Traceback", bloqueio["reason"])
 
     def test_guard_le_o_estagio_da_copia_em_que_a_sessao_esta(self):
-        p = make_project(self.tmp, configured=False)
+        p = make_project(self.tmp, configured=False, hooks=True)
         copia = add_worktree(p, "change/0001-exemplo")
         write_profile(copia, estagio="piloto")
         bloqueio = json.loads(stop_hook(p, cwd=copia).stdout)
