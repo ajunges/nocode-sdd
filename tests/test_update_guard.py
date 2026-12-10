@@ -136,12 +136,112 @@ class UpdateGuardTest(unittest.TestCase):
         self.assertEqual(resposta["permissionDecision"], "deny")
         self.assertEqual(resposta["permissionDecisionReason"], frase)
 
-    def test_kit_update_de_outro_caminho_e_texto_que_so_cita_nao_sao_decididos(self):
-        for comando in ("/outro/lugar/kit-update apply --dest .", "./kit-update apply",
-                        "echo kit-update apply", "git commit -m 'explica o kit-update apply'",
-                        "grep -rn kit-update apply docs", "kit-update apply"):
+    def test_kit_update_de_outro_caminho_existente_e_texto_sem_apply_nao_sao_decididos(self):
+        outro = self.tmp / "outro" / "kit-update"
+        outro.parent.mkdir()
+        outro.write_text("#!/bin/sh\n", encoding="utf-8")
+        for comando in (f"{outro} apply --dest .", f"'{outro}' apply", "./outro/kit-update apply --dest .",
+                        "echo kit-update", "git commit -m 'explica o kit-update'",
+                        "grep -rn kit-update docs", f"{self.kit_update()} plan --dest .",
+                        f"{self.kit_update()} --dest . plan", "git status"):
             with self.subTest(comando=comando):
                 self.assertIsNone(self.decisao(comando))
+
+    def test_apply_em_qualquer_posicao_depois_do_kit_update(self):
+        caminho = self.kit_update()
+        for comando in (f"{caminho} --dest . apply", f"{caminho} --dest=. apply", f"{caminho} -h apply",
+                        f"{caminho}\t--dest\t.\tapply", f"{caminho}   apply   --dest   .",
+                        f"{caminho} --dest . apply --dest .", f"'{caminho}' \"apply\" --dest .",
+                        f'"{caminho}" apply'):
+            with self.subTest(comando=comando):
+                self.assertEqual(self.decisao(comando)["permissionDecision"], "ask")
+        # Fora da forma canonica (outro comando na linha, modo sem aviso), a mesma regra do apply.
+        resposta = self.decisao(f"{caminho} --dest . apply && git push")
+        self.assertEqual(resposta["permissionDecision"], "deny")
+        self.assertIn("roda sozinho", resposta["permissionDecisionReason"])
+        resposta = self.decisao(f"{caminho} --dest=. apply", "bypassPermissions")
+        self.assertEqual(resposta["permissionDecision"], "deny")
+
+    def test_formas_que_o_guard_nao_resolve_nunca_saem_sem_resposta(self):
+        caminho = self.kit_update()
+        pasta = str(Path(caminho).parent)
+        # (comando, decisao esperada): nega, ou pede a confirmacao quando o shlex resolve a forma canonica.
+        casos = [
+            (f"cd {pasta} && ./kit-update apply --dest .", "deny"),
+            (f"cd {pasta} ; ./kit-update apply --dest .", "deny"),
+            ("kit-update apply --dest .", "deny"),
+            ("./kit-update apply --dest .", "deny"),
+            ("$CLAUDE_PLUGIN_ROOT/scripts/kit-update apply --dest .", "deny"),
+            ("${X}/kit-update apply", "deny"),
+            ("kit-update${IFS}apply", "deny"),
+            (f"`echo {caminho}` apply", "deny"),
+            (f"({caminho} apply --dest .)", "deny"),
+            (f"{{ {caminho} apply --dest .; }}", "deny"),
+            (f"{caminho} \\\napply --dest .", "deny"),
+            (f"'{caminho}' \"apply\"", "ask"),
+            (f"\"{caminho}\" 'apply' --dest .", "ask"),
+            (f"{caminho} a\\pply", "deny"),
+            (f"\\{caminho} apply", "deny"),
+            (f"{caminho} app\"\"ly", "ask"),
+            (f"env {caminho} apply", "deny"),
+            (f"env X=1 {caminho} apply", "deny"),
+            (f"X=1 {caminho} apply", "deny"),
+            (f"command {caminho} apply", "deny"),
+            (f"exec {caminho} apply", "deny"),
+            (f"nohup {caminho} apply", "deny"),
+            (f"time {caminho} apply", "deny"),
+            (f"xargs {caminho} apply", "deny"),
+            (f"echo . | xargs -I{{}} {caminho} apply --dest {{}}", "deny"),
+            (f"sh -c '{caminho} apply --dest .'", "deny"),
+            (f'bash -lc "{caminho} apply --dest ."', "deny"),
+            (f"eval '{caminho} apply'", "deny"),
+            (f"eval {caminho} apply", "deny"),
+            (f"V={caminho}; $V apply", "deny"),
+            (f"true; {caminho} apply", "deny"),
+            (f"true && {caminho} apply", "deny"),
+            (f"{caminho} apply; true", "deny"),
+            (f"{caminho} apply || true", "deny"),
+            (f"sh <<EOF\n{caminho} apply\nEOF", "deny"),
+            (f"cat <<EOF | sh\n{caminho} apply\nEOF", "deny"),
+            (f"{caminho} apply 2>&1", "deny"),
+            (f"git commit -m 'roda o kit-update apply'", "deny"),
+            (f"grep apply {caminho}", "deny"),
+            (f"kit-update apply 'sem fechar", "deny"),
+            (f"! {caminho} apply", "deny"),
+            (f"{caminho} apply --dest . #", "ask"),
+            (f"{caminho} ap''ply", "ask"),
+            (f"{caminho} {{apply,x}}", "ask"),
+            (f"{caminho} --dest . $(echo apply)", "deny"),
+        ]
+        for comando, esperado in casos:
+            with self.subTest(comando=comando):
+                resposta = self.decisao(comando)
+                self.assertIsNotNone(resposta, "saiu sem resposta")
+                self.assertEqual(resposta["permissionDecision"], esperado)
+                if esperado == "deny":
+                    razao = resposta["permissionDecisionReason"]
+                    self.assertTrue("roda sozinho" in razao, razao)
+
+    def test_relativo_que_resolve_para_este_kit_update_pede_a_confirmacao(self):
+        # `./kit-update apply` sozinho na linha, com o cwd na pasta dos scripts: e este arquivo.
+        evento = json.loads(self.evento("./kit-update apply --dest ."))
+        evento["cwd"] = str(PLUGIN / "scripts")
+        self.assertEqual(self.roda(json.dumps(evento))[1]["permissionDecision"], "ask")
+
+    def test_denegacao_por_citacao_mostra_a_forma_aceita(self):
+        razao = self.decisao("git commit -m 'kit-update apply'")["permissionDecisionReason"]
+        self.assertIn("kit-update apply --dest", razao)
+        self.assertIn("chamado direto", razao)
+
+    def test_so_chama_o_guard_com_kit_update_e_apply_no_texto(self):
+        ambiente = self.sem_uv()
+        for comando in ("git commit -m kit-update", "grep -rn kit-update docs", f"{self.kit_update()} plan",
+                        "echo apply", "git status"):
+            with self.subTest(comando=comando):
+                processo, resposta = self.roda(self.evento(comando), env=ambiente)
+                self.assertEqual(processo.stdout, "")
+                self.assertEqual(processo.stderr, "")
+                self.assertIsNone(resposta)
 
     def test_sem_uv_o_apply_e_negado_com_a_instrucao(self):
         processo, resposta = self.roda(
@@ -149,6 +249,24 @@ class UpdateGuardTest(unittest.TestCase):
         self.assertEqual(resposta["permissionDecision"], "deny")
         self.assertIn("uv", resposta["permissionDecisionReason"])
         self.assertIn("https://docs.astral.sh/uv/", resposta["permissionDecisionReason"])
+
+    def test_guard_que_nao_inicia_nega_com_a_frase_de_verificacao(self):
+        copia = self.tmp / "copia" / "nocode-sdd"
+        shutil.copytree(PLUGIN, copia, ignore=shutil.ignore_patterns("__pycache__"))
+        sem_permissao = self.tmp / "sem-permissao" / "nocode-sdd"
+        shutil.copytree(copia, sem_permissao)
+        (sem_permissao / "scripts" / "update-guard").chmod(0o644)
+        comando = f"{self.kit_update()} apply --dest ."
+        casos = (("raiz vazia", PLUGIN, {"CLAUDE_PLUGIN_ROOT": ""}),
+                 ("guard sem permissao", sem_permissao, {}))
+        for nome, root, env in casos:
+            with self.subTest(caso=nome):
+                resposta = self.roda(self.evento(comando), root=root, env=env)[1]
+                self.assertEqual(resposta["permissionDecision"], "deny")
+                razao = resposta["permissionDecisionReason"]
+                self.assertIn("Não foi possível verificar o comando que aplica a atualização", razao)
+                self.assertIn("ele não rodou", razao)
+                self.assertNotIn("não foi encontrado", razao)
 
     def test_evento_invalido_que_cita_o_apply_e_negado_sem_traceback(self):
         caminho = self.kit_update()
