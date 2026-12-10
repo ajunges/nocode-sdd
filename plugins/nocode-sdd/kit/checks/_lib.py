@@ -102,13 +102,18 @@ def detached_git(root, *args):
     )
 
 
-def fetch_main(root, seconds):
+def fetch_main(root, seconds, extra=()):
     """`git fetch origin refs/heads/main` em `root`, mudo e com limite de tempo; True se deu certo.
+
+    `extra` são argumentos a mais para o `git fetch`: opções vão antes de `origin`, e o que vem
+    depois do `refs/heads/main` (refspecs) o acompanha. O `start` chama sem `extra`.
 
     Passado o limite, pede ao git que pare (para ele desfazer o que deixou pela metade) e, se
     ele não para, mata o grupo de processos dele. Nunca pede senha nem abre janela.
     """
-    process = detached_git(root, "fetch", "--quiet", "origin", "refs/heads/main")
+    options = [arg for arg in extra if arg.startswith("-")]
+    refspecs = [arg for arg in extra if not arg.startswith("-")]
+    process = detached_git(root, "fetch", "--quiet", *options, "origin", "refs/heads/main", *refspecs)
     try:
         return process.wait(timeout=seconds) == 0
     except subprocess.TimeoutExpired:
@@ -500,7 +505,25 @@ def instructions_loaded(root, session_id):
         return None
     name = PROTOCOL if (Path(root) / PROTOCOL).is_file() else "AGENTS.md"
     wanted = {copy / name for copy in worktree_roots(root) + [_resolved(root)]}
-    return any(_resolved(line) in wanted for line in lines if line)
+    identities = {identity for identity in map(_identity, wanted) if identity}
+    return any(_is_wanted(line, wanted, identities) for line in lines if line)
+
+
+def _identity(path):
+    """(dispositivo, inode) do arquivo, ou None se ele não pode ser examinado."""
+    try:
+        info = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    return info.st_dev, info.st_ino
+
+
+def _is_wanted(line, wanted, identities):
+    """Compara pelo arquivo (o macOS não normaliza maiúsculas no caminho); sem `stat`, pelo caminho resolvido."""
+    identity = _identity(line)
+    if identity:
+        return identity in identities
+    return _resolved(line) in wanted
 
 
 def _resolved(path):

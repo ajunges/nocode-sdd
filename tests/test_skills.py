@@ -920,6 +920,14 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("0.2.12", passo2)
         self.assertIn("não como texto", passo2)
 
+    def test_status_diz_o_que_as_verificacoes_cobrem_e_o_que_sao_avisos(self):
+        passo3 = self.passos_do_status()[3]
+        self.assertIn("não rodam os comandos do projeto", passo3)
+        self.assertIn("os testes não foram rodados pelo status", passo3)
+        self.assertIn("não quer dizer que os testes passam", passo3)
+        self.assertIn("começam por `AVISO:`", passo3)
+        self.assertIn("não reprovam", passo3)
+
     def test_status_trata_erro_de_uso_e_nao_cita_sem_rede(self):
         passo1 = self.passos_do_status()[1]
         self.assertIn("saída 2", passo1)

@@ -14,15 +14,18 @@ Imprime blocos de título fixo, separados por linha em branco: Projeto, Pasta pr
 nesta cópia, Mudanças em andamento, Verificações agora, Adiamentos e Próximo passo. Saída 0 com o
 relato; 1, numa linha, fora de um projeto NoCode SDD; 2 em uso errado.
 
-Só lê. A única escrita é a consulta ao remoto (`git fetch` da `main`): não muda a pasta, a branch, o
-índice nem a configuração; baixa objetos e atualiza a referência `origin/main`. Tem limite de tempo
+Só lê. A única escrita é a consulta ao remoto (`git fetch` da `main` e das branches `change/*`): não
+muda a pasta, a branch, o índice nem a configuração; baixa objetos, atualiza a referência `origin/main`
+e as `origin/change/*` e remove as `origin/change/*` que não existem mais no remoto. Tem limite de tempo
 (`NOCODE_SDD_STATUS_TIMEOUT`, 15 segundos) e é dispensável por `--sem-rede`. Nunca roda os comandos
 do projeto (test, lint, build): das verificações, só as estáticas do `verify`, sem o modo
 `--entrega`. `--sessao` diz de qual sessão ler o registro das instruções carregadas (K-01).
 """
 import os
 import re
+import subprocess
 import sys
+import unicodedata
 from datetime import date, datetime
 from pathlib import Path
 
@@ -43,8 +46,10 @@ HOOKS_ON = "git config core.hooksPath .githooks"
 GITLEAKS_NOTE = ("A varredura antes do commit fica só com os formatos do kit. Para instalar o gitleaks: "
                  "`brew install gitleaks` (macOS) ou o guia em https://github.com/gitleaks/gitleaks.")
 CHANGE_BRANCH = re.compile(r"^change/(\d{4}-[a-z0-9][a-z0-9-]*)$")
-OTHER_BRANCHES = (("profile/", "mudança de perfil em andamento"), ("update/", "atualização do kit em andamento"))
+OTHER_BRANCHES = (("profile/", "mudança de perfil em andamento"), ("kit/", "atualização do kit em andamento"))
 DELIVERIES = {"github": "pelo GitHub", "local": "só neste computador"}
+FETCH_EXTRA = ("--prune", "+refs/heads/change/*:refs/remotes/origin/change/*")
+MAX_TEXT = 80
 
 
 def timeout_seconds():
@@ -57,6 +62,41 @@ def timeout_seconds():
 
 def plural(count, one, many):
     return f"{count} {one if count == 1 else many}"
+
+
+def plain(text, limit=MAX_TEXT):
+    """Texto vindo de fora, sem caracteres de controle (quebra de linha inclusive) e com no máximo `limit` caracteres."""
+    text = "".join(" " if unicodedata.category(char) in ("Cc", "Zl", "Zp") else char for char in str(text))
+    return text if limit is None or len(text) <= limit else text[:limit - 1] + "…"
+
+
+def git_bytes(folder, *args):
+    """Saída crua do git em `folder` (para `-z`, sem cortar espaços), ou None se falhar."""
+    try:
+        result = subprocess.run(["git", "-C", str(folder), *args], capture_output=True,
+                                env=lib.git_env(), stdin=subprocess.DEVNULL)
+    except OSError:
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def pending_entries(folder):
+    """Alterações pendentes: uma tupla de caminhos por entrada (a renomeação traz os dois); None se o git falha."""
+    raw = git_bytes(folder, "--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all")
+    if raw is None:
+        return None
+    fields = [os.fsdecode(field) for field in raw.split(b"\0")]
+    entries = []
+    while fields:
+        field = fields.pop(0)
+        if len(field) < 4:
+            continue
+        paths = [field[3:]]
+        if field[0] in "RC" or field[1] in "RC":
+            paths.extend(fields[:1])
+            del fields[:1]
+        entries.append(tuple(paths))
+    return entries
 
 
 def parse(args):
@@ -93,6 +133,7 @@ def project_block(root, today, facts):
     except kit.KitError:
         facts["kit_ok"] = False
         state = "sem carimbo" if not (root / kit.STAMP).is_file() else "carimbo ilegível"
+        facts["kit_state"] = state
         lines.append(f"- Kit: {state}; rode `{UPDATE}`")
     else:
         found = kit.problems(root)
@@ -117,7 +158,7 @@ def fetch_note(main, offline):
         return "não consultei o GitHub agora (pedido --sem-rede)"
     seconds = timeout_seconds()
     try:
-        done = lib.fetch_main(main, seconds)
+        done = lib.fetch_main(main, seconds, FETCH_EXTRA)
     except OSError:
         done = False
     if done:
@@ -131,54 +172,79 @@ def main_block(root, offline, facts):
     if main is None:
         return lines + ["- Não consegui achar a pasta principal pelo git."]
     branch = lib.git_output(main, "symbolic-ref", "-q", "--short", "HEAD")
-    lines.append(f"- Branch em que está: {branch or 'nenhuma (HEAD solto)'}")
+    shown = plain(branch) if branch else "nenhuma (HEAD solto)"
+    lines.append(f"- Branch em que está: {shown}")
     if lib.git_output(main, "remote", "get-url", "origin") is None:
         return lines + ["- A main fica sem repositório remoto: não há com o que comparar."]
     note = fetch_note(main, offline)
-    counts = lib.git_output(main, "rev-list", "--left-right", "--count", "refs/heads/main...refs/remotes/origin/main")
+    behind = lib.git_output(main, "rev-list", "--count", "--first-parent", "refs/heads/main..refs/remotes/origin/main")
+    ahead = lib.git_output(main, "rev-list", "--count", "refs/remotes/origin/main..refs/heads/main")
     if note:
         lines.append(f"- Atenção: {note}; comparei com o que a pasta já tinha.")
     try:
-        ahead, behind = (int(n) for n in (counts or "").split())
-    except ValueError:
+        ahead, behind = int(ahead), int(behind)
+    except (TypeError, ValueError):
         return lines + ["- Não consegui comparar a main com a origin/main: falta uma das duas cópias."]
     if not (ahead or behind):
-        return lines + ["- A main está em dia com o GitHub."]
+        return lines + ["- A main estava em dia com o GitHub na última consulta." if note
+                        else "- A main está em dia com o GitHub."]
     states = []
     if behind:
         states.append(f"está {plural(behind, 'entrega', 'entregas')} atrás do GitHub")
     if ahead:
         states.append(f"tem {plural(ahead, 'commit que não está', 'commits que não estão')} no GitHub")
     lines.append(f"- A main desta pasta {' e '.join(states)}.")
+    facts["ahead"] = ahead
     if behind:
-        reasons = []
+        reasons, blockers = [], set()
         if branch is None:
             reasons.append("a pasta principal não está em nenhuma branch")
+            blockers.add("detached")
         elif branch != "main":
-            reasons.append(f"a pasta está em outra branch ({branch})")
+            reasons.append(f"a pasta está em outra branch ({shown})")
+            blockers.add("other_branch")
         if ahead:
             reasons.append("a main tem commits próprios")
-        dirty = len((lib.git_output(main, "--no-optional-locks", "status", "--porcelain") or "").splitlines())
-        if dirty:
-            reasons.append(f"há {plural(dirty, 'alteração pendente', 'alterações pendentes')}")
+            blockers.add("own_commits")
+        reason = pending_reason(main)
+        if reason:
+            reasons.append(reason)
+            blockers.add("dirty")
         facts["behind"] = behind
-        facts["behind_reasons"] = reasons
+        facts["behind_blockers"] = blockers
+        facts["main_branch"] = branch
         lines.append("- Motivo: " + ("; ".join(reasons) if reasons else
                                      "nada que se veja impede; o início de uma sessão nova nesta pasta avança a main")
                      + ".")
     return lines
 
 
+def pending_reason(main):
+    """Frase das alterações pendentes que a entrega também muda (e que impedem o avanço da main); None se não há."""
+    entries = pending_entries(main)
+    if not entries:
+        return None
+    raw = git_bytes(main, "diff", "--name-only", "-z", "refs/heads/main", "refs/remotes/origin/main")
+    if raw is None:
+        return (f"há {plural(len(entries), 'alteração pendente', 'alterações pendentes')}, "
+                f"{'que pode impedir' if len(entries) == 1 else 'que podem impedir'}")
+    delivered = {os.fsdecode(path) for path in raw.split(b"\0") if path}
+    count = sum(1 for paths in entries if delivered.intersection(paths))
+    if not count:
+        return None
+    return f"há {plural(count, 'alteração pendente', 'alterações pendentes')} em arquivos que a entrega muda"
+
+
 # --- Proteções ---
 
-def hooks_line(root):
-    state = lib.hooks_state(root)
+def hooks_line(state):
     if state == "ligados":
         return "- Hooks de git: ligados."
     if state == "desligados":
-        return f"- Hooks de git: desligados. Para ligar: `{HOOKS_ON}`."
+        return ("- Hooks de git: desligados. O início de uma sessão nova liga os hooks; "
+                f"se continuarem desligados, o comando é `{HOOKS_ON}`.")
     if state.startswith("outro:"):
-        return (f"- Hooks de git: o git aponta para {state.removeprefix('outro:')}; "
+        return (f"- Hooks de git: o git aponta para {plain(state.removeprefix('outro:'))}; "
                 "as verificações de commit estão desligadas.")
     return "- Hooks de git: este projeto ainda não tem os hooks (chegam com a atualização do kit)."
 
@@ -223,8 +289,9 @@ def gitleaks_line():
     return f"- Gitleaks na máquina: {state}. {GITLEAKS_NOTE}"
 
 
-def protections_block(root, session):
-    return ["Proteções nesta cópia", hooks_line(root), *wiring_lines(root), agents_line(root),
+def protections_block(root, session, facts):
+    facts["hooks"] = lib.hooks_state(root)
+    return ["Proteções nesta cópia", hooks_line(facts["hooks"]), *wiring_lines(root), agents_line(root),
             protocol_line(root, session), gitleaks_line()]
 
 
@@ -322,13 +389,13 @@ def changes_block(root, facts):
                 point = change_point(lambda: records_in_branch(main, f"refs/heads/{branch}", change_id),
                                      change_id in delivered)
                 place = f"{where(path)}, que não está mais no disco"
-            entries.append(f"- {change_id} (branch {branch}, {place}): {point}")
+            entries.append(f"- {change_id} (branch {plain(branch)}, {place}): {point}")
             if change_id not in delivered:
                 active.append(change_id)
         else:
             for prefix, text in OTHER_BRANCHES:
                 if (branch or "").startswith(prefix):
-                    entries.append(f"- {branch} ({where(path)}): {text}")
+                    entries.append(f"- {plain(branch)} ({where(path)}): {text}")
     refs = (lib.git_output(main, "for-each-ref", "--format=%(refname)", "refs/heads/change",
                            "refs/remotes/origin/change") or "").splitlines()
     branches = {}
@@ -340,7 +407,7 @@ def changes_block(root, facts):
             continue
         change_id = match.group(1)
         point = change_point(lambda: records_in_branch(main, ref, change_id), False)
-        entries.append(f"- {change_id} (branch {branch}, sem cópia isolada): {point}")
+        entries.append(f"- {change_id} (branch {plain(branch)}, sem cópia isolada): {point}")
         active.append(change_id)
     facts["active_changes"] = active
     return lines + (entries or ["- nenhuma"])
@@ -355,7 +422,7 @@ def checks_block(root, facts):
     warnings = [w.replace("não foi encontrado nesta máquina", "não foi encontrado nesta sessão") for w in warnings]
     facts["problems"] = problems
     items = problems + warnings
-    return lines + ([f"- {item}" for item in items] or ["- tudo confere"])
+    return lines + ([f"- {plain(item, None)}" for item in items] or ["- tudo confere"])
 
 
 def deferrals_block(today, facts):
@@ -367,38 +434,61 @@ def deferrals_block(today, facts):
         expiry = item.get("vence_em") if isinstance(item, dict) else None
         if not (isinstance(item, dict) and isinstance(item.get("regra"), str)):
             continue
+        rule = plain(item["regra"])
         if isinstance(expiry, date) and not isinstance(expiry, datetime):  # só data pura conta
-            found.append(f"- {item['regra']}: {'venceu' if expiry < today else 'vence'} em {expiry.isoformat()}")
+            found.append(f"- {rule}: {'venceu' if expiry < today else 'vence'} em {expiry.isoformat()}")
         else:
-            found.append(f"- {item['regra']}: a data de vencimento não pôde ser lida")
+            found.append(f"- {rule}: a data de vencimento não pôde ser lida")
     return lines + (found or ["- nenhum"])
 
 
 def next_step(facts):
+    broken = [title for title in ("Projeto", "Pasta principal", "Mudanças em andamento", "Verificações agora")
+              if title in facts.get("broken", ())]
+    if broken:
+        names = broken[0] if len(broken) == 1 else f"{', '.join(broken[:-1])} e {broken[-1]}"
+        return f"Não sei o próximo passo: não consegui ler {names}."
     if "kit_ok" not in facts:
         return "Não sei se o kit confere: não consegui ler a situação do kit (veja o bloco Projeto)."
     if not facts["kit_ok"]:
-        return f"Rode `{UPDATE}`: o kit do projeto não está como o carimbo registra."
+        why = {"sem carimbo": "o projeto está sem o carimbo do kit",
+               "carimbo ilegível": "o carimbo do kit está ilegível"}.get(
+            facts.get("kit_state"), "o kit do projeto não está como o carimbo registra")
+        return f"Rode `{UPDATE}`: {why}."
     if facts.get("problems"):
         return (f"Corrija o que a verificação aponta em Verificações agora "
                 f"({plural(len(facts['problems']), 'problema', 'problemas')}).")
+    if facts.get("hooks") == "desligados":
+        return ("Abra uma sessão nova na pasta do projeto: as verificações de commit estão desligadas "
+                "e o início da sessão as liga.")
+    active = facts.get("active_changes") or []
     if facts.get("behind"):
-        reasons = "; ".join(facts["behind_reasons"]) or "nada que se veja impede"
-        return ("Atualize a pasta principal, que está atrás do GitHub "
-                f"({reasons}); uma sessão nova na pasta principal avança a main quando nada a impede.")
-    if facts.get("active_changes"):
-        return f"Continue a mudança {', '.join(facts['active_changes'])} pelo `{CHANGE}`."
+        blockers = facts.get("behind_blockers", set())
+        on_active_change = (blockers == {"other_branch"}
+                            and CHANGE_BRANCH.match(facts.get("main_branch") or "")
+                            and CHANGE_BRANCH.match(facts["main_branch"]).group(1) in active)
+        if not blockers:
+            return "Abra uma sessão nova na pasta principal: o início dela traz as entregas que faltam."
+        if not on_active_change:
+            return ("A pasta principal está atrás do GitHub e não avança sozinha (veja Pasta principal). "
+                    "Peça ao agente, numa sessão na pasta principal, que resolva isso antes da próxima mudança.")
+    if active:
+        return f"Continue a mudança {', '.join(active)} pelo `{CHANGE}`."
+    if facts.get("ahead"):
+        return ("A main desta pasta tem commits que não foram para o GitHub (veja Pasta principal). "
+                "Peça ao agente que confira isso antes da próxima mudança.")
     if facts.get("unconfigured"):
         return (f"Configure os comandos do projeto ({', '.join(facts['unconfigured'])}) na mudança de fundação, "
                 f"pelo `{CHANGE}`.")
     return f"Peça a próxima mudança pelo `{CHANGE}`."
 
 
-def safe(title, build):
+def safe(title, build, facts):
     """Linhas do bloco; um bloco que quebra vira uma frase, sem derrubar o relato."""
     try:
         return build()
     except Exception as error:  # noqa: BLE001 - o relato não pode terminar em traceback
+        facts.setdefault("broken", []).append(title)
         return [title, f"- Não consegui montar este bloco: {type(error).__name__}: {error}"]
 
 
@@ -420,12 +510,12 @@ def main(args):
         return 1
     today, facts = date.today(), {}
     blocks = [
-        safe("Projeto", lambda: project_block(root, today, facts)),
-        safe("Pasta principal", lambda: main_block(root, offline, facts)),
-        safe("Proteções nesta cópia", lambda: protections_block(root, session)),
-        safe("Mudanças em andamento", lambda: changes_block(root, facts)),
-        safe("Verificações agora", lambda: checks_block(root, facts)),
-        safe("Adiamentos", lambda: deferrals_block(today, facts)),
+        safe("Projeto", lambda: project_block(root, today, facts), facts),
+        safe("Pasta principal", lambda: main_block(root, offline, facts), facts),
+        safe("Proteções nesta cópia", lambda: protections_block(root, session, facts), facts),
+        safe("Mudanças em andamento", lambda: changes_block(root, facts), facts),
+        safe("Verificações agora", lambda: checks_block(root, facts), facts),
+        safe("Adiamentos", lambda: deferrals_block(today, facts), facts),
     ]
     blocks.append(["Próximo passo", f"- {next_step(facts)}"])
     print("\n\n".join("\n".join(block) for block in blocks))

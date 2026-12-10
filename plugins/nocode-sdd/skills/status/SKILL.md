@@ -37,4 +37,6 @@ Conte à pessoa, nesta ordem:
 3. A situação: o estágio do projeto, as mudanças em andamento (cada uma com o ponto em que está) e os adiamentos, com as datas em que vencem.
 4. O próximo passo, que é o do script.
 
+Sobre as verificações: o bloco Verificações agora cobre só as verificações que não rodam os comandos do projeto (os testes não foram rodados pelo status, então "tudo confere" não quer dizer que os testes passam). As linhas que começam por `AVISO:` são avisos que não reprovam; as outras reprovam.
+
 Não invente o que o script não disse: um bloco que ele não conseguiu montar vira "não consegui ler esta parte", e o que nenhum comando informou fica de fora. Se nada pede atenção, diga isso logo no começo. Na fala, identificadores de regra e nomes de branch ficam de fora: conte o efeito, não o código.

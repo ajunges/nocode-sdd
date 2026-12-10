@@ -18,6 +18,7 @@ Não pede credencial. O limite de 5 segundos (alarme do processo) vale para a co
 Saída: 0 imprimiu a versão; 1 não conseguiu (sem texto na saída padrão).
 """
 import json
+import math
 import os
 import re
 import signal
@@ -26,10 +27,11 @@ import urllib.request
 from pathlib import Path
 
 DEFAULT_LIMIT_SECONDS = 5
+MAX_LIMIT_SECONDS = 3600
 MAX_BYTES = 256 * 1024
 MANIFEST_PATH = "plugins/nocode-sdd/.claude-plugin/plugin.json"
 GITHUB_REPOSITORY = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?")
-VERSION = re.compile(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?")
+VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?")
 MAX_VERSION_LENGTH = 64
 
 
@@ -38,7 +40,8 @@ def limit_seconds():
         value = float(os.environ.get("NOCODE_SDD_PUBLISHED_TIMEOUT", ""))
     except ValueError:
         return DEFAULT_LIMIT_SECONDS
-    return value if value > 0 else DEFAULT_LIMIT_SECONDS
+    # `inf`, `nan` e valores enormes não servem ao `setitimer`: caem no padrão.
+    return value if math.isfinite(value) and 0 < value <= MAX_LIMIT_SECONDS else DEFAULT_LIMIT_SECONDS
 
 
 def on_alarm(signum, frame):

@@ -122,27 +122,34 @@ class PublishedVersionTest(unittest.TestCase):
                 self.assertEqual((r.returncode, r.stdout), (0, versao + "\n"))
 
     def test_limite_vale_para_a_consulta_inteira(self):
-        liberar = threading.Event()
+        # O servidor goteja: cada byte reinicia o limite de leitura do socket, então só o alarme de
+        # processo, que vale para a consulta inteira, encerra a consulta antes dos 20 segundos.
+        parar = threading.Event()
 
-        class Lento(BaseHTTPRequestHandler):
+        class Goteja(BaseHTTPRequestHandler):
             def do_GET(self):
                 self.send_response(200)
                 self.send_header("Content-Length", "100")
                 self.end_headers()
-                self.wfile.write(b"{")
-                self.wfile.flush()
-                liberar.wait(20)
+                fim = time.monotonic() + 20
+                try:
+                    while time.monotonic() < fim and not parar.is_set():
+                        self.wfile.write(b" ")
+                        self.wfile.flush()
+                        parar.wait(0.3)
+                except OSError:
+                    pass
 
             def log_message(self, *args):
                 pass
 
-        servidor = HTTPServer(("127.0.0.1", 0), Lento)
+        servidor = HTTPServer(("127.0.0.1", 0), Goteja)
         servidor.daemon_threads = True
         fio = threading.Thread(target=servidor.serve_forever, daemon=True)
         fio.start()
 
         def encerra():
-            liberar.set()
+            parar.set()
             servidor.shutdown()
             servidor.server_close()
             fio.join(5)
@@ -156,6 +163,21 @@ class PublishedVersionTest(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout), (1, ""))
         self.assertNotIn("Traceback", r.stderr)
         self.assertLess(decorrido, 4)
+
+    def test_versao_com_digito_de_outro_alfabeto_nao_e_versao(self):
+        self.instalado(repository="https://github.com/ajunges/nocode-sdd")
+        for versao in ("١.٢.٣", "1.2.٣", "１.２.３"):
+            with self.subTest(versao=versao):
+                r = self.roda(self.publicado(json.dumps({"version": versao})))
+                self.assertEqual((r.returncode, r.stdout), (1, ""))
+                self.assertNotIn("Traceback", r.stderr)
+
+    def test_limite_invalido_cai_no_padrao_sem_traceback(self):
+        self.instalado(repository="https://github.com/ajunges/nocode-sdd")
+        for valor in ("inf", "nan", "-inf", "1e999", "1e30", "0", "abc"):
+            with self.subTest(valor=valor):
+                r = self.roda(self.publicado('{"version": "3.2.1"}'), {"NOCODE_SDD_PUBLISHED_TIMEOUT": valor})
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "3.2.1\n", ""))
 
     def test_endereco_recusa_dono_ou_repositorio_com_unicode_ou_so_pontos(self):
         loader = importlib.machinery.SourceFileLoader("published_version", str(SCRIPT))
