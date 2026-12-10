@@ -15,7 +15,8 @@ bloqueio, junto da falha do check, se houver. Com `core.hooksPath` apontando par
 (nem o agente nem o `start` trocam esse valor), não há o que o agente faça: o guard só avisa a
 pessoa e segue.
 
-O aviso da K-01 só informa: nunca bloqueia, e sem registro da sessão não diz nada.
+O aviso da K-01 só informa: nunca bloqueia, e sem registro da sessão (ou com um registro que
+não dá para ler) não diz nada.
 
 Sem texto na saída, o turno termina. Não bloqueia de novo quando o turno já foi
 prolongado por um hook de encerramento (`stop_hook_active`), para não entrar em laço.
@@ -103,8 +104,11 @@ def main() -> int:
         reasons.append(HOOKS_OFF_MESSAGE)
     elif state.startswith("outro:"):
         notices.append(HOOKS_OTHER_MESSAGE.format(state.removeprefix("outro:")))
-    if lib.instructions_loaded(root, event.get("session_id")) is False:
-        notices.append(NO_PROTOCOL_MESSAGE)
+    try:
+        if lib.instructions_loaded(root, event.get("session_id")) is False:
+            notices.append(NO_PROTOCOL_MESSAGE)
+    except Exception:  # noqa: BLE001 - o aviso é só informativo: sem ele, o check do encerramento segue
+        pass
     seconds = timeout_seconds()
     try:
         result = run_check(root, seconds)

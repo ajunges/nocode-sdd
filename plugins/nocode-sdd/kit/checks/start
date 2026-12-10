@@ -24,6 +24,7 @@ sem texto, porque a saída de um hook de início de sessão entra no contexto do
 """
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 

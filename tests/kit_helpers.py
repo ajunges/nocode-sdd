@@ -313,6 +313,17 @@ def loaded_hook(project, session_id, file_path, cwd=None, env=None, stdin=None):
     )
 
 
+def run_check_script(project, script, stdin, cwd=None, env=None):
+    """Roda `scripts/checks/<script>` direto, sem o invólucro `guard`, com `stdin`; `env` é somado ao herdado."""
+    cwd = Path(cwd) if cwd else Path(project)
+    child_env = {k: v for k, v in os.environ.items() if k != "GITHUB_HEAD_REF"}
+    child_env.update(env or {})
+    return subprocess.run(
+        [str(Path(project) / "scripts" / "checks" / script)],
+        input=stdin, cwd=cwd, env=child_env, capture_output=True, text=True,
+    )
+
+
 def status(project, *args, cwd=None, env=None):
     """Roda `scripts/status`; `env` é somado ao ambiente herdado."""
     cwd = Path(cwd) if cwd else Path(project)

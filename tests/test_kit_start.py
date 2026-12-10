@@ -9,7 +9,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kit_helpers import (  # noqa: E402
-    add_origin, add_worktree, git, make_project, push_from_clone, run_guard, start_hook,
+    add_origin, add_worktree, git, make_project, push_from_clone, run_check_script, run_guard, start_hook,
 )
 
 SEM_UV = {"NOCODE_SDD_UV": "/nao/existe", "PATH": "/usr/bin:/bin"}
@@ -168,6 +168,19 @@ class StartTest(unittest.TestCase):
         self.assertEqual(head(self.p), enviado)
         self.assertFalse((self.p / ".git" / "index.lock").exists())
         self.assertEqual(git(self.p, "status", "--porcelain").stdout, "")
+
+    def test_start_rodado_direto_sai_com_0_e_mudo_mesmo_com_a_gravacao_passando_da_espera(self):
+        # Sem o invólucro `guard`, que descarta a saída: um erro do próprio script apareceria aqui.
+        git(self.p, "config", "filter.lento.smudge", "sh -c 'sleep 6; cat'")
+        push_from_clone(self.origin, name=".gitattributes", content="*.lento filter=lento\n")
+        self.quieto(start_hook(self.p))
+        enviado = push_from_clone(self.origin, name="a.lento", content="conteúdo\n")
+        evento = json.dumps({"hook_event_name": "SessionStart", "source": "startup", "cwd": str(self.p)})
+        inicio = time.monotonic()
+        self.quieto(run_check_script(self.p, "start", evento))
+        while head(self.p) != enviado and time.monotonic() - inicio < 30:
+            time.sleep(0.5)
+        self.assertEqual(head(self.p), enviado)
 
     def test_limite_invalido_volta_ao_padrao(self):
         enviado = push_from_clone(self.origin)

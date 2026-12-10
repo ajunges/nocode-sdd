@@ -14,16 +14,16 @@ Imprime blocos de título fixo, separados por linha em branco: Projeto, Pasta pr
 nesta cópia, Mudanças em andamento, Verificações agora, Adiamentos e Próximo passo. Saída 0 com o
 relato; 1, numa linha, fora de um projeto NoCode SDD; 2 em uso errado.
 
-Só lê. A única escrita é a consulta ao remoto (`git fetch` da `main`, que atualiza só a referência
-`origin/main`), com limite de tempo (`NOCODE_SDD_STATUS_TIMEOUT`, 15 segundos) e dispensável por
-`--sem-rede`. Nunca roda os comandos do projeto (test, lint, build): das verificações, só as
-estáticas do `verify`, sem o modo `--entrega`. `--sessao` diz de qual sessão ler o registro das
-instruções carregadas (K-01).
+Só lê. A única escrita é a consulta ao remoto (`git fetch` da `main`): não muda a pasta, a branch, o
+índice nem a configuração; baixa objetos e atualiza a referência `origin/main`. Tem limite de tempo
+(`NOCODE_SDD_STATUS_TIMEOUT`, 15 segundos) e é dispensável por `--sem-rede`. Nunca roda os comandos
+do projeto (test, lint, build): das verificações, só as estáticas do `verify`, sem o modo
+`--entrega`. `--sessao` diz de qual sessão ler o registro das instruções carregadas (K-01).
 """
 import os
 import re
 import sys
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -66,7 +66,7 @@ def parse(args):
         arg = rest.pop(0)
         if arg == "--sem-rede":
             offline = True
-        elif arg == "--sessao" and rest:
+        elif arg == "--sessao" and rest and not rest[0].startswith("--"):
             session = rest.pop(0)
         else:
             return None
@@ -152,8 +152,10 @@ def main_block(root, offline, facts):
     lines.append(f"- A main desta pasta {' e '.join(states)}.")
     if behind:
         reasons = []
-        if branch != "main":
-            reasons.append(f"a pasta está em outra branch ({branch or 'nenhuma'})")
+        if branch is None:
+            reasons.append("a pasta principal não está em nenhuma branch")
+        elif branch != "main":
+            reasons.append(f"a pasta está em outra branch ({branch})")
         if ahead:
             reasons.append("a main tem commits próprios")
         dirty = len((lib.git_output(main, "--no-optional-locks", "status", "--porcelain") or "").splitlines())
@@ -313,8 +315,14 @@ def changes_block(root, facts):
         if match:
             change_id = match.group(1)
             with_copy.add(branch)
-            point = change_point(lambda: records_in_copy(path, change_id), change_id in delivered)
-            entries.append(f"- {change_id} (branch {branch}, {where(path)}): {point}")
+            if path.is_dir():
+                point = change_point(lambda: records_in_copy(path, change_id), change_id in delivered)
+                place = where(path)
+            else:  # a cópia está registrada no git, mas a pasta sumiu: o ponto vem da branch
+                point = change_point(lambda: records_in_branch(main, f"refs/heads/{branch}", change_id),
+                                     change_id in delivered)
+                place = f"{where(path)}, que não está mais no disco"
+            entries.append(f"- {change_id} (branch {branch}, {place}): {point}")
             if change_id not in delivered:
                 active.append(change_id)
         else:
@@ -357,13 +365,19 @@ def deferrals_block(today, facts):
     found = []
     for item in items if isinstance(items, list) else []:
         expiry = item.get("vence_em") if isinstance(item, dict) else None
-        if isinstance(item, dict) and isinstance(item.get("regra"), str) and isinstance(expiry, date):
+        if not (isinstance(item, dict) and isinstance(item.get("regra"), str)):
+            continue
+        if isinstance(expiry, date) and not isinstance(expiry, datetime):  # só data pura conta
             found.append(f"- {item['regra']}: {'venceu' if expiry < today else 'vence'} em {expiry.isoformat()}")
+        else:
+            found.append(f"- {item['regra']}: a data de vencimento não pôde ser lida")
     return lines + (found or ["- nenhum"])
 
 
 def next_step(facts):
-    if not facts.get("kit_ok"):
+    if "kit_ok" not in facts:
+        return "Não sei se o kit confere: não consegui ler a situação do kit (veja o bloco Projeto)."
+    if not facts["kit_ok"]:
         return f"Rode `{UPDATE}`: o kit do projeto não está como o carimbo registra."
     if facts.get("problems"):
         return (f"Corrija o que a verificação aponta em Verificações agora "
@@ -394,7 +408,13 @@ def main(args):
         print(USAGE, file=sys.stderr)
         return 2
     offline, session = parsed
-    root = lib.copy_root(Path.cwd())
+    try:
+        here = Path.cwd()
+    except OSError:
+        print("projeto: não consegui ver em que pasta estou (ela pode ter sido apagada). "
+              "Rode o status de dentro da pasta do projeto.", file=sys.stderr)
+        return 1
+    root = lib.copy_root(here)
     if root is None or not ((root / prof.PROFILE).is_file() or (root / "scripts" / "checks").is_dir()):
         print(OUTSIDE, file=sys.stderr)
         return 1

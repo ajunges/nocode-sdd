@@ -1,4 +1,8 @@
 """Testes do `scripts/status` e do registro das instruções carregadas (K-01)."""
+import contextlib
+import importlib.machinery
+import importlib.util
+import io
 import os
 import shutil
 import subprocess
@@ -8,6 +12,7 @@ import time
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -17,6 +22,16 @@ from kit_helpers import (  # noqa: E402
 )
 
 PROTOCOLO = "scripts/checks/protocol.md"
+STATUS = Path(__file__).resolve().parent.parent / "plugins" / "nocode-sdd" / "kit" / "commands" / "status"
+
+
+def carregar_status():
+    """O script `status` como módulo, para os casos que o `uv` não deixa rodar (pasta apagada, falha injetada)."""
+    loader = importlib.machinery.SourceFileLoader("status_do_kit", str(STATUS))
+    modulo = importlib.util.module_from_spec(importlib.util.spec_from_loader("status_do_kit", loader))
+    loader.exec_module(modulo)
+    return modulo
+
 SEM_REDE = {"GIT_SSH_COMMAND": "sh -c 'sleep 30' --", "NOCODE_SDD_STATUS_TIMEOUT": "1"}
 
 
@@ -87,6 +102,13 @@ class StatusTest(unittest.TestCase):
         self.assertIn("1 entrega atrás", bloco)
         self.assertIn("outra branch", bloco)
 
+    def test_pasta_principal_com_head_solto_diz_que_nao_esta_em_nenhuma_branch(self):
+        git(self.p, "checkout", "--detach")
+        push_from_clone(self.origin)
+        bloco = self.bloco("Pasta principal")
+        self.assertIn("a pasta principal não está em nenhuma branch", bloco)
+        self.assertNotIn("(nenhuma)", bloco)
+
     def test_remoto_que_nao_responde_volta_no_limite_e_diz_que_nao_consultou(self):
         git(self.p, "remote", "set-url", "origin", "ssh://exemplo.invalid/x")
         inicio = time.monotonic()
@@ -130,6 +152,19 @@ class StatusTest(unittest.TestCase):
         r = run(wt, "approve", "gate1", cwd=wt)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("gate 1 aprovado", self.bloco("Mudanças em andamento"))
+
+    def test_copia_que_sumiu_do_disco_le_o_ponto_pela_branch_e_diz_que_sumiu(self):
+        wt = add_worktree(self.p, "change/0005-sumida")
+        add_change(wt, "0005-sumida", ("AC-0005-01",))
+        self.assertEqual(run(wt, "approve", "gate1", cwd=wt).returncode, 0)
+        git(wt, "add", "-A")
+        git(wt, "commit", "-m", "Aprova o gate 1")
+        shutil.rmtree(wt)
+        bloco = self.bloco("Mudanças em andamento")
+        linha = next(l for l in bloco.splitlines() if "0005-sumida" in l)
+        self.assertIn("gate 1 aprovado", linha)
+        self.assertNotIn("sem gate 1", linha)
+        self.assertIn("não está mais no disco", linha)
 
     def test_mudanca_so_no_remoto_e_lida_da_branch(self):
         wt = add_worktree(self.p, "change/0002-remota")
@@ -311,6 +346,58 @@ class StatusTest(unittest.TestCase):
         self.assertIn((hoje - timedelta(days=3)).isoformat(), venceu)
         self.assertIn("venceu", venceu)
 
+    def test_adiamento_com_hora_nao_derruba_os_outros(self):
+        hoje = date.today()
+        write_profile(self.p, excecoes=[
+            {"regra": "F-auth-1", "motivo": "ainda sem usuários", "vence_em": hoje + timedelta(days=10)},
+            {"regra": "F-auth-2", "motivo": "ainda sem usuários", "vence_em": hoje + timedelta(days=5)},
+        ])
+        caminho = self.p / "docs" / "profile.toml"
+        texto = caminho.read_text(encoding="utf-8")
+        marca = (hoje + timedelta(days=5)).isoformat()
+        self.assertIn(marca, texto)
+        caminho.write_text(texto.replace(marca, marca + "T10:00:00"), encoding="utf-8")
+        r = status(self.p)
+        self.assertEqual((r.returncode, r.stderr), (0, ""), r.stderr)
+        bloco = section(r.stdout, "Adiamentos")
+        self.assertNotIn("Não consegui montar", bloco)
+        self.assertIn((hoje + timedelta(days=10)).isoformat(), bloco)
+        linha = next(l for l in bloco.splitlines() if "F-auth-2" in l)
+        self.assertIn("a data de vencimento não pôde ser lida", linha)
+
+    def test_pasta_atual_apagada_sai_com_1_em_uma_linha(self):
+        # Em processo: o `uv` já falha, antes do script, numa pasta apagada.
+        efemera = self.tmp / "efemera"
+        efemera.mkdir()
+        antes = os.getcwd()
+        erro, saida = io.StringIO(), io.StringIO()
+        try:
+            os.chdir(efemera)
+            efemera.rmdir()
+            with contextlib.redirect_stderr(erro), contextlib.redirect_stdout(saida):
+                codigo = carregar_status().main([])
+        finally:
+            os.chdir(antes)
+        self.assertEqual(codigo, 1)
+        self.assertEqual(saida.getvalue(), "")
+        self.assertEqual(len(erro.getvalue().strip().splitlines()), 1, erro.getvalue())
+
+    def test_bloco_projeto_que_quebra_nao_afirma_que_o_kit_precisa_de_update(self):
+        modulo = carregar_status()
+        antes = os.getcwd()
+        saida = io.StringIO()
+        try:
+            os.chdir(self.p)
+            with mock.patch.object(modulo.kit, "problems", side_effect=RuntimeError("falhou")), \
+                    contextlib.redirect_stdout(saida):
+                codigo = modulo.main(["--sem-rede"])
+        finally:
+            os.chdir(antes)
+        self.assertEqual(codigo, 0)
+        passo = section(saida.getvalue(), "Próximo passo")
+        self.assertNotIn("/nocode-sdd:update", passo)
+        self.assertIn("não consegui ler a situação do kit", passo)
+
     def test_perfil_que_nao_abre_vira_frase(self):
         (self.p / "docs" / "profile.toml").write_text("isto = [não é toml", encoding="utf-8")
         r = status(self.p)
@@ -336,7 +423,7 @@ class StatusTest(unittest.TestCase):
         self.assertEqual(len(r.stderr.strip().splitlines()), 1)
 
     def test_uso_errado_sai_com_2(self):
-        for args in (["--nao-existe"], ["--sessao"], ["sobra"]):
+        for args in (["--nao-existe"], ["--sessao"], ["sobra"], ["--sessao", "--sem-rede"]):
             with self.subTest(args=args):
                 r = status(self.p, *args)
                 self.assertEqual(r.returncode, 2)

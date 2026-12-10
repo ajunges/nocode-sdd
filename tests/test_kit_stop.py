@@ -10,7 +10,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kit_helpers import (  # noqa: E402
-    add_worktree, git, loaded_hook, make_project, run_guard, stop_hook, write_check,
+    add_worktree, git, loaded_hook, make_project, run_check_script, run_guard, stop_hook, write_check,
 )
 
 PRIMEIRA_FRASE = "scripts/check falhou. Corrija antes de encerrar."
@@ -188,6 +188,15 @@ class StopTest(unittest.TestCase):
         loaded_hook(self.p, "sessao-1", self.p / "scripts" / "checks" / "protocol.md")
         self.assertEqual(stop_hook(self.p, session_id="sessao-1").stdout.strip(), "")
 
+    def test_stop_com_registro_da_sessao_ilegivel_nao_impede_o_check(self):
+        write_check(self.p, "touch rodou.txt\nexit 0")
+        pasta = self.p / ".git" / "nocode-sdd" / "sessions"
+        pasta.mkdir(parents=True)
+        (pasta / "sessao-1").write_bytes(b"/ok\n/com\0nulo\n")
+        r = stop_hook(self.p, session_id="sessao-1")
+        self.assertEqual((r.returncode, r.stdout.strip(), r.stderr), (0, "", ""))
+        self.assertTrue((self.p / "rodou.txt").exists())
+
     def test_stop_nao_diz_nada_sem_registro_da_sessao(self):
         write_check(self.p, "exit 0")
         loaded_hook(self.p, "sessao-1", self.p / "AGENTS.md")
@@ -246,6 +255,20 @@ class StopTest(unittest.TestCase):
                 self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
         self.assertFalse((self.tmp / "fora").exists())
         self.assertFalse((pasta / "sessions" / "fora").exists())
+
+    def test_loaded_rodado_direto_nunca_fala_e_sai_com_0_com_evento_invalido(self):
+        # Sem o invólucro `guard`, que descarta a saída e força o 0: o próprio script tem de ser mudo.
+        eventos = [
+            "isto não é json",
+            json.dumps({"file_path": "/x", "cwd": str(self.p)}),
+            json.dumps({"session_id": "../fora", "file_path": "/x", "cwd": str(self.p)}),
+            json.dumps({"session_id": "a/b", "file_path": "/x", "cwd": str(self.p)}),
+            json.dumps({"session_id": "s", "file_path": "/x\n/y", "cwd": str(self.p)}),
+        ]
+        for evento in eventos:
+            with self.subTest(evento=evento):
+                r = run_check_script(self.p, "loaded", evento)
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
 
     def test_loaded_sem_registro_possivel_nao_quebra(self):
         pasta = self.p / ".git" / "nocode-sdd"

@@ -19,7 +19,6 @@ kit mantém só a segunda (`lib.git_env(keep_index=True)`).
 `NOCODE_SDD_GITLEAKS` troca o executável do gitleaks; vazia, desliga. Um `.gitleaksignore`
 do projeto continua valendo para o gitleaks da máquina; o CI o desconsidera.
 """
-import os
 import subprocess
 import sys
 import tempfile
