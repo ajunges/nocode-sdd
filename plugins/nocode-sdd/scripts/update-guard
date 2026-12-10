@@ -11,11 +11,13 @@ Lê o evento do hook em stdin e responde no mesmo formato do `pretool` do kit (d
 sempre com saída 0. "Este `kit-update`" é o arquivo ao lado deste script, comparado pelo caminho
 resolvido: um `kit-update` de outro caminho, ou a palavra só citada num texto, não é decidido.
 
-- Este `kit-update` como primeira palavra, sem nada que o shell expande no comando: nenhuma
-  palavra seguinte `apply` -> nenhuma resposta (`plan`, `settings`, `agents`); `apply` (em qualquer
-  posição), sozinho na linha e num modo em que o aviso chega à pessoa -> pede a confirmação; senão nega.
-- Este `kit-update` como primeira palavra e algo que o shell expande (`$`, crase, chaves, glob, `~`
-  no meio da palavra, barra invertida): nega, porque o guard não resolve o que sairia dali.
+- Este `kit-update` como primeira palavra: o comando cru é lido caractere a caractere (`literal_only`),
+  com o estado das aspas. Qualquer caractere fora da lista do que é literal em qualquer shell (letras,
+  dígitos, espaço, tabulação e `_ . / = : @ % + , -`; dentro de aspas simples, tudo que não é de
+  controle) nega, porque o guard não resolve o que o shell faria dali: expansão, glob, `a(p)ply` do
+  zsh, outro comando na linha. Passando, nenhuma palavra seguinte `apply` -> nenhuma resposta (`plan`,
+  `settings`, `agents`); `apply` (em qualquer posição) num modo em que o aviso chega à pessoa -> pede a
+  confirmação; senão nega. Consequência aceita: `plan --dest . | head` é negado.
 - Este `kit-update` em outra posição, com `apply` ou algo que o shell expande: nega.
 - Texto que cita `kit-update` e `apply` em forma não canônica: nega; `kit-update` de outro caminho
   literal que existe, em comando limpo, e texto que cita `kit-update` sem `apply` nem este caminho:
@@ -24,6 +26,7 @@ resolvido: um `kit-update` de outro caminho, ou a palavra só citada num texto, 
 import json
 import shlex
 import sys
+import unicodedata
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -44,14 +47,16 @@ ASK_MESSAGE = (
     "Os arquivos das proteções são trocados na cópia da atualização; "
     "nada chega à versão principal antes do pull request. Você confirma?"
 )
-ALONE_MESSAGE = (
-    "O comando que aplica a atualização do kit roda sozinho, sem outros comandos na mesma linha e "
-    "sem os caracteres ; | & < > $ nem crase: kit-update apply --dest <pasta>."
-)
 DIRECT_MESSAGE = (
     "O comando que aplica a atualização do kit roda sozinho, chamado direto pelo caminho do "
     "kit-update, e não por sh, uv run ou outro programa; o texto que cita kit-update e apply "
-    "também é barrado. Forma aceita: <caminho do plugin>/scripts/kit-update apply --dest <pasta>."
+    "também é barrado. Forma aceita: <caminho do plugin>/scripts/kit-update apply --dest <pasta>, "
+    "com os caminhos entre aspas simples quando tiverem algo além de letras, dígitos e / . _ -."
+)
+PLAIN_MESSAGE = (
+    "O comando do kit-update roda sozinho, chamado direto pelo caminho do kit-update, sem outros "
+    "comandos na mesma linha e com os caminhos entre aspas simples quando tiverem algo além de "
+    "letras, dígitos e / . _ -."
 )
 INVALID_MESSAGE = (
     "Não foi possível entender este comando, e ele cita o que aplica a atualização do kit. "
@@ -59,6 +64,8 @@ INVALID_MESSAGE = (
 )
 
 NOT_ALONE = set(";|&<>$`\n\r")
+# Fora de aspas e entre aspas duplas só vale isto (além de letras e dígitos): nada que algum shell expanda.
+LITERAL = set(" \t_./=:@%+,-")
 EXPAND = set("$`{}*?[\\")
 
 
@@ -86,6 +93,39 @@ def cites_apply(text: str) -> bool:
     return "kit-update" in text and "apply" in text
 
 
+def literal_only(command: str) -> bool:
+    """O comando só tem caractere que nenhum shell interpreta (ver a lista no cabeçalho do módulo).
+
+    Lê caractere a caractere, com o estado das aspas. Fora de aspas e entre aspas duplas: letras, dígitos
+    (acentuados inclusive) e `LITERAL`. Entre aspas simples, o shell deixa tudo literal: vale qualquer
+    caractere que não seja de controle. Aspas sem fechar, `=` no começo de uma palavra fora de aspas (o
+    `=cmd` do zsh) e qualquer outro caractere (NUL, controle, quebra de linha, `| ( ) < > # ^ !`) falham.
+    """
+    quote = None
+    start = True  # o caractere é o primeiro de uma palavra
+    for char in command:
+        if quote == "'":
+            if char == "'":
+                quote = None
+            elif unicodedata.category(char) == "Cc":
+                return False
+            start = False
+            continue
+        if char in "'\"" and (quote is None or char == quote):
+            quote = None if quote else char
+            start = False
+            continue
+        if char in " \t":
+            start = quote is None
+            continue
+        if char == "=" and quote is None and start:
+            return False
+        if not (char.isalnum() or char in LITERAL):
+            return False
+        start = False
+    return quote is None
+
+
 def has_expansion(command: str) -> bool:
     """O comando traz algo que o shell expande e o guard não resolve (`$`, crase, chaves, glob, `~`, `\\`)."""
     if EXPAND & set(command):
@@ -107,9 +147,7 @@ def is_other_existing(word: str, cwd: Path | None) -> bool:
 
 
 def apply_rule(command: str, mode) -> tuple[str, str] | None:
-    """Regra do `apply`: sozinho na linha e em modo com aviso, pede a confirmação; senão nega."""
-    if NOT_ALONE & set(command):
-        return "deny", ALONE_MESSAGE
+    """Regra do `apply` (a linha já passou por `literal_only`): em modo com aviso, pede a confirmação."""
     if mode not in PROMPT_MODES:
         return "deny", NO_PROMPT_MESSAGE
     return "ask", ASK_MESSAGE.format(version=plugin_version())
@@ -126,14 +164,12 @@ def decide_command(command: str, mode, cwd: Path | None) -> tuple[str, str] | No
     expands = has_expansion(command)
     # 1. Este `kit-update` é a primeira palavra.
     if words and is_this(words[0], cwd):
-        if expands:
-            return "deny", DIRECT_MESSAGE
         rest = words[1:]
+        if not literal_only(command):
+            plain = rest and rest[0] in ("plan", "settings", "agents") and "apply" not in rest
+            return "deny", PLAIN_MESSAGE if plain else DIRECT_MESSAGE
         if "apply" in rest:
             return apply_rule(command, mode)
-        # Palavra que só contém `apply` e traz um separador (`apply)`, `x;apply`): outro comando.
-        if any("apply" in w and set(";|&<>()\n\r") & set(w) for w in rest):
-            return "deny", DIRECT_MESSAGE
         return None
     # 2. Este `kit-update` aparece sem ser a primeira palavra.
     here = str(THIS)

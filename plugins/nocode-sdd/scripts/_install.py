@@ -8,6 +8,7 @@ import copy
 import hashlib
 import json
 import re
+import subprocess
 import sys
 import tomllib
 from pathlib import Path, PurePosixPath
@@ -118,6 +119,74 @@ OLD_PROTOCOLS = frozenset({
 })
 
 
+# Hash do conteúdo de cada arquivo de `scripts/checks/` do kit em cada commit da `main` até a 0.2.8 (54dc18d),
+# a última versão sem carimbo, tirados de `git log --first-parent` sobre `plugins/nocode-sdd/kit/checks/`
+# (destino no projeto -> hashes). Serve para um projeto sem carimbo: um arquivo cujo hash está aqui é um
+# arquivo do kit de alguma versão antiga, não uma alteração do projeto. É uma tabela histórica: não cresce,
+# porque a partir da 0.2.9 o carimbo guarda os hashes de cada projeto.
+OLD_KIT_HASHES = {
+    "scripts/checks/_lib.py": frozenset({
+        "08d9c4b39e11bb794166620f5480864e14c960820008b30b63d6041c88f65f6a",
+        "9b0fafea5a07ac4ab1ec6b14769ad26a1ba97c96a8012769a32dd75a60429ee8",
+    }),
+    "scripts/checks/_profile.py": frozenset({
+        "5ad4942bd72da0af2ef64c75e90646a326e7b7c9db5e53c5f16b4ed4ea906ed6",
+        "d8a0605b4918936301b1a4ac629bbff0ea0978fad686dfad94086691bd073531",
+    }),
+    "scripts/checks/approve": frozenset({
+        "919764ab398030bfba26ca69e047386575da638e3434921e225bcf9287c6c8ae",
+        "97792cf8c849f0ee641c07f5400ae507ccadf672c536ab389cdab40e6d213b15",
+        "9a8e0b1700f0ffa29c1241be2432198322054ce251d769e1846076d8fcb9a90c",
+    }),
+    "scripts/checks/archive": frozenset({
+        "9f25f690589599a5ba160ede9a9c1a29fc744abadfadf94b3ebae4e01af15b7d",
+        "a89163cf505900127fda6fe918a1c2fa2724d3472cee07da5c0aa297f6d7f645",
+    }),
+    "scripts/checks/freeze": frozenset({
+        "a51109cc27a6559eb5bf46c45d5d26031f224ebbd935ec23dcbc61e46625b87d",
+        "df074c19e8fd5d336f68c7cb8777861ff6cf3b109a1771a0a55f202fd782ebb2",
+    }),
+    "scripts/checks/guard": frozenset({
+        "061a74a7a654cba4424061709f49355b717644e80c24209413324518b9095a99",
+        "c4974b49991b5c90e1810b4884009dc9280cc988760500d02828eaa756e83bd9",
+        "da8da64151f31584674c82b3f0a55449d36c06a114ac12a3fc63ec0e2c2abc8a",
+        "db6795cde724920887ee65b546b8f20786bff6d5ca106042c6fd28b51f7d4c42",
+    }),
+    "scripts/checks/pretool": frozenset({
+        "0a43757949b304fc562084db21e8174596e722ed42cc5dd15b16b047baac7392",
+        "77d2a66072006ff60ef03a293f79627d4f0ead71520d0c52eef984e41c22e55a",
+        "ca40f9d9f63832b91529efa4ae99b4e3b0b2b8ee1c410714a78e68b1a2580312",
+        "dd49dd128085a448646ff983f27def84d695ec2a40098c84e461513554a2b1ac",
+        "dd720fbb0365a6a5d5d2f6b2ef2fef0839834738668477b482a7f9fc1f38a5cb",
+    }),
+    "scripts/checks/profile": frozenset({
+        "290317aa6d91a282c05d5020a8e975f67b003a92d6248510399f62d674e0ed69",
+        "d5f542182ef66641d77dbca9030c3fc54d7e8f65e328181bd78e5eb099f0743f",
+    }),
+    "scripts/checks/questions.toml": frozenset({
+        "217ac84702755913f0e0718c32b7542a9c1a11eb2591366b9c709dff66405769",
+        "8fae6347d9f42f2d83b48447d40562a17f03e40e4bac72c4eb49941e0c2abbc8",
+    }),
+    "scripts/checks/rules.toml": frozenset({
+        "33260ecd78c83246a8a9d0ec7e00e0b5734b0d8f62ce22ff98256ad77044d1e6",
+    }),
+    "scripts/checks/start": frozenset({
+        "59801a8dab44a969c968316046658b38bc12d8acc8a31776c2b672a3d7758e8d",
+    }),
+    "scripts/checks/stop": frozenset({
+        "3397f4e36819345d407b6d176f50fcbaea41e4ce5d17e4746b1267a790da0e0c",
+        "b10343eb5b4f0abd2fed6a45e1da9b468ed3b7fe2c6cdd740a0a64a738542f3d",
+    }),
+    "scripts/checks/verify": frozenset({
+        "244cbf794d3b5b29fcdd92efd9e68309749c72b5780a2c849c869cd243276e31",
+        "387ca760fb3a9c46a8b8c5eac7bba8e0b9bd5143066dfddf8d05f484a2c7ac28",
+        "49a768e4c8cf6c049ffe1db93567a9766aa7eca58ad0a6b789ffaf3e676b908c",
+        "99f20257273a96e261514f4dd16bf84d6d404f8407993ba505ea30556de39058",
+    }),
+}
+OLD_KIT_HASHES = {dest: frozenset(hashes) for dest, hashes in OLD_KIT_HASHES.items()}
+
+
 class UpdateError(Exception):
     """Problema que a pessoa resolve (arquivo do projeto ilegível); a frase já diz o que fazer."""
 
@@ -173,7 +242,7 @@ def _read_settings(root):
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, UnicodeDecodeError, ValueError) as error:
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError) as error:
         raise UpdateError(f"Não consegui ler {_kit.SETTINGS}: {error}. Corrija o arquivo ou restaure-o "
                           "pelo git e rode de novo; nada foi gravado.")
     hooks = data.get("hooks", {}) if isinstance(data, dict) else None
@@ -246,11 +315,25 @@ def _inside(root, path):
     return Path(path).resolve().is_relative_to(Path(root).resolve())
 
 
-def _check_inside(root, rel):
-    """Recusa, com a frase pronta, um destino que sai da pasta do projeto por link simbólico."""
-    if not _inside(root, Path(root) / rel):
-        raise UpdateError(f"{rel} é, ou passa por, um link simbólico que aponta para fora do projeto. "
-                          "Troque-o por um arquivo comum ou apague-o e rode de novo; nada foi gravado.")
+def _check_not_link(root, rel):
+    """Recusa, com a frase pronta, o arquivo que é link simbólico ou está sob uma pasta que é: aponte para
+    fora ou para dentro do projeto, o `kit-update` não lê nem grava através dele. A pasta do projeto em si
+    não entra na conta. Só olha o caminho (`lstat`); não abre nada."""
+    path = Path(root)
+    for part in PurePosixPath(rel).parts:
+        path = path / part
+        if path.is_symlink():
+            raise UpdateError(f"{rel} é, ou passa por, um link simbólico, e o kit-update não lê nem grava "
+                              "através de link. Troque-o por um arquivo ou pasta comum e rode de novo; "
+                              "nada foi gravado.")
+
+
+def check_links(root):
+    """Todo arquivo que o `kit-update` lê ou grava: os destinos do kit, o carimbo, o `.gitignore`, o
+    `AGENTS.md` e o `.claude/settings.json`. Vale para os quatro subcomandos, antes de qualquer leitura."""
+    kit = [dest for _, dest, _, kind in KIT_FILES if kind == "kit"]
+    for rel in [*kit, _kit.STAMP, ".gitignore", _kit.AGENTS, _kit.SETTINGS]:
+        _check_not_link(root, rel)
 
 
 def _removable(root, rel):
@@ -263,6 +346,9 @@ def _removable(root, rel):
     if PurePosixPath(rel).as_posix() != rel or rel == _kit.STAMP:
         return False
     if rel in {dest for _, dest, _, kind in KIT_FILES if kind == "modelo"}:
+        return False
+    # Disco que não diferencia maiúsculas (o padrão do macOS): `scripts/checks/GUARD` é o `guard` do kit.
+    if rel.casefold() in {dest.casefold() for _, dest, _, _ in KIT_FILES} | {_kit.STAMP.casefold()}:
         return False
     if not any(rel.startswith(folder + "/") for folder in _kit.KIT_DIRS):
         return False
@@ -306,9 +392,19 @@ def check_version(root):
                           f"({para}). Atualize o plugin antes de atualizar o projeto.")
 
 
+def _hash(root, rel):
+    """O hash do arquivo do projeto; ilegível vira `UpdateError` com o nome dele."""
+    try:
+        return _lib.sha256_of(Path(root) / rel)
+    except OSError as error:
+        raise UpdateError(f"Não consegui ler {rel}: {error}. Corrija o arquivo ou restaure-o pelo git e rode "
+                          "de novo; nada foi gravado.")
+
+
 def plan(root):
     """O que levar o kit desta versão a um projeto que já existe mudaria; não grava nada."""
     root = Path(root)
+    check_links(root)
     _read_text(root, _kit.STAMP)  # um carimbo ilegível é erro, não "sem carimbo"
     check_version(root)
     try:
@@ -317,8 +413,6 @@ def plan(root):
         stamp = None
     old = stamp["arquivos"] if stamp else {}
     kit = {dest: (source, mode) for source, dest, mode, kind in KIT_FILES if kind == "kit"}
-    for rel in [*kit, _kit.STAMP, ".gitignore", _kit.AGENTS]:
-        _check_inside(root, rel)
     novos, mudam, alterados = [], [], []
     for dest in sorted(kit):
         source, mode = kit[dest]
@@ -326,17 +420,19 @@ def plan(root):
         if not path.is_file():
             novos.append(dest)
             continue
-        current = _lib.sha256_of(path)
+        current = _hash(root, dest)
         same_content = current == _lib.sha256_of(KIT / source)
         if same_content and _exec(path.stat().st_mode) == _exec(mode):
             continue
         mudam.append(dest)
-        if not same_content and (stamp is None or current != old.get(dest)):
+        # Com carimbo, vale o hash que ele guarda; sem (0.2.0 a 0.2.8), os hashes das versões publicadas.
+        known = {old.get(dest)} if stamp else OLD_KIT_HASHES.get(dest, frozenset())
+        if not same_content and current not in known:
             alterados.append(dest)
     outgoing = [dest for dest in old if dest not in kit]
     saem = sorted(dest for dest in outgoing if _removable(root, dest) and (root / dest).is_file())
     ignorados = sorted(dest for dest in outgoing if not _removable(root, dest))
-    alterados += [dest for dest in saem if _lib.sha256_of(root / dest) != old[dest]]
+    alterados += [dest for dest in saem if _hash(root, dest) != old[dest]]
     estranhos = [rel for rel, _ in _kit.foreign_files(root, set(old) | set(kit))]
     ligacoes = _fuse(_read_settings(root))[1]
     gitignore = _missing_ignore_lines(root)
@@ -359,9 +455,28 @@ def plan(root):
     }
 
 
+def _branch(root):
+    """O nome da branch atual da pasta, ou None (sem git, sem repositório ou HEAD solto)."""
+    try:
+        done = subprocess.run(["git", "-C", str(root), "symbolic-ref", "--short", "HEAD"],
+                              capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() if done.returncode == 0 and done.stdout.strip() else None
+
+
+def check_branch(root):
+    """O `apply` só grava na cópia da atualização: uma branch que começa por `kit/`."""
+    branch = _branch(root)
+    if branch is None or not branch.startswith("kit/"):
+        raise UpdateError("A atualização só é aplicada na cópia da atualização, numa branch que começa por "
+                          "kit/. Nada foi gravado.")
+
+
 def apply(root):
     """Aplica o plano e o devolve. Não toca no `settings.json`, em `AGENTS.md` alterado nem nos estranhos."""
     root = Path(root)
+    check_branch(root)
     result = plan(root)  # um settings.json ilegível levanta aqui, antes de qualquer gravação
     kit = {dest: (source, mode) for source, dest, mode, kind in KIT_FILES if kind == "kit"}
     for dest in result["novos"] + result["mudam"]:

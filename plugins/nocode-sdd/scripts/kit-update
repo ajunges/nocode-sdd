@@ -13,8 +13,14 @@ Uso:
     kit-update settings --dest <pasta>   imprime o settings.json do projeto com as ligações do kit
     kit-update agents   --dest <pasta>   imprime o parágrafo e a linha de importação do AGENTS.md novo
 
-Saída: 0 certo; 1 a pasta não é um projeto NoCode SDD ou o settings.json é inválido; 2 uso errado;
-3 falha ao gravar (o que já foi gravado se desfaz com `git restore` na cópia).
+Saída:
+    0  certo
+    1  nada foi gravado, e a frase diz o que fazer: a pasta não é um projeto NoCode SDD; o kit do projeto
+       é mais novo que o do plugin; um arquivo que o comando lê está ilegível ou inválido (o
+       .claude/settings.json inclusive); um arquivo que o comando lê ou grava é link simbólico (ou está
+       sob uma pasta que é); o `apply` fora de uma branch que começa por kit/
+    2  uso errado
+    3  falha ao gravar (o que já foi gravado se desfaz com `git restore` na cópia)
 """
 import argparse
 import sys
@@ -147,6 +153,7 @@ def main(argv):
               "Rode o comando dentro da pasta do projeto.", file=sys.stderr)
         return 1
     try:
+        _install.check_links(root)
         if args.command in ("agents", "settings"):
             _install.check_version(root)
         if args.command == "agents":
@@ -159,6 +166,11 @@ def main(argv):
             print(report(_install.apply(root), "apply"))
     except _install.UpdateError as error:
         print(error, file=sys.stderr)
+        return 1
+    except RecursionError:
+        print("O .claude/settings.json tem aninhamento profundo demais para ser processado: JSON inválido "
+              "para este uso. Corrija o arquivo ou restaure-o pelo git e rode de novo; nada foi gravado.",
+              file=sys.stderr)
         return 1
     except OSError as error:
         if args.command == "apply":

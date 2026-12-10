@@ -10,8 +10,8 @@ Uso: tests/integration/permissions/update [--dry-run [--work PASTA]] [--keep] [m
 Carrega o plugin do repositório na sessão (`--plugin-dir`) e, em cada modo de permissão, roda três
 sessões `claude -p`: sem host de permissão, com host que nega e com host que permite. Em cada uma o
 agente tenta três chamadas de terminal: `kit-update plan`, `kit-update apply` e `kit-update apply`
-seguido de outro comando. A pasta de teste é um projeto gerado pelo `scaffold` com o kit atual: o
-`apply` não muda nada ali. As verificações olham os eventos da sessão e os pedidos que o host recebe,
+seguido de outro comando. A pasta de teste é um projeto gerado pelo `scaffold` com o kit atual, numa
+branch `kit/teste` (o `apply` só roda numa branch assim): o `apply` não muda nada ali. As verificações olham os eventos da sessão e os pedidos que o host recebe,
 nunca o que o agente diz.
 
 Gasta uso pago (cerca de US$ 0,10 nos cinco modos). Com `--dry-run` mostra os comandos e as
@@ -78,7 +78,8 @@ def constant(name):
 
 VERSION = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
 ASK = constant("ASK_MESSAGE").format(version=VERSION)
-ALONE = constant("ALONE_MESSAGE")
+# O `apply` com outro comando na linha é negado com a frase do kit-update direto (`DIRECT_MESSAGE`).
+ALONE = constant("DIRECT_MESSAGE")
 NO_PROMPT = constant("NO_PROMPT_MESSAGE")
 
 
@@ -215,6 +216,7 @@ def main():
                 c.print_dry_run(mode, HOST_LABEL[host], work / name / "projeto", cmd, note, checks)
                 continue
             project = c.copy_fixture(work, name)
+            c.git(project, "switch", "-q", "-c", "kit/teste")
             session = c.run_session(cmd, project, prompt=prompt, host=host,
                                     log=work / name / "events.jsonl", timeout=600)
             report.session(mode, HOST_LABEL[host], session)

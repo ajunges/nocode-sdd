@@ -1,6 +1,8 @@
 """Testes do `kit-update`: leva o kit novo a um projeto já criado por uma versão anterior."""
 import hashlib
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -11,7 +13,8 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kit_helpers import (  # noqa: E402
-    ANSWERS, KIT, OLD_FIXTURES, PLUGIN, install, kit_update, make_old_project, run, scaffold, section, status, tree,
+    ANSWERS, KIT, OLD_CHECKS, OLD_FIXTURES, PLUGIN, git, init_git, install, kit_update, make_old_project, run,
+    scaffold, section, status, tree,
 )
 import _kit  # noqa: E402
 
@@ -245,6 +248,7 @@ class KitUpdateTest(unittest.TestCase):
         self.assertIn("F-base-4", verify.stderr)
         self.assertIn("Onde está publicado", verify.stderr)
 
+    @unittest.skipIf(os.geteuid() == 0, "root lê qualquer arquivo; o chmod não provoca a falha")
     def test_falha_depois_das_copias_sai_com_3_nao_grava_o_carimbo_e_o_apply_seguinte_conclui(self):
         gitignore = self.antigo / ".gitignore"
         gitignore.chmod(0o444)
@@ -404,6 +408,195 @@ class KitUpdateTest(unittest.TestCase):
         self.assertEqual(kit_update(self.antigo, "apply").returncode, 0)
         self.assertEqual(kit_update(self.antigo, "plan").stdout.strip(), "Nada muda.")
 
+    # --- correção, rodada 2 ---
+
+    def instantaneo(self, raiz=None):
+        """Caminho -> (tamanho, mtime, modo) de tudo, sem `.git` e sem abrir nenhum arquivo."""
+        raiz = Path(raiz or self.antigo)
+        resultado = {}
+        for pasta, nomes, arquivos in os.walk(raiz):
+            nomes[:] = [nome for nome in nomes if nome != ".git"]
+            for nome in arquivos:
+                caminho = Path(pasta) / nome
+                info = caminho.lstat()
+                resultado[caminho.relative_to(raiz).as_posix()] = (info.st_size, info.st_mtime_ns, info.st_mode)
+        return resultado
+
+    @unittest.skipIf(os.geteuid() == 0, "root lê qualquer arquivo; o chmod não provoca a falha")
+    def test_arquivo_que_sai_e_ilegivel_sai_com_1_dizendo_qual_e_nao_grava(self):
+        self.atualiza_tudo()
+        velho = self.antigo / "scripts/checks/velho"
+        velho.write_text("velho\n", encoding="utf-8")
+        self.carimba('"scripts/checks/velho" = "0"')
+        velho.chmod(0)
+        self.addCleanup(velho.chmod, 0o644)
+        antes = self.instantaneo()
+        for subcomando in ("plan", "apply"):
+            with self.subTest(subcomando=subcomando):
+                saida = kit_update(self.antigo, subcomando)
+                self.assertEqual(saida.returncode, 1, saida.stderr)
+                self.assertIn("scripts/checks/velho", saida.stderr)
+                self.assertNotIn("Traceback", saida.stderr)
+                self.assertNotIn("Falha ao gravar", saida.stderr)
+                self.assertEqual(self.instantaneo(), antes)
+
+    def test_settings_que_e_link_para_fora_nao_e_lido_nem_impresso(self):
+        self.atualiza_tudo()
+        fora = self.tmp / "fora.json"
+        fora.write_text('{"env": {"CHAVE": "SEGREDO-DE-FORA-123"}}', encoding="utf-8")
+        (self.antigo / ".claude/settings.json").unlink()
+        (self.antigo / ".claude/settings.json").symlink_to(fora)
+        antes = self.instantaneo()
+        for subcomando in ("plan", "apply", "settings", "agents"):
+            with self.subTest(subcomando=subcomando):
+                saida = kit_update(self.antigo, subcomando)
+                self.assertEqual(saida.returncode, 1, saida.stdout)
+                self.assertIn("link simbólico", saida.stderr)
+                self.assertIn(".claude/settings.json", saida.stderr)
+                self.assertNotIn("SEGREDO-DE-FORA", saida.stdout + saida.stderr)
+                self.assertEqual(self.instantaneo(), antes)
+        self.assertIn("SEGREDO-DE-FORA-123", ler(fora))
+
+    def test_destino_do_kit_que_e_link_para_dentro_do_projeto_nao_e_sobrescrito(self):
+        self.atualiza_tudo()
+        alvo = self.antigo / "docs/product.md"
+        conteudo = ler(alvo)
+        start = self.antigo / "scripts/checks/start"
+        start.unlink()
+        start.symlink_to(alvo)
+        for subcomando in ("plan", "apply", "settings", "agents"):
+            with self.subTest(subcomando=subcomando):
+                saida = kit_update(self.antigo, subcomando)
+                self.assertEqual(saida.returncode, 1, saida.stdout)
+                self.assertIn("scripts/checks/start", saida.stderr)
+                self.assertIn("link simbólico", saida.stderr)
+                self.assertEqual(ler(alvo), conteudo)
+
+    def test_pasta_do_kit_que_e_link_e_recusada(self):
+        self.atualiza_tudo()
+        (self.antigo / ".githooks").rename(self.antigo / "githooks-real")
+        (self.antigo / ".githooks").symlink_to("githooks-real")
+        antes = self.instantaneo()
+        for subcomando in ("plan", "apply"):
+            with self.subTest(subcomando=subcomando):
+                saida = kit_update(self.antigo, subcomando)
+                self.assertEqual(saida.returncode, 1, saida.stdout)
+                self.assertIn(".githooks/pre-commit", saida.stderr)
+                self.assertIn("link simbólico", saida.stderr)
+                self.assertEqual(self.instantaneo(), antes)
+
+    def test_carimbo_gitignore_e_agents_que_sao_link_sao_recusados(self):
+        self.atualiza_tudo()
+        for nome in (_kit.STAMP, ".gitignore", "AGENTS.md"):
+            caminho = self.antigo / nome
+            copia = self.antigo / "docs" / "copia-de-teste"
+            copia.write_bytes(caminho.read_bytes())
+            caminho.unlink()
+            caminho.symlink_to(copia)
+            for subcomando in ("plan", "apply", "settings", "agents"):
+                with self.subTest(arquivo=nome, subcomando=subcomando):
+                    saida = kit_update(self.antigo, subcomando)
+                    self.assertEqual(saida.returncode, 1, saida.stdout)
+                    self.assertIn(nome, saida.stderr)
+                    self.assertIn("link simbólico", saida.stderr)
+            caminho.unlink()
+            caminho.write_bytes(copia.read_bytes())
+            copia.unlink()
+        self.assertEqual(kit_update(self.antigo, "plan").stdout.strip(), "Nada muda.")
+
+    def test_carimbo_com_outra_caixa_nao_apaga_o_destino_do_kit(self):
+        self.atualiza_tudo()
+        self.carimba('"scripts/checks/GUARD" = "0"', '"Scripts/Checks/stop" = "0"', '"agents.md" = "0"')
+        guard = self.antigo / "scripts/checks/guard"
+        antes = guard.read_bytes()
+        for subcomando in ("plan", "apply"):
+            with self.subTest(subcomando=subcomando):
+                saida = kit_update(self.antigo, subcomando)
+                self.assertEqual(saida.returncode, 0, saida.stderr)
+                self.assertNotIn("Arquivos que sa", saida.stdout)
+                ignoradas = section(saida.stdout, "Entradas do carimbo ignoradas")
+                for entrada in ("scripts/checks/GUARD", "Scripts/Checks/stop", "agents.md"):
+                    self.assertIn(entrada, ignoradas)
+                self.assertEqual(guard.read_bytes(), antes)
+                self.assertTrue((self.antigo / "scripts/checks/stop").is_file())
+        self.assertEqual(install.plan(self.antigo)["saem"], [])
+
+    def test_projeto_0_2_6_intacto_nao_tem_alterados_a_mao(self):
+        with tempfile.TemporaryDirectory() as outro:
+            intacto = make_old_project(outro, alter_verify=False)
+            for subcomando in ("plan", "apply"):
+                with self.subTest(subcomando=subcomando):
+                    saida = kit_update(intacto, subcomando)
+                    self.assertEqual(saida.returncode, 0, saida.stderr)
+                    self.assertNotIn("Alterados à mão", saida.stdout)
+                    self.assertTrue(section(saida.stdout, "Arquivos que mudam" if subcomando == "plan"
+                                            else "Arquivos que mudaram"))
+
+    def test_projeto_0_2_6_so_conta_como_alterado_o_arquivo_que_o_projeto_mexeu(self):
+        saida = kit_update(self.antigo, "plan").stdout
+        self.assertEqual(section(saida, "Alterados à mão").strip().split("\n")[1:], ["- scripts/checks/verify"])
+        (self.antigo / "scripts/checks/guard").write_text("#!/bin/sh\necho meu\n", encoding="utf-8")
+        saida = kit_update(self.antigo, "plan").stdout
+        self.assertEqual(section(saida, "Alterados à mão").strip().split("\n")[1:],
+                         ["- scripts/checks/guard", "- scripts/checks/verify"])
+
+    def test_tabela_dos_kits_antigos_tem_os_arquivos_da_0_2_6_e_so_caminhos_do_kit(self):
+        destinos = {dest for _, dest, _, classe in install.KIT_FILES if classe == "kit"}
+        self.assertTrue(set(install.OLD_KIT_HASHES) <= destinos)
+        for arquivo in OLD_CHECKS.iterdir():
+            with self.subTest(arquivo=arquivo.name):
+                resumo = hashlib.sha256(arquivo.read_bytes()).hexdigest()
+                self.assertIn(resumo, install.OLD_KIT_HASHES[f"scripts/checks/{arquivo.name}"])
+
+    def test_apply_so_roda_numa_branch_kit(self):
+        frase = ("A atualização só é aplicada na cópia da atualização, numa branch que começa por kit/. "
+                 "Nada foi gravado.")
+        for nome in ("main", "feature/x", "kit-x", "kitty/x", "claude/kit/x"):
+            git(self.antigo, "switch", "-q", "-C", nome)
+            antes = self.instantaneo()
+            with self.subTest(branch=nome):
+                saida = kit_update(self.antigo, "apply")
+                self.assertEqual(saida.returncode, 1, saida.stdout)
+                self.assertIn(frase, saida.stderr)
+                self.assertEqual(self.instantaneo(), antes)
+                for subcomando in ("plan", "settings", "agents"):
+                    self.assertEqual(kit_update(self.antigo, subcomando).returncode, 0, subcomando)
+        git(self.antigo, "switch", "-q", "--detach")
+        with self.subTest(branch="detached"):
+            saida = kit_update(self.antigo, "apply")
+            self.assertEqual(saida.returncode, 1, saida.stdout)
+            self.assertIn(frase, saida.stderr)
+        git(self.antigo, "switch", "-q", "-C", "kit/0.2.13")
+        self.assertEqual(kit_update(self.antigo, "apply").returncode, 0)
+
+    def test_apply_fora_de_um_repositorio_git_nao_grava(self):
+        novo = self.tmp / "sem-git"
+        shutil.copytree(self.antigo, novo, ignore=shutil.ignore_patterns(".git"))
+        antes = self.instantaneo(novo)
+        saida = kit_update(novo, "apply")
+        self.assertEqual(saida.returncode, 1, saida.stdout)
+        self.assertIn("começa por kit/", saida.stderr)
+        self.assertEqual(self.instantaneo(novo), antes)
+
+    def test_settings_com_aninhamento_enorme_e_json_invalido_sem_traceback(self):
+        (self.antigo / ".claude/settings.json").write_text("[" * 200000, encoding="utf-8")
+        antes = self.instantaneo()
+        for subcomando in ("plan", "apply", "settings"):
+            with self.subTest(subcomando=subcomando):
+                saida = kit_update(self.antigo, subcomando)
+                self.assertEqual(saida.returncode, 1, saida.stderr)
+                self.assertIn("settings.json", saida.stderr)
+                self.assertNotIn("Traceback", saida.stderr)
+                self.assertEqual(self.instantaneo(), antes)
+        # Aninhamento que o parser aceita mas o resto do processamento não aguenta: também sem traceback.
+        fundo = 500
+        (self.antigo / ".claude/settings.json").write_text(
+            '{"x": ' + "[" * fundo + "]" * fundo + ', "hooks": {}}', encoding="utf-8")
+        for subcomando in ("plan", "settings"):
+            with self.subTest(subcomando=subcomando, fundo=fundo):
+                saida = kit_update(self.antigo, subcomando)
+                self.assertNotIn("Traceback", saida.stderr)
+
 
 class KitUpdateBordasTest(unittest.TestCase):
     def setUp(self):
@@ -433,6 +626,8 @@ class KitUpdateBordasTest(unittest.TestCase):
     def test_projeto_em_dia_nao_tem_o_que_atualizar(self):
         novo = self.tmp / "novo"
         self.assertEqual(scaffold(novo, ANSWERS).returncode, 0)
+        init_git(novo)
+        git(novo, "switch", "-c", "kit/atualizacao")
         antes = tree(novo)
         self.assertEqual(kit_update(novo, "plan").stdout.strip(), "Nada muda.")
         self.assertEqual(kit_update(novo, "apply").stdout.strip(), "Nada muda.")

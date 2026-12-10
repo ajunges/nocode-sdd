@@ -1,0 +1,368 @@
+#!/usr/bin/env -S uv run --no-cache --script
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 André Junges
+# /// script
+# requires-python = "==3.14.*"
+# dependencies = []
+# ///
+"""Mostra, confere e calcula mudanças do perfil do projeto (docs/profile.toml).
+
+Uso:
+    profile questions
+    profile show | rules | check
+    profile diff <mudança>
+    profile render <mudança>
+
+Mudança: --set chave=valor (repetível), --answers arquivo.json, --adiar regra
+--motivo caminho --vence AAAA-MM-DD, --retirar regra (repetível), --data AAAA-MM-DD,
+--novo (parte do zero; exige --answers).
+
+O comando só lê e escreve na saída padrão: quem grava docs/profile.toml é o agente,
+com o que `render` imprime. Saída 0: certo. Saída 1: o perfil, ou o resultado da
+mudança, não vale, ou o arquivo atual não abre. Saída 2: uso errado ou mudança
+recusada. Em 1 e 2 nada vai para a saída padrão; os problemas vão para o erro
+padrão, um por linha.
+"""
+import json
+import re
+import sys
+from datetime import date
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _lib as lib  # noqa: E402
+import _profile as prof  # noqa: E402
+
+USAGE = (
+    "Uso: profile questions | show | rules | check | diff <mudança> | render <mudança>\n"
+    "Mudança: --set chave=valor (repetível), --answers arquivo.json, "
+    "--adiar regra --motivo caminho --vence AAAA-MM-DD, --retirar regra (repetível), "
+    "--data AAAA-MM-DD, --novo (exige --answers)"
+)
+OUTSIDE_PROJECT = "Este comando roda dentro do projeto, e a pasta atual não está em um repositório."
+DELIVERY = {"github": "pelo GitHub", "local": "só neste computador"}
+
+
+class Exit(Exception):
+    """Termina com `code`; `lines` vão para o erro padrão, uma por linha."""
+
+    def __init__(self, code, *lines):
+        super().__init__(code)
+        self.code, self.lines = code, lines
+
+
+def usage_error(message):
+    return Exit(2, message, USAGE)
+
+
+def sentence(text):
+    return text[:1].upper() + text[1:]
+
+
+def parse_date(text, option):
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        raise usage_error(f"{option} deve ser uma data no formato AAAA-MM-DD.")
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        raise usage_error(f"{option} não é uma data que existe: {text}.") from None
+
+
+def read_answers(path):
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise Exit(2, f"Não consegui ler o arquivo de respostas {path}.") from None
+    attributes = data.get("atributos") if isinstance(data, dict) else None
+    if not isinstance(attributes, dict):
+        raise Exit(2, f'O arquivo {path} precisa trazer a chave "atributos" com as respostas.')
+    for key in attributes:
+        if key not in prof.attribute_values():
+            raise Exit(2, f'O arquivo {path} traz a chave "{key}", que não é uma resposta das perguntas. '
+                          f"As respostas são: {', '.join(prof.attribute_values())}")
+    return attributes
+
+
+def parse_change(args):
+    """(mudança, dia, novo). A mudança é a de `prof.apply`."""
+    sets, retire, answers = {}, [], {}
+    defer = motivo = vence = None
+    day, novo = date.today(), False
+    items = iter(args)
+
+    def value(option):
+        try:
+            return next(items)
+        except StopIteration:
+            raise usage_error(f"Faltou o valor de {option}.") from None
+
+    for arg in items:
+        if arg == "--set":
+            key, sep, text = value(arg).partition("=")
+            if not sep or not key:
+                raise usage_error("--set pede chave=valor.")
+            sets[key] = {"true": True, "false": False}.get(text, text)
+        elif arg == "--answers":
+            answers = read_answers(value(arg))
+        elif arg == "--adiar":
+            if defer:
+                raise usage_error("Só dá para adiar uma regra por vez.")
+            defer = value(arg)
+        elif arg == "--motivo":
+            motivo = value(arg)
+        elif arg == "--vence":
+            vence = parse_date(value(arg), arg)
+        elif arg == "--retirar":
+            retire.append(value(arg))
+        elif arg == "--data":
+            day = parse_date(value(arg), arg)
+        elif arg == "--novo":
+            novo = True
+        else:
+            raise usage_error(f"Opção desconhecida: {arg}.")
+    if defer and (motivo is None or vence is None):
+        raise usage_error("--adiar pede também --motivo e --vence.")
+    if not defer and (motivo is not None or vence is not None):
+        raise usage_error("--motivo e --vence só valem junto de --adiar.")
+    if novo and not answers:
+        raise usage_error("--novo exige --answers com as respostas.")
+    adiar = {"regra": defer, "motivo": motivo, "vence_em": vence} if defer else None
+    return {"set": {**answers, **sets}, "adiar": adiar, "retirar": retire}, day, novo
+
+
+def project_profile():
+    root = lib.copy_root(Path.cwd())
+    if root is None:
+        raise Exit(2, OUTSIDE_PROJECT)
+    try:
+        return prof.load(root)
+    except prof.ProfileError as e:
+        raise Exit(1, sentence(str(e))) from None
+
+
+def rules_by_id():
+    return {r["id"]: r for r in prof.catalog()["regras"]}
+
+
+def component_names():
+    return {c["codigo"]: c["nome"] for c in prof.catalog()["componentes"]}
+
+
+def question_of(attribute):
+    return next(q for q in prof.catalog()["perguntas"] if q["atributo"] == attribute)
+
+
+def value_text(value):
+    return str(value).lower() if isinstance(value, bool) else str(value)
+
+
+def label_of(question, value):
+    """O rótulo da opção que tem esse valor; sem resposta, o aviso."""
+    for option in question["opcao"]:
+        if type(option["valor"]) is type(value) and option["valor"] == value:
+            return option["rotulo"]
+    return "sem resposta" if value is None else value_text(value)
+
+
+def origin_text(numbers):
+    if not numbers:
+        return "sempre ligado"
+    if len(numbers) == 1:
+        return f"ligado pela pergunta {numbers[0]}"
+    return f"ligado pelas perguntas {', '.join(numbers[:-1])} e {numbers[-1]}"
+
+
+def verdict_text(rule, verdict, profile, today):
+    if verdict == "adiada":
+        exception = prof.active_exception(rule["id"], profile, today)
+        return f"adiada até {exception['vence_em'].isoformat()}: {exception['motivo']}"
+    if verdict == "bloqueia":
+        return "bloqueia"
+    if rule["bloqueia_em"] == prof.REAL_DATA:
+        return "avisa, bloqueia a partir do primeiro dado real"
+    return f"avisa, bloqueia a partir de {prof.stage_name(rule['bloqueia_em'])}"
+
+
+def deferral_change_text(was, now):
+    def described(deferral):
+        return f"até {value_text(deferral[0])} ({deferral[1]})"
+
+    if was is None:
+        return f"novo adiamento até {value_text(now[0])}. Motivo: {now[1]}"
+    if now is None:
+        return f"adiamento retirado (era até {value_text(was[0])})"
+    return f"de {described(was)} para {described(now)}"
+
+
+def rule_line(rule, verdict, profile, today, indent="  "):
+    text = f"{indent}{rule['id']} ({rule['nome']}): {rule['exige'].rstrip('.')}. "
+    text += f"Veredito: {verdict_text(rule, verdict, profile, today)}"
+    return text + ("; conferida por script." if rule["sensor"] == "computacional" else ".")
+
+
+def component_rules(profile, today, code):
+    return [(r, v) for r, v in prof.linked_rules(profile, today) if r["id"].rsplit("-", 1)[0] == code]
+
+
+def questions_text():
+    blocks = []
+    for q in prof.catalog()["perguntas"]:
+        lines = [f"Pergunta {q['numero']} ({q['atributo']}): {q['texto']}"]
+        if "so_se" in q:
+            ((name, wanted),) = q["so_se"].items()
+            when = question_of(name)
+            lines.append(f"  Só se pergunta quando a resposta da pergunta {when['numero']} é "
+                         f"\"{label_of(when, wanted)}\".")
+        lines += [f"  - {o['rotulo']} [{value_text(o['valor'])}]" for o in q["opcao"]]
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks) + "\n"
+
+
+def show_text(profile, today):
+    attributes = profile["atributos"]
+    lines = [f"Estágio: {prof.stage_name(profile['estagio'])}",
+             f"Entrega: {DELIVERY.get(profile.get('entrega'), profile.get('entrega'))}",
+             f"Dado real: {'já existe' if profile['dados_reais'] else 'ainda não existe'}", "", "Respostas"]
+    for q in prof.catalog()["perguntas"]:
+        if all(attributes[name] == wanted for name, wanted in q.get("so_se", {}).items()):
+            lines.append(f"  {q['numero']}. {q['texto']} Resposta: {label_of(q, attributes[q['atributo']])}")
+    names = component_names()
+    lines += ["", "Componentes ligados"]
+    lines += [f"  {code} ({names[code]}): {origin_text(numbers)}"
+              for code, numbers in prof.components(attributes).items()]
+    lines += ["", "Adiamentos"]
+    exceptions = profile.get("excecoes")
+    deferrals = [e for e in exceptions if isinstance(e, dict)] if isinstance(exceptions, list) else []
+    for e in deferrals:
+        rule = rules_by_id().get(e.get("regra"))
+        title = f"{rule['id']} ({rule['nome']})" if rule else str(e.get("regra"))
+        until = e.get("vence_em")
+        valid_date = prof._is_date(until)
+        until_text = f"até {until.isoformat()}" if valid_date else "data inválida"
+        expired = " (venceu)" if valid_date and until < today else ""
+        motivo = e["motivo"] if prof._is_text(e.get("motivo")) else "sem motivo"
+        lines.append(f"  {title}: {until_text}{expired}. Motivo: {motivo}")
+    if not deferrals:
+        lines.append("  Nenhum.")
+    return "\n".join(lines) + "\n"
+
+
+def rules_text(profile, today):
+    names = component_names()
+    blocks = []
+    for code in [*prof.components(profile["atributos"]), "K"]:
+        lines = [f"{code} ({names[code]})" if code in names else "K (Regras do kit)"]
+        lines += [rule_line(r, v, profile, today) for r, v in component_rules(profile, today, code)]
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks) + "\n"
+
+
+def diff_text(before, after, today):
+    changes = prof.diff(before, after, today)
+    names = component_names()
+    rules = rules_by_id()
+    blocks = []
+    if changes["estagio"]:
+        was, now = changes["estagio"]
+        blocks.append(f"Estágio\n  de {prof.stage_name(was)} para {prof.stage_name(now)}")
+    if changes["dados_reais"]:
+        now = changes["dados_reais"][1]
+        blocks.append("Dado real\n  " + ("passa a existir" if now else "deixa de existir"))
+    if changes["respostas"]:
+        lines = ["Respostas que mudam"]
+        for number, attribute, was, now in changes["respostas"]:
+            q = question_of(attribute)
+            lines += [f"  Pergunta {number}: {q['texto']}", f"    de {label_of(q, was)} para {label_of(q, now)}"]
+        blocks.append("\n".join(lines))
+    origins = prof.components(after["atributos"])
+    if changes["ligam"]:
+        lines = ["Componentes que ligam"]
+        for code in changes["ligam"]:
+            lines.append("  K (Regras do kit)" if code == "K" else f"  {code} ({names[code]}): {origin_text(origins[code])}")
+            lines += [rule_line(r, v, after, today, "    ") for r, v in component_rules(after, today, code)]
+        blocks.append("\n".join(lines))
+    if changes["desligam"]:
+        blocks.append("\n".join(["Componentes que desligam"] + [f"  {c} ({names[c]})" for c in changes["desligam"]]))
+    if changes["adiamentos"]:
+        lines = ["Adiamentos que mudam"]
+        for rule_id, was, now in changes["adiamentos"]:
+            lines.append(f"  {rule_id} ({rules[rule_id]['nome']}): {deferral_change_text(was, now)}"
+                         if rule_id in rules else f"  {rule_id}: {deferral_change_text(was, now)}")
+        blocks.append("\n".join(lines))
+    for title, key in (("Regras que passam a bloquear", "passam_a_bloquear"),
+                       ("Regras que deixam de bloquear", "deixam_de_bloquear")):
+        if changes[key]:
+            blocks.append("\n".join([title] + [f"  {r} ({rules[r]['nome']})" for r in changes[key]]))
+    return "\n\n".join(blocks) + "\n" if blocks else "Nada muda.\n"
+
+
+def blocking_text(after, today):
+    """O bloco dos sensores que bloqueariam agora, com o perfil resultante; vazio quando nenhum bloqueia."""
+    root = lib.copy_root(Path.cwd())
+    blocks = prof.sensors(root, after, today)[0] if root else []
+    if not blocks:
+        return ""
+    return "\n".join(["Conferido por script, bloquearia agora:"] + [f"  {b}" for b in blocks]) + "\n"
+
+
+def run_project_command(command):
+    """(saída padrão, avisos para o erro padrão) de show, rules ou check."""
+    profile = project_profile()
+    today = date.today()
+    problems = prof.validate(profile, today)
+    if command == "check":
+        if problems:
+            raise Exit(1, *map(sentence, problems))
+        return "O perfil do projeto está válido.\n", []
+    if not prof.can_evaluate(profile):
+        raise Exit(1, *map(sentence, problems))
+    text = show_text(profile, today) if command == "show" else rules_text(profile, today)
+    return text, [sentence(p) for p in problems]
+
+
+def run_change_command(command, args):
+    changes, day, novo = parse_change(args)
+    before = None if novo else project_profile()
+    try:
+        after = prof.apply(before, changes, day)
+    except prof.ChangeError as e:
+        raise Exit(2, f"{sentence(str(e))}.") from None
+    problems = prof.validate(after, day)
+    if problems:
+        raise Exit(1, *map(sentence, problems))
+    if command == "render":
+        return prof.render(after), []
+    text = diff_text(before, after, day)
+    extra = "" if novo else blocking_text(after, day)
+    return (text + "\n" + extra if extra else text), []
+
+
+def run(argv):
+    if not argv:
+        raise Exit(2, "Faltou dizer o que fazer.", USAGE)
+    command, args = argv[0], argv[1:]
+    if command in ("questions", "show", "rules", "check"):
+        if args:
+            raise usage_error(f"O comando {command} não recebe mais nada.")
+        return (questions_text(), []) if command == "questions" else run_project_command(command)
+    if command in ("diff", "render"):
+        return run_change_command(command, args)
+    raise usage_error(f"Comando desconhecido: {command}.")
+
+
+def main(argv):
+    try:
+        text, warnings = run(argv)
+    except Exit as e:
+        for line in e.lines:
+            print(line, file=sys.stderr)
+        return e.code
+    for line in warnings:
+        print(line, file=sys.stderr)
+    sys.stdout.write(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

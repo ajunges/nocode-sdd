@@ -208,7 +208,7 @@ class UpdateGuardTest(unittest.TestCase):
             (f"grep apply {caminho}", "deny"),
             (f"kit-update apply 'sem fechar", "deny"),
             (f"! {caminho} apply", "deny"),
-            (f"{caminho} apply --dest . #", "ask"),
+            (f"{caminho} apply --dest . #", "deny"),
             (f"{caminho} ap''ply", "ask"),
             (f"{caminho} {{apply,x}}", "deny"),
             (f"{caminho} --dest . $(echo apply)", "deny"),
@@ -296,13 +296,16 @@ class UpdateGuardTest(unittest.TestCase):
             with self.subTest(sub=sub):
                 self.assertEqual(self.decisao(f"{caminho} {sub} --dest $X")["permissionDecision"], "deny")
 
-    def test_plan_settings_agents_canonicos_e_plan_com_pipe_sem_resposta(self):
+    def test_plan_settings_agents_canonicos_sem_resposta_e_com_pipe_negado(self):
         caminho = self.kit_update()
         for comando in (f"{caminho} plan --dest .", f"{caminho} settings --dest .", f"{caminho} agents --dest .",
-                        f"{caminho} plan --dest . | head", f"{caminho} plan --dest . && git status",
                         f"{caminho} plan --dest ./apply-dir"):
             with self.subTest(comando=comando):
                 self.assertIsNone(self.decisao(comando))
+        # Com este kit-update como primeira palavra, o resto da linha so tem caractere da lista: o pipe sai.
+        for comando in (f"{caminho} plan --dest . | head", f"{caminho} plan --dest . && git status"):
+            with self.subTest(comando=comando):
+                self.assertEqual(self.decisao(comando)["permissionDecision"], "deny")
 
     def test_apply_escondido_depois_de_um_plan_na_mesma_linha_e_negado(self):
         caminho = self.kit_update()
@@ -365,6 +368,82 @@ class UpdateGuardTest(unittest.TestCase):
         # Evento inválido que cita o `kit-update` também é negado (o filtro entrega tudo que o cita).
         self.assertEqual(self.roda(f"{caminho} plan {{")[1]["permissionDecision"], "deny")
         self.assertIsNone(self.roda("git status {")[1])
+
+    # --- correção, rodada 1: lista de caracteres permitidos (A1 a A3) ---
+
+    def carga(self):
+        """O módulo do guard, carregado sem rodá-lo (o arquivo não tem extensão)."""
+        import importlib.machinery
+        import importlib.util
+        loader = importlib.machinery.SourceFileLoader("update_guard_sob_teste", str(GUARD))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        modulo = importlib.util.module_from_spec(spec)
+        loader.exec_module(modulo)
+        return modulo
+
+    def test_leitura_caractere_a_caractere(self):
+        so_literal = self.carga().literal_only
+        aceitos = ["kit-update apply --dest .", "a/b_c.d=e:f@g%h+i,j-k", "x\tapply", "ação café ÁÉ 123",
+                   "--dest 'pasta (a) & [b] $c ! * ? ~ `d` | ; < > # ^ {x}'", '--dest "pasta com espaço"',
+                   "'a'\"b\"c", "''", '""', "x=y"]
+        for texto in aceitos:
+            with self.subTest(aceito=texto):
+                self.assertTrue(so_literal(texto), texto)
+        negados = ["a(b)", "a|b", "a;b", "a&b", "a<b", "a>b", "a#b", "a^b", "a!b", "a$b", "a`b", "a\\b", "a*b",
+                   "a?b", "a[b]", "a{b}", "a~b", "=apply", "x =apply", "x\t=apply", "a\nb", "a\rb", "a\x00b",
+                   "a\x01b", "a\x7fb", "a\x85b", "a\x0bb", "a\x0cb", "a\x1bb", "a\u00a0b", "a\u2028b",
+                   "a\u200bb", "'sem fechar", '"sem fechar', "'a\x00b'", "'a\nb'", "'a\tb'", "'a\x1bb'",
+                   '"a$b"', '"a`b"', '"a\\b"', '"a!b"', '"a(b)"', "'a'\\'b'"]
+        for texto in negados:
+            with self.subTest(negado=texto):
+                self.assertFalse(so_literal(texto), repr(texto))
+
+    def test_a_ply_e_formas_que_o_zsh_resolve_para_apply_sao_negadas(self):
+        caminho = self.kit_update()
+        (self.tmp / "apply").write_text("", encoding="utf-8")  # no zsh, `a(p)ply` casa com este arquivo
+        formas = ('"{k}" a(p)ply --dest .', '"{k}" app(ly|x) --dest .', '{k} a(p)ply', '{k} a<->ply --dest .',
+                  '{k} =apply', '{k} --dest . =apply', '{k} a\x00pply', '{k} apply\x00', '{k} apply\x01',
+                  '{k} apply\x7f', '{k} apply\x1b[0m', '{k} apply\x0b', '{k} apply\x0c', '{k} apply\x85',
+                  '{k} apply\u2028x', '{k} apply\u00a0--dest', '{k} apply\u200b', "{k} apply '--dest",
+                  '{k} apply "--dest', "{k} apply --dest 'a\x00b'", "{k} apply --dest 'a\nb'",
+                  '{k} apply ^x', '{k} apply !x', '{k} ap{{p}}ly', '{k} a[p]ply', '{k} apply # x',
+                  '{k} apply --dest "$X"', '{k} apply --dest "`x`"', '{k} apply --dest "a\\b"',
+                  '{k} apply (x)', '{k} (apply)', '{k} apply < x', '{k} apply > x', '{k} a*', '{k} apply\\')
+        for forma in formas:
+            comando = forma.format(k=caminho)
+            with self.subTest(comando=comando):
+                resposta = self.decisao(comando)
+                self.assertIsNotNone(resposta, "saiu sem resposta")
+                self.assertEqual(resposta["permissionDecision"], "deny")
+                self.assertIn("roda sozinho", resposta["permissionDecisionReason"])
+
+    def test_formas_canonicas_dos_quatro_subcomandos_com_pasta_de_espaco_e_acento(self):
+        caminho = self.kit_update()
+        pastas = ("'/Users/Maria José/Meus Projetos/agenda'", '"/Users/Maria José/Meus Projetos/agenda"',
+                  "'/Users/Maria/Meus Projetos (novo) & [x]/ação $1'", "/tmp/ação_1.2-x", ".")
+        for pasta in pastas:
+            for sub in ("plan", "settings", "agents"):
+                with self.subTest(sub=sub, pasta=pasta):
+                    self.assertIsNone(self.decisao(f"{caminho} {sub} --dest {pasta}"))
+            with self.subTest(sub="apply", pasta=pasta):
+                self.assertEqual(self.decisao(f"{caminho} apply --dest {pasta}")["permissionDecision"], "ask")
+                self.assertEqual(self.decisao(f"'{caminho}' apply --dest={pasta}")["permissionDecision"], "ask")
+
+    def test_negacao_de_subcomando_que_nao_e_apply_nao_fala_em_aplicar(self):
+        caminho = self.kit_update()
+        for sub in ("plan", "settings", "agents"):
+            with self.subTest(sub=sub):
+                razao = self.decisao(f"{caminho} {sub} --dest (x)")["permissionDecisionReason"]
+                self.assertIn("roda sozinho", razao)
+                self.assertIn("chamado direto", razao)
+                self.assertIn("aspas simples", razao)
+                self.assertNotIn("aplic", razao)
+        # apply (ou o que o guard nao sabe dizer o que e) segue com a frase do apply, que tambem fala das aspas.
+        for comando in (f"{caminho} apply --dest (x)", f"{caminho} a(p)ply"):
+            with self.subTest(comando=comando):
+                razao = self.decisao(comando)["permissionDecisionReason"]
+                self.assertIn("aplica", razao)
+                self.assertIn("aspas simples", razao)
 
     def test_modos_que_pedem_a_confirmacao_sao_os_do_pretool(self):
         self.assertEqual(constante(GUARD, "PROMPT_MODES"), constante(PRETOOL, "PROMPT_MODES"))
