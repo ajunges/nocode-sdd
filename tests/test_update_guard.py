@@ -474,6 +474,26 @@ class UpdateGuardTest(unittest.TestCase):
                 self.assertEqual(resposta["permissionDecision"], "deny")
                 self.assertIn("chamado direto", resposta["permissionDecisionReason"])
 
+    def test_plugin_em_pasta_com_espaco_outra_ocorrencia_do_caminho_tambem_nega(self):
+        copia = self.tmp / "pasta com espaço" / "nocode-sdd"
+        shutil.copytree(PLUGIN, copia, ignore=shutil.ignore_patterns("__pycache__"))
+        k, p = self.kit_update(copia), str(copia)
+        escapado = k.replace(" ", "\\ ")
+        formas = [
+            f"eval '{escapado} a\"\"pply --dest .'", f"sh -c '\"{k}\" a\"\"pply --dest .'",
+            f"sh -c '\"{p}/scripts/./kit-update\" a\"\"pply'", f"sh -c '\"{p}//scripts//kit-update\" a\"\"pply'",
+            f"sh -c '\"{p}/hooks/../scripts/kit-update\" a\"\"pply'", f"cat \"{k}\"",
+            f"\"{k}\" plan --dest . \"{k}\"", f"xargs \"{k}\" --dest . < arquivo",
+        ]
+        for comando in formas:
+            with self.subTest(comando=comando):
+                resposta = self.decisao(comando, root=copia)
+                self.assertIsNotNone(resposta, "saiu sem resposta")
+                self.assertEqual(resposta["permissionDecision"], "deny")
+        # A forma canônica continua valendo.
+        self.assertEqual(self.decisao(f"\"{k}\" apply --dest .", root=copia)["permissionDecision"], "ask")
+        self.assertIsNone(self.decisao(f"\"{k}\" plan --dest .", root=copia))
+
     def test_caminho_com_aspas_no_meio_glob_e_maiuscula_que_chegam_a_este_kit_update_negam(self):
         # Formas achadas na rodada 2 contra o proprio guard: o shell tira as aspas de `scr""ipts`, expande
         # `kit-update*` e, no macOS, `KIT-UPDATE` abre o mesmo arquivo.
