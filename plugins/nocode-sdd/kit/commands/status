@@ -25,6 +25,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 import unicodedata
 from datetime import date, datetime
 from pathlib import Path
@@ -47,6 +48,7 @@ GITLEAKS_NOTE = ("A varredura antes do commit fica só com os formatos do kit. P
                  "`brew install gitleaks` (macOS) ou o guia em https://github.com/gitleaks/gitleaks.")
 CHANGE_BRANCH = re.compile(r"^change/(\d{4}-[a-z0-9][a-z0-9-]*)$")
 OTHER_BRANCHES = (("profile/", "mudança de perfil em andamento"), ("kit/", "atualização do kit em andamento"))
+KIT_DELIVERED = "atualização do kit entregue, a cópia pode ser removida"
 DELIVERIES = {"github": "pelo GitHub", "local": "só neste computador"}
 FETCH_EXTRA = ("--prune", "+refs/heads/change/*:refs/remotes/origin/change/*")
 MAX_TEXT = 80
@@ -362,6 +364,39 @@ def change_point(reader, delivered):
     return point_of(records, archived, delivered)
 
 
+def kit_version_at(main, ref):
+    """Versão do kit no carimbo de `ref`, em números para comparar, ou None sem carimbo legível."""
+    try:
+        version = tomllib.loads(lib.git_output(main, "show", f"{ref}:{kit.STAMP}") or "")["versao"]
+        return tuple(int(part) for part in version.split("."))
+    except (tomllib.TOMLDecodeError, KeyError, AttributeError, ValueError):
+        return None
+
+
+def kit_delivered(main, path, branch):
+    """A atualização da branch `kit/*` já chegou à `main`, local ou a que veio do GitHub.
+
+    O merge por squash não deixa o git dizer isso; o carimbo diz: a `main` traz o kit na versão da
+    branch ou mais nova. Só conta com a cópia sem alteração pendente e a branch com commit próprio:
+    atualização aplicada e ainda não gravada, ou cópia recém-criada, continua em andamento.
+
+    A prova é a versão, não o conteúdo: a `main` que chegou à mesma versão por outra entrega também
+    conta, porque o que a branch traz está superado. Vale para o merge por squash, o do `update`;
+    entregue por merge comum, a branch fica sem commit próprio e continua em andamento.
+    """
+    if path.is_dir() and lib.git_output(path, "status", "--porcelain") != "":
+        return False
+    version = kit_version_at(main, f"refs/heads/{branch}")
+    if version is None:
+        return False
+    for ref in ("refs/heads/main", "refs/remotes/origin/main"):
+        there = kit_version_at(main, ref)
+        ahead = lib.git_output(main, "rev-list", "--count", f"{ref}..refs/heads/{branch}")
+        if there is not None and there >= version and ahead not in (None, "0"):
+            return True
+    return False
+
+
 def changes_block(root, facts):
     lines = ["Mudanças em andamento"]
     main = lib.main_folder(root)
@@ -396,6 +431,8 @@ def changes_block(root, facts):
         else:
             for prefix, text in OTHER_BRANCHES:
                 if (branch or "").startswith(prefix):
+                    if prefix == "kit/" and kit_delivered(main, path, branch):
+                        text = KIT_DELIVERED
                     entries.append(f"- {plain(branch)} ({where(path)}): {text}")
     refs = (lib.git_output(main, "for-each-ref", "--format=%(refname)", "refs/heads/change",
                            "refs/remotes/origin/change") or "").splitlines()

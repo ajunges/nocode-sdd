@@ -39,3 +39,7 @@ texto = "A conferência de segredos deixou de acusar por engano o registro que a
 [[versao]]
 numero = "0.2.15"
 texto = "A proteção que impede pular a conferência feita a cada gravação ficou mais difícil de contornar, e um pedido de confirmação deixou de poder encobrir uma ação que seria recusada."
+
+[[versao]]
+numero = "0.2.16"
+texto = "O comando que mostra a situação do projeto deixou de apontar como em andamento uma atualização das proteções que já foi entregue."
