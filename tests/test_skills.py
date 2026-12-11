@@ -1382,7 +1382,7 @@ class SkillsTest(unittest.TestCase):
 
     def test_novidades_estao_em_linguagem_de_negocio(self):
         dados = tomllib.loads((KIT / "novidades.toml").read_text(encoding="utf-8"))
-        self.assertEqual(len(dados["versao"]), 8)
+        self.assertEqual(len(dados["versao"]), 9)
         for versao in dados["versao"]:
             texto = versao["texto"]
             for proibido in ("scripts/", ".md", ".toml", "`"):

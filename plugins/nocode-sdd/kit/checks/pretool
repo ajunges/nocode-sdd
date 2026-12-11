@@ -9,11 +9,18 @@
 alguma regra se aplica.
 
 Cada regra é uma função `regra(event) -> (decisão, motivo) | None`, com decisão
-"deny" ou "ask". `RULES` define a ordem: vale a primeira que decidir. Sem decisão,
-não imprime nada.
+"deny" ou "ask". Todas as regras são consultadas, na ordem de `RULES`: a primeira negação
+vence; sem negação, vale o primeiro pedido de confirmação. Sem decisão, não imprime nada.
 
 Limite conhecido: comando recursivo que nunca nomeia o arquivo (`grep -r KEY .`,
 `tar`, `find -exec cat`) não é detectado.
+
+Limites conhecidos da regra dos hooks de commit (`hooks_rule`), que lê o texto do comando e não
+o que o shell faz com ele: comando que chega ao shell por pipe para `sh` ou por `<<<` só é pego
+pela opção longa, e o que está num arquivo de script não é pego; opção ou nome montado por
+expansão (`$'..'`, `${x}`); atalho do git (`alias.*`), inclusão de configuração e comando interno do git que grava
+sem hook (`commit-tree`); edição do `.git/config` pelo terminal; gitleaks falso antes no `PATH`.
+A varredura de segredos do CI não depende do agente e roda antes de juntar.
 """
 import fnmatch
 import json
@@ -99,10 +106,21 @@ WRAPPED_MESSAGE = (
     "Este comando está embrulhado demais para ser conferido (um shell dentro de outro, ou `eval` "
     "dentro de `eval`), e o agente não o roda. Escreva o comando sem os embrulhos."
 )
+GITLEAKS_VARIABLE = "NOCODE_SDD_GITLEAKS"
+GITLEAKS_VARIABLE_MESSAGE = (
+    "Este comando cita a variável `NOCODE_SDD_GITLEAKS`, que troca ou desliga a conferência de "
+    "segredos do commit, e o agente não faz isso. Citar o nome num comando já conta: tire-o do "
+    "comando; para ler um arquivo que o cita, use as ferramentas de leitura e de busca de arquivos."
+)
+# O git aceita o começo de uma opção longa enquanto não for ambíguo: `--no-veri` já é `--no-verify`
+# (`--no-ver` ainda poderia ser `--no-verbose`). `--no-verify-signatures` é outra opção e fica de fora.
+_NO_VERIFY = re.compile(r"--no-veri(?:fy?)?(?![\w-])")
+_GIT_WORD = re.compile(r"\bgit\b")
+_QUOTING = re.compile(r"[\\'\"]")  # aspas e barra invertida: o shell as tira antes de rodar
 _HOOKS_ALLOWED = ("git config core.hooksPath .githooks", "git config --get core.hooksPath")
 _SHELLS = ("bash", "sh", "zsh", "dash")
 _SHORT_OPTIONS = re.compile(r"^-[A-Za-z]+$")
-_SHELL_C = re.compile(r"^-[A-Za-z]*c$")  # `-c`, `-lc`, `-ec`: o grupo termina em `c`
+_SHELL_C = re.compile(r"^-[A-Za-z]*c[A-Za-z]*$")  # `-c`, `-lc`, `-ce`: o grupo contém `c`
 _OPERATORS = set(";|&()<>")
 MAX_WRAP_DEPTH = 3  # shells e `eval` dentro de shells e `eval`, reanalisados até este nível
 
@@ -118,10 +136,17 @@ def _command_tokens(command: str) -> list[str]:
     command = command.replace("`", " ; ").replace("\r", " ").replace("\n", " ; ")  # a crase abre e fecha um comando
     lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
+    # Sem comentários: o `shlex` corta a linha em qualquer `#`, e o shell só no começo de uma
+    # palavra (`echo a#b ; git commit -n` roda inteiro). O texto de um comentário de verdade passa a
+    # ser lido como palavras do comando.
+    lexer.commenters = ""
     try:
         return list(lexer)
     except ValueError:
-        return command.split()
+        # Aspa que não fecha (apóstrofo num comentário ou num heredoc, que o shell aceita): sem saber
+        # onde as aspas valem, tira todas e separa os operadores, para `"git"` e `g'i't` continuarem
+        # sendo `git`. Nega a mais: o que estava entre aspas passa a contar como palavra do comando.
+        return re.sub(r"([;|&()<>])", r" \1 ", _QUOTING.sub("", command)).split()
 
 
 def _segments(tokens: list[str]) -> list[list[str]]:
@@ -139,13 +164,15 @@ def _segments(tokens: list[str]) -> list[list[str]]:
 
 
 def _wrapped_texts(segment: list[str]):
-    """Os textos do comando que o shell roda como outro comando: o que vem depois de `-c` (ou
-    `-lc`, `-ec`) de um shell, com opções antes dele, e o que vem depois do primeiro `eval`. Os
-    demais `eval` do trecho ficam dentro desse texto e são vistos na reanálise."""
+    """Os textos do comando que o shell roda como outro comando: cada palavra depois de `-c` (ou
+    `-lc`, `-ce`) de um shell, com opções antes dele, e o que vem depois do primeiro `eval`. Os
+    demais `eval` do trecho ficam dentro desse texto e são vistos na reanálise.
+
+    Todas as palavras depois do `-c`, e não só a primeira: o shell aceita outras opções e um `--`
+    entre ele e o texto (`bash -c -e -- '...'`). Reanalisar também os argumentos não faz mal."""
     for i, token in enumerate(segment):
-        if _SHELL_C.match(token) and i + 1 < len(segment) \
-                and any(word.rsplit("/", 1)[-1] in _SHELLS for word in segment[:i]):
-            yield segment[i + 1]
+        if _SHELL_C.match(token) and any(word.rsplit("/", 1)[-1] in _SHELLS for word in segment[:i]):
+            yield from segment[i + 1:]
             break
     for i, token in enumerate(segment):
         if token.rsplit("/", 1)[-1] == "eval":
@@ -164,10 +191,10 @@ def _skips_commit_hooks(tokens: list[str], depth: int = 0) -> bool:
             if _skips_commit_hooks(_command_tokens(text), depth + 1):
                 return True
     for segment in segments:
-        words = [word.rsplit("/", 1)[-1] if i == 0 else word for i, word in enumerate(segment)]
-        git = next((i for i, word in enumerate(words) if word == "git"), None)
-        if git is not None and "commit" in words[git + 1:]:
-            after = words[words.index("commit", git + 1) + 1:]
+        # O `git` pode vir com caminho e depois de outra palavra (`command /usr/bin/git commit -n`).
+        git = next((i for i, word in enumerate(segment) if word.rsplit("/", 1)[-1] == "git"), None)
+        if git is not None and "commit" in segment[git + 1:]:
+            after = segment[segment.index("commit", git + 1) + 1:]
             if any(_SHORT_OPTIONS.match(word) and "n" in word for word in after):
                 return True
     return False
@@ -183,13 +210,20 @@ def _cites_hooks_path(tokens: list[str]) -> bool:
 
 
 def hooks_rule(event: dict) -> tuple[str, str] | None:
-    """Nega o comando que pula (`--no-verify`, `git commit -n`) ou troca os hooks (`core.hooksPath`)."""
+    """Nega o comando que pula (`--no-verify`, também abreviada, `git commit -n`) ou troca os hooks
+    (`core.hooksPath`), e o que cita a variável que troca ou desliga o gitleaks do hook.
+
+    A variável e a opção longa são procuradas no texto inteiro, já sem aspas e barras invertidas:
+    valem em qualquer embrulho, e basta o texto citar `git` em algum ponto."""
     if event.get("tool_name") != "Bash":
         return None
     command = str((event.get("tool_input") or {}).get("command") or "")
-    tokens = _command_tokens(command)
-    if any(token.rsplit("/", 1)[-1] == "git" for token in tokens) and "--no-verify" in command:
+    plain = _QUOTING.sub("", command)
+    if GITLEAKS_VARIABLE in plain:
+        return "deny", GITLEAKS_VARIABLE_MESSAGE
+    if _GIT_WORD.search(plain) and _NO_VERIFY.search(plain):
         return "deny", HOOKS_MESSAGE
+    tokens = _command_tokens(command)
     try:
         if _skips_commit_hooks(tokens):
             return "deny", HOOKS_MESSAGE
@@ -505,18 +539,27 @@ def confirm_rule(event: dict) -> tuple[str, str] | None:
     return None
 
 
-RULES = (secret_rule, hooks_rule, package_rule, frozen_rule, confirm_rule)
+# A regra do pacote fica por último: é a única que consulta a rede, e só o faz quando nenhuma
+# outra negou.
+RULES = (secret_rule, hooks_rule, frozen_rule, confirm_rule, package_rule)
 
 
 def decide(event: dict) -> tuple[str, str] | None:
+    """A primeira negação; sem negação, o primeiro pedido de confirmação.
+
+    Um pedido não encerra a consulta: o clique da pessoa libera o comando inteiro, e uma regra
+    posterior que o negaria (o `approve` acompanhado, depois de uma instalação) ficaria sem voz.
+    """
+    asked = None
     for rule in RULES:
         decision = rule(event)
-        if decision:
-            # Fora dos modos que mostram o aviso o pedido nunca chegaria à pessoa: nega. Negação fica como está.
-            if decision[0] == "ask" and event.get("permission_mode") not in PROMPT_MODES:
-                return "deny", NO_PROMPT_MESSAGE
+        if decision and decision[0] == "deny":
             return decision
-    return None
+        asked = asked or decision
+    # Fora dos modos que mostram o aviso o pedido nunca chegaria à pessoa: nega.
+    if asked and event.get("permission_mode") not in PROMPT_MODES:
+        return "deny", NO_PROMPT_MESSAGE
+    return asked
 
 
 def main() -> int:

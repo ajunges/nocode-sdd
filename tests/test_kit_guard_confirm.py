@@ -148,6 +148,65 @@ class ConfirmRuleTest(unittest.TestCase):
                         "git status; git log -n 3"):
             self.assertIsNone(pretool(self.p, "Bash", {"command": comando})[0], comando)
 
+    def test_cerquilha_no_meio_da_palavra_nao_esconde_o_resto_do_comando(self):
+        # Para o shell, `#` só abre comentário no começo de uma palavra: em `a#b` o comando segue.
+        for comando in ("echo a#b ; git commit -n -m x", "echo a#b && git config core.hooksPath outra",
+                        "ls x#y\ngit commit -nm x", "echo a#b ; git -c core.hooksPath=/dev/null commit -m x",
+                        "echo a#b ; bash -c 'git commit -n -m x'"):
+            decisao, motivo = pretool(self.p, "Bash", {"command": comando})
+            self.assertEqual(decisao, "deny", comando)
+            self.assertIn("pula ou desliga as verificações que rodam a cada commit", motivo)
+        for comando in ("echo a#b ; git log -n 3", "git status # confere a pasta", "ls # don't"):
+            self.assertIsNone(pretool(self.p, "Bash", {"command": comando})[0], comando)
+
+    def test_aspa_solta_em_comentario_ou_heredoc_nao_desarma_a_regra(self):
+        # Aspa que não fecha é shell válido num comentário e num heredoc; a análise não pode, por
+        # causa dela, deixar de tirar as aspas das outras palavras.
+        for comando in ("g'i't commit -n -m x # '", "\"git\" commit -n -m x # it's",
+                        "bash -c 'git commit -n -m x' # don't",
+                        "git -c core.hooks\"Path\"=/dev/null commit -m x # '",
+                        "git commit \"-n\" -m x # '",
+                        "cat > n <<'EOF'\ndon't\nEOF\n\"git\" commit -n -m x",
+                        "ls # c\ngit commit -n -m x"):
+            decisao, motivo = pretool(self.p, "Bash", {"command": comando})
+            self.assertEqual(decisao, "deny", comando)
+            self.assertIn("pula ou desliga as verificações que rodam a cada commit", motivo)
+
+    def test_nega_o_que_pula_os_hooks_em_outras_formas_de_embrulho(self):
+        for comando in ("sh -ce 'git commit --no-verify -m x'", "bash -c -- 'git commit --no-verif -m x'",
+                        "echo 'git commit --no-verify -m x' | sh", "sh -ce 'git commit -n -m x'",
+                        "bash -c -- 'git commit -n -m x'", 'git commit --no-ver"ify" -m x',
+                        "bash -c -e 'git commit -n -m x'", "bash -c -x -- 'git commit -n -m x'",
+                        "command /usr/bin/git commit -n -m x", "env A=1 /usr/bin/git commit -nm x",
+                        "git commit --no-ver\\ify -m x"):
+            decisao, motivo = pretool(self.p, "Bash", {"command": comando})
+            self.assertEqual(decisao, "deny", comando)
+            self.assertIn("pula ou desliga as verificações que rodam a cada commit", motivo)
+
+    def test_nega_a_opcao_de_pular_os_hooks_abreviada(self):
+        # O git aceita o começo de uma opção longa enquanto ele não for ambíguo: `--no-veri` basta.
+        for comando in ("git commit --no-verif -m x", "git commit --no-veri -m x", "git push --no-verif",
+                        "bash -c 'git commit --no-veri -m x'", "git merge --no-verif outra",
+                        "bash -lc 'git commit --no-verify -m x'", 'eval "git push --no-verify"'):
+            decisao, motivo = pretool(self.p, "Bash", {"command": comando})
+            self.assertEqual(decisao, "deny", comando)
+            self.assertIn("pula ou desliga as verificações que rodam a cada commit", motivo)
+        for comando in ("git commit --no-edit --amend", "git commit --no-verbose -m x",
+                        "git merge --no-verify-signatures outra", "git pull --no-verify-signatures"):
+            self.assertIsNone(pretool(self.p, "Bash", {"command": comando})[0], comando)
+
+    def test_nega_o_comando_que_cita_a_variavel_que_troca_ou_desliga_o_gitleaks(self):
+        for comando in ("NOCODE_SDD_GITLEAKS= git commit -m x", "env NOCODE_SDD_GITLEAKS= git commit -m x",
+                        "export NOCODE_SDD_GITLEAKS=/tmp/falso; git commit -m x",
+                        "bash -c 'NOCODE_SDD_GITLEAKS= git commit -m x'",
+                        'env "NOCODE_SDD_"GITLEAKS= git commit -m x',
+                        "env NOCODE_SDD_GITLEAK\\S= git commit -m x",
+                        "grep NOCODE_SDD_GITLEAKS scripts/checks/_lib.py"):
+            decisao, motivo = pretool(self.p, "Bash", {"command": comando})
+            self.assertEqual(decisao, "deny", comando)
+            self.assertIn("`NOCODE_SDD_GITLEAKS`, que troca ou desliga a conferência de segredos", motivo)
+            self.assertIn("Citar o nome num comando já conta", motivo)
+
     def test_arquivos_sensiveis_pedem_confirmacao(self):
         p = self.p
         for rel in ("AGENTS.md", "CLAUDE.md", ".claude/settings.json", "scripts/check",

@@ -686,6 +686,14 @@ class ParallelTest(PackagesBase):
 
 
 class PackageRuleTest(PackagesBase):
+    def test_negacao_de_outra_regra_vence_o_pedido_de_confirmacao_do_pacote(self):
+        # Sem isto, o clique no aviso do pacote rodaria junto uma aprovação de gate que ninguém viu.
+        for comando in (f"npm install {ANTIGO} && scripts/checks/approve gate1",
+                        f"scripts/checks/approve gate1; pip install {ANTIGO}"):
+            decisao, motivo = self.bash(comando)
+            self.assertEqual(decisao, "deny", comando)
+            self.assertIn("O comando de aprovação roda sozinho", motivo)
+
     def test_pacote_que_ja_esta_no_travamento_nao_pede_nada(self):
         (self.p / "package-lock.json").write_text(f'{{"node_modules/{INEXISTENTE}": {{}}}}',
                                                   encoding="utf-8")
