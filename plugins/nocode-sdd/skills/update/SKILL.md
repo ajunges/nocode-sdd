@@ -57,7 +57,7 @@ Daqui em diante, trabalhe e rode tudo nessa cópia. Se a conversa terminar sem a
 
 ## 5. Mostrar o plano
 
-Rode `"${CLAUDE_PLUGIN_ROOT}/scripts/kit-update" plan --dest .` dentro da cópia, que parte da versão principal do GitHub.
+Rode, sozinho na linha, `"${CLAUDE_PLUGIN_ROOT}/scripts/kit-update" plan --dest .` dentro da cópia, que parte da versão principal do GitHub.
 
 Se a saída começa por `Nada muda.`, as proteções da cópia estão em dia, mas só encerre se também não há nada por entregar. Confira na cópia: `git status --porcelain` (alteração pendente), `git log origin/main..HEAD --oneline` (commit à frente de `origin/main`) e `gh pr list --head <branch> --state all --json number,state` (pull request).
 

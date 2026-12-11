@@ -1,5 +1,6 @@
 """Testes do hook de commit (`.githooks/pre-commit` e o guard `precommit`): commits de verdade."""
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -209,6 +210,18 @@ class PrecommitTest(unittest.TestCase):
         for opcao in ("git", "--pre-commit", "--staged", "--redact", "--no-banner", "--exit-code", "3", "--config",
                       "-v", "--no-color"):
             self.assertIn(opcao, recebidos)
+
+    @unittest.skipUnless(shutil.which("gitleaks"), "precisa do gitleaks instalado")
+    def test_gitleaks_de_verdade_deixa_gravar_o_kit_e_o_carimbo(self):
+        # O commit que a atualização faz: todo o kit entra de uma vez, com o carimbo. Achado da
+        # validação da fase 4: a linha do carimbo com `secrets.yml` e o hash dele era lida como chave.
+        git(self.p, "rm", "-r", "-q", "--cached", ".")
+        git(self.p, "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "Esvazia")
+        git(self.p, "add", "-A")
+        antes = head(self.p)
+        r = commit(self.p, "-m", "Kit", env={"NOCODE_SDD_GITLEAKS": shutil.which("gitleaks")})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotEqual(head(self.p), antes)
 
     def test_gitleaks_com_saida_zero_passa(self):
         self.stage_nota()

@@ -308,6 +308,15 @@ class ScaffoldTest(unittest.TestCase):
         self.assertEqual(len(re.findall(r"\d+\.\d+\.\d+", texto.split("\njobs:")[1])), 0)
         self.assertLess(texto.index("sha256sum -c"), texto.index("gitleaks\" git"))
 
+    def test_ci_deste_repositorio_testa_com_o_mesmo_gitleaks_do_kit(self):
+        # O teste do hook de commit com o gitleaks de verdade só vale se a ferramenta do CI daqui for
+        # a que o fluxo de segredos do kit leva aos projetos.
+        kit = (KIT / "workflows/secrets.yml").read_text(encoding="utf-8")
+        ci = (KIT.parents[2] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        for chave in ("GITLEAKS_VERSION", "GITLEAKS_SHA256"):
+            valor = re.search(rf'{chave}: "([^"]+)"', kit).group(1)
+            self.assertIn(f'{chave}: "{valor}"', ci)
+
     def test_varredura_do_ci_so_le_e_nao_usa_action_de_terceiro(self):
         texto = self.secrets_yml()
         self.assertIn("contents: read", texto)
