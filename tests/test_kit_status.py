@@ -322,6 +322,66 @@ class StatusTest(unittest.TestCase):
         self.assertIn("perfil", bloco)
         self.assertIn("atualização", bloco)
 
+    def grava_versao_do_kit(self, pasta, versao, mensagem="Proteções na versão nova"):
+        """Troca a versão do carimbo em `pasta` e grava num commit, como a entrega de uma atualização.
+
+        O commit da `main` leva outra mensagem (`ENTREGA`), como no squash de verdade: com a mesma
+        mensagem, o mesmo pai e a mesma árvore no mesmo segundo, os dois commits seriam um só."""
+        carimbo = pasta / "scripts" / "checks" / "KIT.toml"
+        linhas = carimbo.read_text(encoding="utf-8").splitlines(keepends=True)
+        carimbo.write_text("".join(f'versao = "{versao}"\n' if linha.startswith("versao = ") else linha
+                                   for linha in linhas), encoding="utf-8")
+        git(pasta, "commit", "-q", "-am", f"{mensagem} ({versao})")
+
+    ENTREGA = "Proteções na versão nova, pelo pull request"
+
+    def test_copia_de_atualizacao_ja_entregue_diz_que_pode_ser_removida(self):
+        # O merge por squash deixa a branch `kit/*` com um commit que a main não tem; o carimbo da
+        # main, na mesma versão ou mais nova, diz que a atualização chegou.
+        wt = add_worktree(self.p, "kit/9.0.0")
+        self.grava_versao_do_kit(wt, "9.0.0")
+        self.assertIn("atualização do kit em andamento", self.bloco("Mudanças em andamento"))
+        self.grava_versao_do_kit(self.p, "9.0.0", self.ENTREGA)
+        bloco = self.bloco("Mudanças em andamento")
+        self.assertIn("kit/9.0.0", bloco)
+        self.assertIn("atualização do kit entregue, a cópia pode ser removida", bloco)
+        self.assertNotIn("em andamento", bloco.split("\n", 1)[1])
+        self.grava_versao_do_kit(self.p, "9.1.0", self.ENTREGA)
+        self.assertIn("entregue, a cópia pode ser removida", self.bloco("Mudanças em andamento"))
+        self.assertTrue(wt.is_dir())
+        shutil.rmtree(wt)  # a pasta sumiu e a cópia segue registrada no git: nada pendente a perder
+        self.assertIn("entregue, a cópia pode ser removida", self.bloco("Mudanças em andamento"))
+
+    def test_copia_de_atualizacao_que_a_main_ainda_nao_tem_continua_em_andamento(self):
+        wt = add_worktree(self.p, "kit/9.0.0")
+        self.grava_versao_do_kit(wt, "9.0.0")
+        for carimbo_da_main in ("8.9.9", None):
+            if carimbo_da_main:
+                self.grava_versao_do_kit(self.p, carimbo_da_main, self.ENTREGA)
+            else:
+                git(self.p, "rm", "-q", "scripts/checks/KIT.toml")
+                git(self.p, "commit", "-q", "-m", "Tira o carimbo")
+            bloco = self.bloco("Mudanças em andamento")
+            self.assertIn("atualização do kit em andamento", bloco, carimbo_da_main)
+            self.assertNotIn("pode ser removida", bloco, carimbo_da_main)
+
+    def test_copia_de_atualizacao_entregue_so_no_github_tambem_conta(self):
+        wt = add_worktree(self.p, "kit/9.0.0")
+        self.grava_versao_do_kit(wt, "9.0.0")
+        self.grava_versao_do_kit(self.p, "9.0.0", self.ENTREGA)
+        git(self.p, "push", "-q", "origin", "main")
+        git(self.p, "reset", "-q", "--hard", "HEAD~1")
+        self.assertIn("entregue, a cópia pode ser removida", self.bloco("Mudanças em andamento"))
+
+    def test_copia_de_atualizacao_com_alteracao_pendente_continua_em_andamento(self):
+        wt = add_worktree(self.p, "kit/9.0.0")
+        self.grava_versao_do_kit(wt, "9.0.0")
+        self.grava_versao_do_kit(self.p, "9.0.0", self.ENTREGA)
+        (wt / "scripts" / "checks" / "novo.py").write_text("# aplicado e ainda não gravado\n", encoding="utf-8")
+        bloco = self.bloco("Mudanças em andamento")
+        self.assertIn("atualização do kit em andamento", bloco)
+        self.assertNotIn("pode ser removida", bloco)
+
     def test_hooks_desligados_trazem_o_comando(self):
         git(self.p, "config", "--unset", "core.hooksPath")
         bloco = self.bloco("Proteções nesta cópia")
