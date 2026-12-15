@@ -56,16 +56,17 @@ Regras sobre o próprio mecanismo. Sem elas, as outras podem falhar em silêncio
 
 | Regra | O que confere | Onde |
 |---|---|---|
-| K-01 (instruções carregadas) | Numa sessão real, o agente tem as instruções do projeto no contexto | Encerramento e comando `status` |
-| K-02 (fonte única) | `CLAUDE.md` só importa o `AGENTS.md`; nenhum adaptador repete regra | CI |
-| K-03 (instruções dentro do orçamento) | `AGENTS.md` não passa do tamanho combinado | CI |
-| K-04 (sem texto oculto) | Arquivos de instrução e de configuração de agente não têm caracteres invisíveis | Antes do commit e no CI |
-| K-05 (kit íntegro) | Os scripts do kit no projeto batem com o carimbo de versão | CI e comando `update` |
+| K-01 (instruções carregadas) | Numa sessão real, o protocolo do projeto (`scripts/checks/protocol.md`) chegou ao contexto do agente | Encerramento, que só avisa, e comando `status` |
+| K-02 (fonte única) | `CLAUDE.md` só importa o `AGENTS.md`; nenhum adaptador repete regra | `scripts/check` e CI |
+| K-03 (instruções dentro do orçamento) | A soma do `AGENTS.md` com o protocolo cabe em 200 linhas e 16.000 bytes; o protocolo do kit, sozinho, cabe em 10.000 bytes (conferido por teste no repositório do plugin) | `scripts/check` e CI |
+| K-04 (sem texto oculto) | Arquivos de instrução e de configuração de agente não têm caracteres invisíveis | Antes do commit, `scripts/check` e CI |
+| K-05 (kit íntegro) | Os arquivos do kit no projeto batem com o carimbo de versão; o `.claude/settings.json` traz as ligações dos guards que o carimbo registra (confere presença, não igualdade); o protocolo está intacto e o `AGENTS.md` traz a linha que o importa | `scripts/check`, CI e comando `update` |
 | K-06 (runtime presente) | O `uv` existe e os scripts conseguem iniciar | Todo guard, antes de rodar |
 | K-07 (mudança bem formada) | A pasta da mudança tem os arquivos exigidos pela sua trilha, o plano começa pelo congelamento, todo critério de aceite tem teste no relatório, cada teste falhou no congelamento e passa na entrega, e os arquivos aprovados batem com os hashes | Congelamento e entrega |
-| K-08 (documentação em pé) | Documentos têm as seções exigidas, as referências internas existem e os comandos citados existem | CI |
+| K-08 (documentação em pé) | Documentos têm as seções exigidas, as referências internas existem e os comandos citados existem | `scripts/check` e CI |
 | K-09 (comandos configurados) | Os comandos do projeto deixaram de ser esqueleto | `scripts/check`; avisa em rascunho, bloqueia a partir de piloto |
-| K-10 (hooks ligados) | Os git hooks estão ligados nesta cópia do repositório | Encerramento e comando `status` |
+| K-10 (hooks ligados) | Os git hooks estão ligados nesta cópia do repositório. Quem liga: o `setup`, antes do primeiro commit; o `update`, na cópia da atualização; e o guard de início de sessão, sozinho, quando não há valor na configuração local. Valor que aponta para outro lugar não é trocado | Encerramento (desligados: bloqueia; outro lugar: só avisa a pessoa) e comando `status` |
+| K-11 (runtime na versão fixada) | A versão em uso de Node, de Python (sem `uv.lock`) e de Ruby bate com a fixada em `.nvmrc`, `.node-version`, `.python-version`, `.ruby-version` ou `.tool-versions` | `scripts/check`, que só avisa; CI, que bloqueia |
 
 K-08 resolve o ponto em aberto sobre documentação em prosa. Ciclo de teste-antes-do-código não se aplica a texto, e o superpowers não lista markdown entre as exceções que prevê. O `AGENTS.md` gerado declara que documentação é verificada por estrutura, não por teste, e K-08 é essa verificação. É escrita no próprio kit, sem ferramenta externa de lint.
 
@@ -83,7 +84,7 @@ O mecanismo é um invólucro mínimo em shell em torno de cada guard. A opção 
 
 ## A partir de que estágio cada sensor bloqueia
 
-Na v1, todo sensor computacional bloqueia desde o estágio rascunho. A única exceção é K-09, que avisa em rascunho e bloqueia a partir de piloto. Motivo: os sensores computacionais da v1 são todos de baseline ou de integridade, que valem sempre.
+Na v1, todo sensor computacional bloqueia desde o estágio rascunho. Há duas exceções. K-09 avisa em rascunho e bloqueia a partir de piloto. K-11 só avisa na máquina e bloqueia no CI, em qualquer estágio: na máquina o agente não consegue trocar a versão instalada, e bloquear prenderia a sessão num problema que sobra para a pessoa; no CI a versão vem de um arquivo do projeto, que o agente corrige. Motivo da regra geral: os sensores computacionais da v1 são todos de baseline ou de integridade, que valem sempre.
 
 Os sensores inferenciais dos componentes seguem o estágio: o revisor classifica o achado como aviso ou como impedimento conforme o estágio em que a regra passa a bloquear, definido no anexo de regras por componente.
 
@@ -95,14 +96,13 @@ A lista de regras por componente segue o mapeamento da pesquisa de origem e ser�
 
 ## Guard de instalação de pacote
 
-**Proposta.** A regra R-07 precisa funcionar em qualquer stack. O guard tem duas camadas:
+A regra R-07 precisa funcionar em qualquer stack. O guard tem duas camadas (decisão A1 do plano da fase 4, entregue na 0.2.11; ADR 0013):
 
-- **Genérica, para todo gerenciador reconhecido:** instalar um pacote que não está no arquivo de travamento nem no registro de componentes pede confirmação da pessoa.
-- **Aprofundada, só para npm e PyPI na v1:** confere se o pacote existe no registro oficial e há quanto tempo, para barrar nome inventado.
+- **Genérica, para todo gerenciador reconhecido:** instalar um pacote que o projeto ainda não tem pede confirmação da pessoa. "Já tem" quer dizer que o nome aparece num arquivo de travamento do disco, ou no manifesto ou no travamento do último commit; o manifesto do disco não conta. A instalação sem nome (`npm install`, `uv sync`) compara o manifesto com isso, em npm e PyPI. O registro de componentes entra na conta quando existir (fase 6).
+- **Aprofundada, só para npm e PyPI na v1:** confere se o pacote existe no registro oficial e há quanto tempo. Nome que não existe é negado; pacote publicado há menos de 90 dias leva um aviso de cuidado na frase da confirmação; os demais levam desde quando existem. Instalação de fora do registro oficial (endereço, repositório, outro registro) pede a confirmação com frase própria, sem consulta.
 
 Motivo: a camada genérica dá cobertura ampla sem conhecer cada ecossistema; a aprofundada ataca os dois em que pacote inventado é mais documentado. A alternativa, verificação aprofundada em todos os ecossistemas, multiplicaria o código por gerenciador sem evidência de necessidade.
 
 ## Pendências desta seção
 
 1. Redação do porquê de cada regra de trabalho, pelo autor do projeto.
-2. Confirmação da proposta sobre o guard de instalação de pacote.
