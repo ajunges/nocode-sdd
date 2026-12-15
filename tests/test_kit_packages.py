@@ -135,11 +135,180 @@ class InstallsTest(PackagesBase):
             "echo npm install a": [],
             "git commit -m 'npm install a'": [],
             "npm install a > log.txt 2>&1": [("npm", "a")],
-            "npm install 'aspas abertas": [],
             "": [],
         }
         for comando, esperado in casos.items():
             self.assertEqual(pk.installs(comando), esperado, comando)
+
+    def test_aspas_de_comentario_nao_escondem_o_comando(self):
+        # O shell não lê aspa dentro de comentário. Duas linhas comentadas com apóstrofo faziam
+        # a leitura por palavras tratar a instalação entre elas como texto entre aspas. As
+        # palavras do comentário continuam na análise: só as aspas saem.
+        casos = {
+            "# don't forget\nnpm install a  # it's needed": [("npm", "a"), ("npm", "its"), ("npm", "needed")],
+            "echo ok # '\nnpm install a # '": [("npm", "a")],
+            "ls # \"\nnpm install a # \"": [("npm", "a")],
+            "uv add a # it's": [("pypi", "a"), ("pypi", "its")],
+            "pip install a # don't": [("pypi", "a"), ("pypi", "dont")],
+            "bash -c 'npm install a' # \"": [("npm", "a")],
+            "bash -lc \"uv add a # '\"": [("pypi", "a")],
+            "npm install a > log.txt 2>&1 # '": [("npm", "a")],
+            "npm install a # nota; npm install b": [("npm", "a"), ("npm", "nota"), ("npm", "b")],
+            # Não é comentário: no meio da palavra, entre aspas ou escapado.
+            "echo a#b ; npm install a": [("npm", "a")],
+            "echo '# texto' && npm install a": [("npm", "a")],
+            "echo \"# it's\" && npm install a": [("npm", "a")],
+            "echo \\# && npm install a": [("npm", "a")],
+            "npm install a '#b' c": [("npm", "a"), ("npm", "c")],
+            "npm install github:u/r#v1 a": [("npm", "a")],
+            # Parece comentário e o shell roda: nada pode deixar de ser lido.
+            "X=\\ #1 npm install a": [("npm", "a")],
+            "echo fix\\ #12 ; npm install a": [("npm", "a")],
+            # Tirar as aspas separaria o `--prefix` do nome: vale a soma das duas leituras.
+            "npm install ${X:+ #} --prefix 'x; y' a": [("npm", "a")],
+        }
+        for comando, esperado in casos.items():
+            self.assertEqual(pk.installs(comando), esperado, comando)
+        # Com o possível comentário, a instalação continua contando como sem nome.
+        for comando in ("npm install # instala tudo", "npm install #", "npm i # it's"):
+            self.assertEqual(pk.bare_install(comando), "npm", comando)
+        self.assertEqual(pk.bare_install("pip install -r requirements.txt # it's"), "pypi")
+        self.assertEqual(pk.bare_install("uv sync # don't"), "pypi")
+        for comando in ("# npm install a", "echo oi # npm install a", "ls # it's\n# don't"):
+            self.assertFalse(pk.has_install(comando), comando)
+
+    def test_so_tira_aspas_de_comentario_e_de_corpo_de_heredoc(self):
+        casos = {
+            "a 'b # c' \"d # e\" \\# f": "a 'b # c' \"d # e\" \\# f",
+            "a # b's \"c\nd 'e'": "a # bs c\nd 'e'",
+            "a # b\\ c\\'d \\\ne": "a # b cd \\\ne",
+            "a\\ #b's": "a\\ #b's",
+            "${X:+ #} git 'commit'": "${X:+ #} git commit",
+            "cat <<EOF\nit's \"x\nEOF\ny 'z'": "cat <<EOF\nits x\nEOF\ny 'z'",
+            "cat <<-'A B'\n\tit's\n\tA B\ny 'z'": "cat <<-'A B'\n\tits\n\tA B\ny 'z'",
+            "cat <<< 'x # y'": "cat <<< 'x # y'",
+            "x <<EOF\nsem fim 'a": "x <<EOF\nsem fim a",
+        }
+        for comando, esperado in casos.items():
+            self.assertEqual(pk.without_inert_quotes(comando), esperado, comando)
+
+    def test_corpo_de_heredoc_nao_abre_nem_fecha_aspas_do_comando(self):
+        casos = {
+            "cat <<EOF\nit's\nEOF\nnpm install a": [("npm", "a")],
+            "cat <<'EOF'\nit's \"x\nEOF\necho 'k' ; npm install a ; echo 'z'": [("npm", "a")],
+            "cat <<-EOF\n\tdon't\n\tEOF\nnpm install a # '": [("npm", "a")],
+            "cat <<A <<B\nit's\nA\ndon't\nB\nnpm install a": [("npm", "a")],
+            # O corpo entregue a um shell roda: continua na análise.
+            "bash <<EOF\nnpm install a\nEOF": [("npm", "a")],
+            # `<<<` não é heredoc.
+            "cat <<< 'x # y' ; npm install a": [("npm", "a")],
+        }
+        for comando, esperado in casos.items():
+            self.assertEqual(pk.installs(comando), esperado, comando)
+        self.assertFalse(pk.has_install("cat > n.md <<'EOF'\nDon't # forget\nEOF"))
+
+    def test_aspa_que_nao_fecha_nao_desarma_o_reconhecimento(self):
+        # Sem saber onde as aspas valem, a análise segue sem elas em vez de desistir da linha.
+        casos = {
+            "npm install 'aspas abertas": [("npm", "aspas"), ("npm", "abertas")],
+            "echo $'it\\'s' ; npm install a": [("npm", "a")],
+            "echo \"abre ; npm install a": [("npm", "a")],
+        }
+        for comando, esperado in casos.items():
+            self.assertEqual(pk.installs(comando), esperado, comando)
+        # O texto com apóstrofo que não é instalação segue sem decisão.
+        for comando in ("echo it's", "git commit -F - <<'EOF'\nIt's done\nEOF",
+                        "grep -rn \"it's\" docs", "git commit -m 'don''t' # it's"):
+            self.assertFalse(pk.has_install(comando), comando)
+
+    def test_comando_embrulhado_num_shell_em_outras_formas(self):
+        for comando in ("sh -ce 'npm install a'", "bash -cx 'npm install a'",
+                        "bash -c -- 'npm install a'", "bash -lc 'npm install a'",
+                        "bash -euo pipefail -c 'npm install a'", "bash -c -e 'npm install a'",
+                        "bash -c -o pipefail 'npm install a'", "ksh -c 'npm install a'",
+                        "bash -c -O extglob 'npm install a'",
+                        "sudo timeout 60 npm install a", "sudo env CI=1 npm install a",
+                        "nohup nice npm install a",
+                        "eval npm install a", "eval 'npm install a'",
+                        "timeout 60 npm install a", "timeout -k 5 2m npm install a",
+                        "{ npm install a; }", "! npm install a",
+                        "if true; then npm install a; fi",
+                        "if npm install a; then echo ok; else echo falhou; fi",
+                        "for p in x y; do npm install a; done",
+                        "while false; do npm install a; done"):
+            self.assertEqual(pk.installs(comando), [("npm", "a")], comando)
+        for comando in ("bash script.sh -x", "bash --rcfile npm install a", "bash -c 'echo oi'",
+                        "sh -c ls arg", "timeout 60 pytest", "if true; then echo npm install a; fi"):
+            self.assertEqual(pk.installs(comando), [], comando)
+
+    def test_embrulho_e_relido_ate_um_limite_de_niveis(self):
+        self.assertEqual(pk.installs("eval eval eval npm install a"), [("npm", "a")])
+        self.assertEqual(pk.installs("bash -c \"sh -c 'eval npm install a'\""), [("npm", "a")])
+        self.assertEqual(pk.installs("npx -c \"npx -c 'npx -c ls'\""), [])
+        # Além do limite não relê, e avisa quem chamou: o `pretool` nega o comando.
+        inicio = time.monotonic()
+        for comando in ("eval " * 400 + "npm install a # x", "eval eval eval eval ls",
+                        "npx -c \"npx -c 'npx -c \\\"npx -c ls\\\"'\"",
+                        "bash -c \"eval sh -c 'eval ls'\""):
+            for leitura in (pk.installs, pk.has_install, pk.bare_install, pk.remote_sources):
+                with self.assertRaises(pk.TooWrapped, msg=comando):
+                    leitura(comando)
+        self.assertLess(time.monotonic() - inicio, 2)
+
+    def test_apelidos_do_npm_para_os_subcomandos_que_instalam(self):
+        for sub in ("in", "ins", "inst", "insta", "instal", "isnt", "isnta", "isntal", "isntall",
+                    "it", "install-test"):
+            self.assertEqual(pk.installs(f"npm {sub} a"), [("npm", "a")], sub)
+            self.assertEqual(pk.bare_install(f"npm {sub}"), "npm", sub)
+        for sub in ("clean-install", "ic", "install-clean", "isntall-clean", "cit", "sit",
+                    "install-ci-test", "clean-install-test", "u", "udpate"):
+            self.assertEqual(pk.bare_install(f"npm {sub}"), "npm", sub)
+        for sub in ("init", "info", "t", "run", "ls", "uninstall"):
+            self.assertFalse(pk.has_install(f"npm {sub} a"), sub)
+
+    def test_comandos_que_rodam_pacote_sem_instalar_no_projeto(self):
+        casos = {
+            "npm exec tool": [("npm", "tool")],
+            "npm x tool arg": [("npm", "tool")],
+            "npm exec -- tool --help": [("npm", "tool")],
+            "npm exec --package=outro-pacote -- comando": [("npm", "outro-pacote")],
+            "npm exec --package outro-pacote -- comando": [("npm", "outro-pacote")],
+            "npm exec --package a --package b -- comando": [("npm", "a"), ("npm", "b")],
+            "npm --prefix x exec tool": [("npm", "tool")],
+            "npm exec --yes tool": [("npm", "tool")],
+            # O texto do `-c` roda num shell, com os pacotes de `--package` à mão.
+            "npx -c 'npm install a'": [("npm", "a")],
+            "npm exec -c 'npm install a'": [("npm", "a")],
+            "npm exec --call='pip install a'": [("pypi", "a")],
+            "npx -p outro-pacote -c 'comando --flag'": [("npm", "outro-pacote")],
+            "npm x -y tool": [("npm", "tool")],
+            "bun x tool arg": [("npm", "tool")],
+            "bun x -p outro-pacote comando": [("npm", "outro-pacote")],
+            "pnpm dlx --package=outro-pacote comando": [("npm", "outro-pacote")],
+            "yarn dlx -p outro-pacote comando": [("npm", "outro-pacote")],
+            "uv run --with rich pytest": [("pypi", "rich")],
+            "uv run -w rich pytest": [("pypi", "rich")],
+            "uv run --env-file .env --with rich pytest": [("pypi", "rich")],
+            "uv run --package app --only-group dev --color never -w rich pytest": [("pypi", "rich")],
+            "uvx -w rich tool": [("pypi", "tool"), ("pypi", "rich")],
+            "uv tool run -w rich tool": [("pypi", "tool"), ("pypi", "rich")],
+            "uv run --with a,b --with=c python x.py": [("pypi", "a"), ("pypi", "b"), ("pypi", "c")],
+            "uv run --no-project --with a python x.py": [("pypi", "a")],
+            # Depois do comando que o `uv run` roda, a opção é dele, não do `uv`.
+            "uv run pytest --with a": [],
+            "uv run python x.py": [],
+            # Só rodam o que já está instalado no projeto.
+            "npm exec": [], "pnpm exec tool": [], "yarn exec tool": [], "npm explain tool": [],
+        }
+        for comando, esperado in casos.items():
+            self.assertEqual(pk.installs(comando), esperado, comando)
+        self.assertTrue(pk.has_install("uv run --no-project --with a python x.py"))
+        self.assertFalse(pk.has_install("npm exec"))
+        # Conta como instalação sem nome, como o `pip -r`. O arquivo só é lido se for um
+        # `requirements*.txt` da raiz.
+        self.assertEqual(pk.bare_install("uv run --no-project --with-requirements r.txt x.py"), "pypi")
+        self.assertEqual(pk.bare_install("uv run --no-sync --with-requirements=r.txt x.py"), "pypi")
+        self.assertIsNone(pk.bare_install("uv run --no-project x.py --with-requirements r.txt"))
 
     def test_opcoes_com_valor_sao_por_programa(self):
         casos = {
@@ -730,6 +899,41 @@ class PackageRuleTest(PackagesBase):
                 motivo,
                 f"O pacote {INEXISTENTE} não existe no registro oficial de {registro}. "
                 "O nome pode ter sido inventado: confira antes de tentar de novo.")
+
+    def test_nome_que_nao_existe_e_negado_tambem_nas_formas_que_escapavam(self):
+        # Achados da revisão de segurança de 2026-12-14: apóstrofo em comentário e os comandos
+        # que rodam um pacote sem instalá-lo no projeto.
+        for comando, registro in ((f"uv add {INEXISTENTE} # '", "PyPI"),
+                                  (f"pip install {INEXISTENTE} # it's", "PyPI"),
+                                  (f"# don't forget\nnpm install {INEXISTENTE} # it's needed", "npm"),
+                                  (f"npx -c 'npm install {INEXISTENTE}'", "npm"),
+                                  (f"npm exec {INEXISTENTE}", "npm"),
+                                  (f"npm x {INEXISTENTE}", "npm"),
+                                  (f"npm exec --package={INEXISTENTE} -- comando", "npm"),
+                                  (f"bun x {INEXISTENTE}", "npm"),
+                                  (f"sh -ce 'npm install {INEXISTENTE}'", "npm"),
+                                  (f"uv run --with {INEXISTENTE} python x.py", "PyPI")):
+            decisao, motivo = self.bash(comando)
+            self.assertEqual(decisao, "deny", comando)
+            self.assertIn(f"O pacote {INEXISTENTE} não existe no registro oficial de {registro}.",
+                          motivo, comando)
+
+    def test_instalacao_embrulhada_alem_do_limite_e_negada(self):
+        # O `npx -c` não conta como embrulho na regra dos hooks de commit: quem nega é a de pacotes.
+        for comando in (f"eval eval eval eval npm install {INEXISTENTE}",
+                        f"npx -c \"npx -c 'npx -c \\\"npx -c \\\\\\\"npm install {ANTIGO}\\\\\\\"\\\"'\"",
+                        f"npm install {ANTIGO} && npx -c \"npx -c 'npx -c \\\"npx -c ls\\\"'\""):
+            decisao, motivo = self.bash(comando)
+            self.assertEqual(decisao, "deny", comando)
+            self.assertIn("embrulhado demais para ser conferido", motivo, comando)
+
+    def test_pacote_que_existe_pede_confirmacao_nas_formas_que_escapavam(self):
+        for comando in (f"npm exec {ANTIGO}", f"bun x {ANTIGO}",
+                        f"uv run --with {ANTIGO} python x.py", f"uv add {ANTIGO} # '"):
+            decisao, motivo = self.bash(comando)
+            self.assertEqual(decisao, "ask", comando)
+            self.assertIn(f"O agente quer instalar {ANTIGO}, que ainda não faz parte do projeto.",
+                          motivo, comando)
 
     def test_nome_que_nao_existe_e_negado_em_qualquer_modo(self):
         decisao, motivo = self.bash(f"npm install {INEXISTENTE}", mode="bypassPermissions")

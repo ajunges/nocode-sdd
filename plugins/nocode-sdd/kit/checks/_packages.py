@@ -10,7 +10,17 @@ rodam em paralelo com um prazo de 20 segundos para a regra inteira, e nada disso
 
 Limites conhecidos: só vê o comando escrito na linha (não um script, `make` nem `npm run`);
 a instalação sem nome compara o manifesto da raiz da cópia, não o de uma subpasta; pacote
-antigo e malicioso passa.
+antigo e malicioso passa; o comentário do shell não é separado do comando, e as palavras dele
+são lidas como argumentos (nome de pacote a conferir); as aspas de dentro de um `$(..)` que
+está entre aspas não são acompanhadas, e um `#` depois delas pode fazer o texto seguinte ser
+lido como comando, com pedido ou recusa a mais; arquivo de requisitos (`-r`,
+`--with-requirements`) só é lido se for um `requirements*.txt` da raiz, e as dependências que
+um script declara em si mesmo não são lidas; o texto do `-c` de `pnpm dlx` e de `bunx` não é
+lido como comando; comando dentro de crases, entregue por `xargs`, dentro de
+`function f { .. }` ou com nome montado por expansão (`$'..'`, `${x}`) não é reconhecido, nem
+o subcomando do npm abreviado por prefixo (`npm exe`); no `uv`, opção que leva valor num
+subcomando e não leva em outro (`--no-binary`, `--editable`) é lida sempre com valor, e pode
+levar junto o nome do pacote.
 """
 import json
 import os
@@ -75,8 +85,17 @@ _PIP_VALUE = {"-r", "--requirement", "-c", "--constraint", "-i", "--index-url",
 _UV_VALUE = _PIP_VALUE | {"--python", "-p", "-P", "--index", "--default-index", "--group",
                           "--optional", "--extra", "--resolution", "--directory", "--project",
                           "--exclude-newer", "--index-strategy", "--keyring-provider",
-                          "--link-mode", "--config-file", "--with-requirements",
-                          "--rev", "--tag", "--branch", "--git"}
+                          "--link-mode", "--config-file", "--with", "-w", "--with-editable",
+                          "--with-requirements", "--rev", "--tag", "--branch", "--git",
+                          "--env-file", "--package", "--no-group", "--only-group", "--no-extra",
+                          "--upgrade-group", "--color", "--prerelease", "--prerelease-package",
+                          "--python-platform", "--fork-strategy", "--exclude-newer-package",
+                          "--refresh-package", "--reinstall-package", "--no-sources-package",
+                          "--no-editable-package", "--no-install-package", "--no-build-package",
+                          "--no-binary-package", "--no-build-isolation-package",
+                          "--config-setting", "--config-settings-package",
+                          "--allow-insecure-host", "--constraints", "-b", "--build-constraints",
+                          "--overrides", "--torch-backend", "--bounds", "--marker"}
 _VALUES["pip"] = _PIP_VALUE
 _VALUES["python"] = _PIP_VALUE
 _VALUES["uv"] = _VALUES["uvx"] = _UV_VALUE
@@ -92,14 +111,106 @@ _OTHER_VALUE = {"--path", "--git", "--branch", "--tag", "--rev", "--version", "-
 _NODE_MIRRORS = {"--registry"}
 _PY_MIRRORS = {"-i", "--index-url", "--extra-index-url", "--index", "--default-index"}
 _UV_RUN_SKIPS = {"--no-sync", "--frozen", "--no-project", "--script"}
-_WRAPPERS = {"sudo", "doas", "env", "command", "time", "nohup", "exec", "nice", "builtin"}
-_SHELLS = {"sh", "bash", "zsh", "dash"}
+_WRAPPERS = {"sudo", "doas", "env", "command", "time", "nohup", "exec", "nice", "builtin",
+             "timeout"}
+_DURATION = re.compile(r"^\d+(?:\.\d+)?[smhd]?$")  # o prazo do `timeout 60 comando`
+# Palavras do shell que vêm antes do comando: `then npm install x`, `{ npm install x; }`.
+_KEYWORDS = {"{", "!", "if", "then", "else", "elif", "do", "while", "until"}
+_SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish"}
+_SHELL_C = re.compile(r"^-[A-Za-z]*c[A-Za-z]*$")  # `-c`, `-lc`, `-ce`
+# Subcomandos que rodam um pacote como o `npx` e o `bunx`: as opções com valor e as que nomeiam
+# o pacote. No npm, `-p` é outra opção (`--parseable`).
+_EXEC = {
+    ("npm", "exec"): (_VALUES["npm"] | {"-c", "--call"}, ("--package",)),
+    ("pnpm", "dlx"): (_VALUES["pnpm"], ("--package",)),
+    ("yarn", "dlx"): (_VALUES["yarn"], ("--package", "-p")),
+    ("bun", "x"): (_VALUES["bunx"], ("--package", "-p")),
+}
+# Apelidos que o npm aceita para os subcomandos que instalam (de `lib/utils/cmd-list.js`).
+_NPM_ALIASES = {
+    **dict.fromkeys(("i", "add", "in", "ins", "inst", "insta", "instal", "isnt", "isnta",
+                     "isntal", "isntall", "it", "install-test"), "install"),
+    **dict.fromkeys(("clean-install", "ic", "install-clean", "isntall-clean", "cit", "sit",
+                     "install-ci-test", "clean-install-test"), "ci"),
+    **dict.fromkeys(("up", "upgrade", "u", "udpate"), "update"),
+    "x": "exec",
+}
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _ARCHIVE = re.compile(r"\.(tgz|tar|gz|zip|whl)$", re.I)
 _NPM_NAME = re.compile(r"^(?:@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]*$", re.I)
 _PY_NAME = re.compile(r"^([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)(.*)$", re.S)
 _PROGRAMS = {"npm", "pnpm", "yarn", "bun", "npx", "pnpx", "bunx", "pip", "python", "uv", "uvx",
              "pipx", "poetry", "cargo", "go", "gem", "bundle", "composer", "brew"}
+
+
+_QUOTING = re.compile(r"[\\'\"]")
+# Aspas e barras de um trecho de linha, menos a barra do fim, que continua a linha.
+_INERT = re.compile(r"['\"]|\\(?=[^\r])")
+_HEREDOC = re.compile(r"<<(-?)[ \t]*(?:(['\"])(.*?)\2|\\?([^\s;&|<>()'\"]+))")
+
+
+def without_inert_quotes(command: str) -> str:
+    """O comando sem as aspas que o shell não lê como aspas: as de um comentário e as do corpo
+    de um heredoc. Sem isto, dois comentários com apóstrofo fazem a leitura por palavras tratar
+    o comando que está entre eles como texto entre aspas.
+
+    Só tira aspas e barras, nunca texto: as palavras de um comentário continuam na análise.
+    O trecho pode não ser comentário para o shell (`${x:+ #}`, crases), e tirar as aspas dele
+    separaria o que elas juntavam; por isso esta leitura soma à do comando como está, não a
+    substitui (`readings`). Acompanha as aspas como o `shlex`."""
+    out: list[str] = []
+    quote, pending, i, size = "", [], 0, len(command)
+    while i < size:
+        char = command[i]
+        if quote:
+            if char == "\\" and quote == '"':
+                out.append(command[i:i + 2])
+                i += 2
+                continue
+            if char == quote:
+                quote = ""
+        elif char == "\\":
+            out.append(command[i:i + 2])
+            i += 2
+            continue
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and (not out or out[-1] in (" ", "\t", "\r", "\n", ";", "&", "|", "(")):
+            end = command.find("\n", i)
+            end = size if end < 0 else end
+            out.append(_INERT.sub("", command[i:end]))
+            i = end
+            continue
+        elif command.startswith("<<<", i):
+            out.append("<<<")
+            i += 3
+            continue
+        elif char == "<" and (found := _HEREDOC.match(command, i)):
+            pending.append((found.group(1), found.group(3) if found.group(2) else found.group(4)))
+            out.append(found.group())
+            i = found.end()
+            continue
+        elif char == "\n" and pending:
+            for dash, word in pending:  # o corpo de cada heredoc aberto na linha, até o delimitador
+                while i < size:
+                    end = command.find("\n", i + 1)
+                    end = size if end < 0 else end
+                    line = command[i + 1:end]
+                    out.append("\n" + _INERT.sub("", line))
+                    i = end
+                    if (line.lstrip("\t") if dash else line) == word:
+                        break
+            pending = []
+            continue
+        out.append(char)
+        i += 1
+    return "".join(out)
+
+
+def readings(command: str) -> list[str]:
+    """As leituras do comando a analisar: como está e sem as aspas inertes. Vale o que qualquer
+    uma delas detecta."""
+    return list(dict.fromkeys((command, without_inert_quotes(command))))
 
 
 def _words(command: str) -> list[str]:
@@ -110,8 +221,10 @@ def _words(command: str) -> list[str]:
     lexer.commenters = ""
     try:
         return list(lexer)
-    except ValueError:  # aspas abertas: o shell recusa a linha inteira
-        return []
+    except ValueError:
+        # Aspa que não fecha. Pode ser erro de sintaxe, mas também uma forma de aspas que esta
+        # leitura não acompanha (`$'it\\'s'`): sem saber onde elas valem, a análise segue sem aspas.
+        return re.sub(r"([;|&()<>])", r" \1 ", _QUOTING.sub("", text)).split()
 
 
 def _segments(command: str) -> list[list[str]]:
@@ -147,13 +260,13 @@ def _program(word: str) -> str:
 def _find_program(words: list[str]) -> int | None:
     """Posição do programa, depois de variáveis (`CI=1`), `sudo`, `env` e do que eles recebem."""
     i = 0
-    while i < len(words) and _ASSIGNMENT.match(words[i]):
+    while i < len(words) and (words[i] in _KEYWORDS or _ASSIGNMENT.match(words[i])):
         i += 1
-    if i < len(words) and _program(words[i]) in _WRAPPERS:
+    while i < len(words) and _program(words[i]) in _WRAPPERS:  # um ou mais: `sudo env X=1`
         i += 1
         while i < len(words) and _program(words[i]) not in _PROGRAMS | _SHELLS and (
                 words[i].startswith("-") or _ASSIGNMENT.match(words[i])
-                or words[i - 1].startswith("-")):
+                or words[i - 1].startswith("-") or _DURATION.match(words[i])):
             i += 1
     return i if i < len(words) else None
 
@@ -265,22 +378,22 @@ def _node_command(program: str, args: list[str]):
     if program in ("npx", "pnpx", "bunx"):
         return _names("npm", explicit or positionals[:1]), False
     if program == "npm":
-        if sub == "ci":
+        sub = _NPM_ALIASES.get(sub, sub)
+    if (program, sub) in _EXEC:
+        values, runner = _EXEC[(program, sub)]
+        positionals, explicit, _, _ = _split_args(args, values, replace=runner)
+        return _names("npm", explicit or positionals[1:2]), False
+    if program == "npm":
+        if sub in ("ci", "update"):
             return [], True
-        if sub in ("install", "i", "add"):
+        if sub == "install":
             return _names("npm", rest), not rest
-        if sub in ("update", "up", "upgrade"):
-            return [], True
     elif program == "pnpm":
-        if sub == "dlx":
-            return _names("npm", rest[:1]), False
         if sub in ("add", "install", "i"):
             return _names("npm", rest), sub != "add" and not rest
         if sub in ("update", "up", "upgrade"):
             return [], True
     elif program == "yarn":
-        if sub == "dlx":
-            return _names("npm", rest[:1]), False
         if sub == "add":
             return _names("npm", rest), False
         if sub in (None, "install", "upgrade", "up"):
@@ -332,10 +445,6 @@ def _uv_run_scan(args: list[str]) -> tuple[bool, bool, int]:
     return run, run and not skipped, min(i, len(args))
 
 
-def _uv_run_syncs(args: list[str]) -> bool:
-    return _uv_run_scan(args)[1]
-
-
 def _python_command(program: str, args: list[str]):
     """pip, python -m pip, uv, uvx, pipx, poetry -> (nomes, instalação sem nome?).
 
@@ -347,7 +456,7 @@ def _python_command(program: str, args: list[str]):
     if program == "pip":
         return _pip_install(args[1:]) if args[:1] == ["install"] else ([], False)
     positionals, explicit, with_values, _ = _split_args(
-        args, _VALUES[program], replace=("--from", "--spec"), add=("--with",))
+        args, _VALUES[program], replace=("--from", "--spec"), add=("--with", "-w"))
     sub, rest = (positionals[0], positionals[1:]) if positionals else (None, [])
     if program == "uvx":
         return _names("pypi", (explicit or positionals[:1]) + with_values), False
@@ -358,8 +467,12 @@ def _python_command(program: str, args: list[str]):
             return _pip_install(args[args.index("install") + 1:], _UV_VALUE)
         if sub in ("sync", "lock"):
             return [], True
-        if sub == "run":
-            return [], "uv-run" if _uv_run_syncs(args) else False
+        if sub == "run":  # só as opções do próprio `uv run`: `--with` soma pacotes ao ambiente
+            _, syncs, end = _uv_run_scan(args)
+            _, _, with_values, options = _split_args(args[:end], _UV_VALUE, add=("--with", "-w"))
+            if any(o.partition("=")[0] == "--with-requirements" for o in options):
+                return _names("pypi", with_values), True
+            return _names("pypi", with_values), "uv-run" if syncs else False
         if sub == "tool" and rest[:1] in (["install"], ["run"]):
             return _names("pypi", (explicit or rest[1:2]) + with_values), False
     elif program == "pipx":
@@ -384,6 +497,17 @@ def _other_command(program: str, args: list[str]):
     return [], False
 
 
+def _call_texts(args: list[str]):
+    """O texto de cada `-c`/`--call` do `npx` e do `npm exec`, que roda num shell."""
+    for i, token in enumerate(args):
+        option, equals, value = token.partition("=")
+        if option in ("-c", "--call"):
+            if equals:
+                yield value
+            elif i + 1 < len(args):
+                yield args[i + 1]
+
+
 def _mirrors(ecosystem: str, args: list[str], options: set[str]) -> list[_Item]:
     """Alvo de fora do registro oficial de cada opção de registro (`--registry x`, `-i=x`)."""
     found = []
@@ -397,50 +521,85 @@ def _mirrors(ecosystem: str, args: list[str], options: set[str]) -> list[_Item]:
     return found
 
 
-def _commands(command: str):
+MAX_WRAP_DEPTH = 3  # o mesmo limite da regra dos hooks de commit, no `pretool`
+
+
+class TooWrapped(Exception):
+    """Comando embrulhado (`bash -c`, `eval`, `npx -c`) além de `MAX_WRAP_DEPTH` níveis."""
+
+
+def _wrapped(text: str, depth: int):
+    """Os comandos do texto que um embrulho roda. Além do limite não relê: levanta `TooWrapped`,
+    e o `pretool` nega o comando."""
+    if depth >= MAX_WRAP_DEPTH:
+        raise TooWrapped
+    return _commands(text, depth + 1)
+
+
+def _commands(command: str, depth: int = 0):
     """(itens, ecossistema da instalação sem nome ou None) de cada comando simples.
 
-    A instalação sem nome é `"npm"`, `"pypi"` ou `"uv-run"` (`pypi`, se há `pyproject.toml`)."""
-    for words in _segments(command):
-        start = _find_program(words)
-        if start is None:
-            continue
-        program, args = _program(words[start]), words[start + 1:]
-        if program in _SHELLS:
-            for i, arg in enumerate(args[:-1]):
-                if re.fullmatch(r"-[a-z]*c", arg):
-                    yield from _commands(args[i + 1])
-                    break
-        elif program in ("npm", "pnpm", "yarn", "bun", "npx", "pnpx", "bunx"):
-            names, bare = _node_command(program, args)
-            if names or bare:
-                names = names + _mirrors("npm", args, _NODE_MIRRORS)
-            yield names, "npm" if bare else None
-        elif program in ("pip", "python", "uv", "uvx", "pipx", "poetry"):
-            names, bare = _python_command(program, args)
-            if names or bare:
-                own = args
-                if program == "uv":  # em `uv run`, só as opções do próprio `uv run`
-                    is_run, _, end = _uv_run_scan(args)
-                    own = args[:end] if is_run else args
-                names = names + _mirrors("pypi", own, _PY_MIRRORS | ({"--git"} if program == "uv" else set()))
-            yield names, "uv-run" if bare == "uv-run" else "pypi" if bare else None
-        elif program in _OTHER_COMMANDS:
-            yield _other_command(program, args)[0], None
+    A instalação sem nome é `"npm"`, `"pypi"` ou `"uv-run"` (`pypi`, se há `pyproject.toml`).
+    Levanta `TooWrapped` se o comando está embrulhado além de `MAX_WRAP_DEPTH` níveis."""
+    for text in readings(command):
+        for words in _segments(text):
+            # Palavra que começa com `#` pode abrir um comentário: lê também o comando sem ela e sem
+            # o que vem depois, para `npm install # nota` contar como instalação sem nome.
+            comment = next((i for i, word in enumerate(words) if i and word.startswith("#")), None)
+            if comment:
+                yield from _commands(shlex.join(words[:comment]), depth)
+            start = _find_program(words)
+            if start is None:
+                continue
+            program, args = _program(words[start]), words[start + 1:]
+            if program in _SHELLS:
+                for i, arg in enumerate(args[:-1]):
+                    if _SHELL_C.match(arg):
+                        # Tudo o que vem depois das opções (`-c -e`, `-c -o pipefail`, `-c --`): na
+                        # leitura sem aspas o comando chega em pedaços.
+                        inner = args[i + 1:]
+                        while inner and inner[0][:1] in ("-", "+"):
+                            valued = inner[0] in ("-o", "+o", "-O", "+O")
+                            option, inner = inner[0], inner[2 if valued else 1:]
+                            if option == "--":
+                                break
+                        yield from _wrapped(" ".join(inner), depth)
+                        break
+            elif program == "eval":
+                yield from _wrapped(" ".join(args), depth)
+            elif program in ("npm", "pnpm", "yarn", "bun", "npx", "pnpx", "bunx"):
+                names, bare = _node_command(program, args)
+                if names or bare:
+                    names = names + _mirrors("npm", args, _NODE_MIRRORS)
+                yield names, "npm" if bare else None
+                if program in ("npm", "npx"):
+                    for call in _call_texts(args):
+                        yield from _wrapped(call, depth)
+            elif program in ("pip", "python", "uv", "uvx", "pipx", "poetry"):
+                names, bare = _python_command(program, args)
+                if names or bare:
+                    own = args
+                    if program == "uv":  # em `uv run`, só as opções do próprio `uv run`
+                        is_run, _, end = _uv_run_scan(args)
+                        own = args[:end] if is_run else args
+                    names = names + _mirrors("pypi", own, _PY_MIRRORS | ({"--git"} if program == "uv" else set()))
+                yield names, "uv-run" if bare == "uv-run" else "pypi" if bare else None
+            elif program in _OTHER_COMMANDS:
+                yield _other_command(program, args)[0], None
 
 
 def installs(command: str) -> list[tuple[str, str]]:
     """Ecossistema e nome de cada pacote que a linha nomeia, sem versão, extras nem opções."""
-    return [(item.ecosystem, item.name) for items, _ in _commands(command) for item in items
-            if not item.remote]
+    return list(dict.fromkeys((item.ecosystem, item.name) for items, _ in _commands(command)
+                              for item in items if not item.remote))
 
 
 def remote_sources(command: str) -> list[tuple[str, str]]:
     """Ecossistema e alvo de cada instalação que vem de fora do registro oficial: endereço
     (`https://`, `git+...`), `github:`/`gitlab:`/`bitbucket:` e, no npm, `usuario/repositorio`.
     Caminho local (`./x`, `/x`, `file:`) não conta."""
-    return [(item.ecosystem, item.name) for items, _ in _commands(command) for item in items
-            if item.remote]
+    return list(dict.fromkeys((item.ecosystem, item.name) for items, _ in _commands(command)
+                              for item in items if item.remote))
 
 
 def has_install(command: str) -> bool:
