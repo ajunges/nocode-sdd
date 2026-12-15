@@ -143,10 +143,16 @@ def _command_tokens(command: str) -> list[str]:
     try:
         return list(lexer)
     except ValueError:
-        # Aspa que não fecha (apóstrofo num comentário ou num heredoc, que o shell aceita): sem saber
+        # Aspa que não fecha (erro de sintaxe, ou aspas que esta leitura não acompanha): sem saber
         # onde as aspas valem, tira todas e separa os operadores, para `"git"` e `g'i't` continuarem
         # sendo `git`. Nega a mais: o que estava entre aspas passa a contar como palavra do comando.
         return re.sub(r"([;|&()<>])", r" \1 ", _QUOTING.sub("", command)).split()
+
+
+def _token_readings(command: str) -> list[list[str]]:
+    """As palavras do comando como está e sem as aspas de comentário e de heredoc, que o shell
+    não lê como aspas: dois comentários com apóstrofo escondiam o comando escrito entre eles."""
+    return [_command_tokens(text) for text in _packages.readings(command)]
 
 
 def _segments(tokens: list[str]) -> list[list[str]]:
@@ -188,7 +194,7 @@ def _skips_commit_hooks(tokens: list[str], depth: int = 0) -> bool:
         for text in _wrapped_texts(segment):
             if depth >= MAX_WRAP_DEPTH:
                 raise _TooWrapped
-            if _skips_commit_hooks(_command_tokens(text), depth + 1):
+            if any(_skips_commit_hooks(inner, depth + 1) for inner in _token_readings(text)):
                 return True
     for segment in segments:
         # O `git` pode vir com caminho e depois de outra palavra (`command /usr/bin/git commit -n`).
@@ -223,13 +229,13 @@ def hooks_rule(event: dict) -> tuple[str, str] | None:
         return "deny", GITLEAKS_VARIABLE_MESSAGE
     if _GIT_WORD.search(plain) and _NO_VERIFY.search(plain):
         return "deny", HOOKS_MESSAGE
-    tokens = _command_tokens(command)
+    readings = _token_readings(command)
     try:
-        if _skips_commit_hooks(tokens):
+        if any(_skips_commit_hooks(tokens) for tokens in readings):
             return "deny", HOOKS_MESSAGE
     except _TooWrapped:
         return "deny", WRAPPED_MESSAGE
-    if _cites_hooks_path(tokens):
+    if any(_cites_hooks_path(tokens) for tokens in readings):
         return "deny", HOOKS_MESSAGE
     return None
 

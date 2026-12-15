@@ -140,24 +140,82 @@ class InstallsTest(PackagesBase):
         for comando, esperado in casos.items():
             self.assertEqual(pk.installs(comando), esperado, comando)
 
-    def test_aspa_que_nao_fecha_nao_desarma_o_reconhecimento(self):
-        # O shell não lê como aspa o apóstrofo de um comentário nem o de um heredoc, e roda a
-        # instalação; a análise segue sem as aspas em vez de desistir da linha.
-        # A palavra do comentário entra como nome: o comentário não é separado do comando.
+    def test_aspas_de_comentario_nao_escondem_o_comando(self):
+        # O shell não lê aspa dentro de comentário. Duas linhas comentadas com apóstrofo faziam
+        # a leitura por palavras tratar a instalação entre elas como texto entre aspas. As
+        # palavras do comentário continuam na análise: só as aspas saem.
         casos = {
+            "# don't forget\nnpm install a  # it's needed": [("npm", "a"), ("npm", "its"), ("npm", "needed")],
+            "echo ok # '\nnpm install a # '": [("npm", "a")],
+            "ls # \"\nnpm install a # \"": [("npm", "a")],
             "uv add a # it's": [("pypi", "a"), ("pypi", "its")],
             "pip install a # don't": [("pypi", "a"), ("pypi", "dont")],
-            "uv add a # '": [("pypi", "a")],
-            "cat <<EOF\nit's\nEOF\nnpm install a": [("npm", "a")],
             "bash -c 'npm install a' # \"": [("npm", "a")],
             "bash -lc \"uv add a # '\"": [("pypi", "a")],
             "npm install a > log.txt 2>&1 # '": [("npm", "a")],
-            "npm install 'aspas abertas": [("npm", "aspas"), ("npm", "abertas")],
+            "npm install a # nota; npm install b": [("npm", "a"), ("npm", "nota"), ("npm", "b")],
+            # Não é comentário: no meio da palavra, entre aspas ou escapado.
+            "echo a#b ; npm install a": [("npm", "a")],
+            "echo '# texto' && npm install a": [("npm", "a")],
+            "echo \"# it's\" && npm install a": [("npm", "a")],
+            "echo \\# && npm install a": [("npm", "a")],
+            "npm install a '#b' c": [("npm", "a"), ("npm", "c")],
+            "npm install github:u/r#v1 a": [("npm", "a")],
+            # Parece comentário e o shell roda: nada pode deixar de ser lido.
+            "X=\\ #1 npm install a": [("npm", "a")],
+            "echo fix\\ #12 ; npm install a": [("npm", "a")],
+            # Tirar as aspas separaria o `--prefix` do nome: vale a soma das duas leituras.
+            "npm install ${X:+ #} --prefix 'x; y' a": [("npm", "a")],
         }
         for comando, esperado in casos.items():
             self.assertEqual(pk.installs(comando), esperado, comando)
+        # Com o possível comentário, a instalação continua contando como sem nome.
+        for comando in ("npm install # instala tudo", "npm install #", "npm i # it's"):
+            self.assertEqual(pk.bare_install(comando), "npm", comando)
         self.assertEqual(pk.bare_install("pip install -r requirements.txt # it's"), "pypi")
         self.assertEqual(pk.bare_install("uv sync # don't"), "pypi")
+        for comando in ("# npm install a", "echo oi # npm install a", "ls # it's\n# don't"):
+            self.assertFalse(pk.has_install(comando), comando)
+
+    def test_so_tira_aspas_de_comentario_e_de_corpo_de_heredoc(self):
+        casos = {
+            "a 'b # c' \"d # e\" \\# f": "a 'b # c' \"d # e\" \\# f",
+            "a # b's \"c\nd 'e'": "a # bs c\nd 'e'",
+            "a # b\\ c\\'d \\\ne": "a # b cd \\\ne",
+            "a\\ #b's": "a\\ #b's",
+            "${X:+ #} git 'commit'": "${X:+ #} git commit",
+            "cat <<EOF\nit's \"x\nEOF\ny 'z'": "cat <<EOF\nits x\nEOF\ny 'z'",
+            "cat <<-'A B'\n\tit's\n\tA B\ny 'z'": "cat <<-'A B'\n\tits\n\tA B\ny 'z'",
+            "cat <<< 'x # y'": "cat <<< 'x # y'",
+            "x <<EOF\nsem fim 'a": "x <<EOF\nsem fim a",
+        }
+        for comando, esperado in casos.items():
+            self.assertEqual(pk.without_inert_quotes(comando), esperado, comando)
+
+    def test_corpo_de_heredoc_nao_abre_nem_fecha_aspas_do_comando(self):
+        casos = {
+            "cat <<EOF\nit's\nEOF\nnpm install a": [("npm", "a")],
+            "cat <<'EOF'\nit's \"x\nEOF\necho 'k' ; npm install a ; echo 'z'": [("npm", "a")],
+            "cat <<-EOF\n\tdon't\n\tEOF\nnpm install a # '": [("npm", "a")],
+            "cat <<A <<B\nit's\nA\ndon't\nB\nnpm install a": [("npm", "a")],
+            # O corpo entregue a um shell roda: continua na análise.
+            "bash <<EOF\nnpm install a\nEOF": [("npm", "a")],
+            # `<<<` não é heredoc.
+            "cat <<< 'x # y' ; npm install a": [("npm", "a")],
+        }
+        for comando, esperado in casos.items():
+            self.assertEqual(pk.installs(comando), esperado, comando)
+        self.assertFalse(pk.has_install("cat > n.md <<'EOF'\nDon't # forget\nEOF"))
+
+    def test_aspa_que_nao_fecha_nao_desarma_o_reconhecimento(self):
+        # Sem saber onde as aspas valem, a análise segue sem elas em vez de desistir da linha.
+        casos = {
+            "npm install 'aspas abertas": [("npm", "aspas"), ("npm", "abertas")],
+            "echo $'it\\'s' ; npm install a": [("npm", "a")],
+            "echo \"abre ; npm install a": [("npm", "a")],
+        }
+        for comando, esperado in casos.items():
+            self.assertEqual(pk.installs(comando), esperado, comando)
         # O texto com apóstrofo que não é instalação segue sem decisão.
         for comando in ("echo it's", "git commit -F - <<'EOF'\nIt's done\nEOF",
                         "grep -rn \"it's\" docs", "git commit -m 'don''t' # it's"):
@@ -183,6 +241,14 @@ class InstallsTest(PackagesBase):
                         "sh -c ls arg", "timeout 60 pytest", "if true; then echo npm install a; fi"):
             self.assertEqual(pk.installs(comando), [], comando)
 
+    def test_embrulho_e_relido_ate_um_limite_de_niveis(self):
+        self.assertEqual(pk.installs("eval eval eval npm install a"), [("npm", "a")])
+        self.assertEqual(pk.installs("bash -c \"sh -c 'eval npm install a'\""), [("npm", "a")])
+        # Além do limite o `pretool` nega o comando; aqui a releitura só para, sem custo que cresça.
+        inicio = time.monotonic()
+        self.assertEqual(pk.installs("eval " * 400 + "npm install a # x"), [])
+        self.assertLess(time.monotonic() - inicio, 2)
+
     def test_apelidos_do_npm_para_os_subcomandos_que_instalam(self):
         for sub in ("in", "ins", "inst", "insta", "instal", "isnt", "isnta", "isntal", "isntall",
                     "it", "install-test"):
@@ -204,6 +270,11 @@ class InstallsTest(PackagesBase):
             "npm exec --package a --package b -- comando": [("npm", "a"), ("npm", "b")],
             "npm --prefix x exec tool": [("npm", "tool")],
             "npm exec --yes tool": [("npm", "tool")],
+            # O texto do `-c` roda num shell, com os pacotes de `--package` à mão.
+            "npx -c 'npm install a'": [("npm", "a")],
+            "npm exec -c 'npm install a'": [("npm", "a")],
+            "npm exec --call='pip install a'": [("pypi", "a")],
+            "npx -p outro-pacote -c 'comando --flag'": [("npm", "outro-pacote")],
             "npm x -y tool": [("npm", "tool")],
             "bun x tool arg": [("npm", "tool")],
             "bun x -p outro-pacote comando": [("npm", "outro-pacote")],
@@ -828,6 +899,8 @@ class PackageRuleTest(PackagesBase):
         # que rodam um pacote sem instalá-lo no projeto.
         for comando, registro in ((f"uv add {INEXISTENTE} # '", "PyPI"),
                                   (f"pip install {INEXISTENTE} # it's", "PyPI"),
+                                  (f"# don't forget\nnpm install {INEXISTENTE} # it's needed", "npm"),
+                                  (f"npx -c 'npm install {INEXISTENTE}'", "npm"),
                                   (f"npm exec {INEXISTENTE}", "npm"),
                                   (f"npm x {INEXISTENTE}", "npm"),
                                   (f"npm exec --package={INEXISTENTE} -- comando", "npm"),
@@ -838,6 +911,11 @@ class PackageRuleTest(PackagesBase):
             self.assertEqual(decisao, "deny", comando)
             self.assertIn(f"O pacote {INEXISTENTE} não existe no registro oficial de {registro}.",
                           motivo, comando)
+
+    def test_instalacao_embrulhada_alem_do_limite_e_negada(self):
+        decisao, motivo = self.bash(f"eval eval eval eval npm install {INEXISTENTE}")
+        self.assertEqual(decisao, "deny")
+        self.assertIn("embrulhado demais para ser conferido", motivo)
 
     def test_pacote_que_existe_pede_confirmacao_nas_formas_que_escapavam(self):
         for comando in (f"npm exec {ANTIGO}", f"bun x {ANTIGO}",

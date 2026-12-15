@@ -167,7 +167,13 @@ class ConfirmRuleTest(unittest.TestCase):
                         "git -c core.hooks\"Path\"=/dev/null commit -m x # '",
                         "git commit \"-n\" -m x # '",
                         "cat > n <<'EOF'\ndon't\nEOF\n\"git\" commit -n -m x",
-                        "ls # c\ngit commit -n -m x"):
+                        "ls # c\ngit commit -n -m x",
+                        "# don't forget\ngit commit -n -m x # it's fine",
+                        "echo ok # '\ngit -c core.hooksPath=/dev/null commit -m x # '",
+                        # Parece comentário e o shell roda: nada pode deixar de ser lido.
+                        "git commit -m fix\\ #12 -n", "X=\\ #1 git commit -n -m x",
+                        "${X:+ #} git commit -n -m x", "` #`git commit -n -m x",
+                        "${X:+ #} git commit -m 'a; b' -n", "${X:+ #} git commit -m a\\;b -n"):
             decisao, motivo = pretool(self.p, "Bash", {"command": comando})
             self.assertEqual(decisao, "deny", comando)
             self.assertIn("pula ou desliga as verificações que rodam a cada commit", motivo)
