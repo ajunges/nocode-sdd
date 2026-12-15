@@ -43,3 +43,7 @@ texto = "A proteção que impede pular a conferência feita a cada gravação fi
 [[versao]]
 numero = "0.2.16"
 texto = "O comando que mostra a situação do projeto deixou de apontar como em andamento uma atualização das proteções que já foi entregue."
+
+[[versao]]
+numero = "0.2.17"
+texto = "O pedido de confirmação antes de instalar um pacote novo passou a valer também em formas de comando que antes escapavam, como as que rodam um pacote sem instalá-lo no projeto."
