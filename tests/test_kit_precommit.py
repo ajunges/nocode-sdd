@@ -223,6 +223,39 @@ class PrecommitTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotEqual(head(self.p), antes)
 
+    @unittest.skipUnless(shutil.which("gitleaks"), "precisa do gitleaks instalado")
+    def test_gitleaks_de_verdade_deixa_gravar_o_congelamento_de_testes_com_nome_de_chave(self):
+        # Achado da revisão final da fase 4: `"tests/.../test_api_receitas.py" = "<sha256>"` era lido
+        # como chave (regra generic-api-key), no hook e na varredura do CI, sem saída legítima.
+        gitleaks = shutil.which("gitleaks")
+        pasta = self.p / "changes" / "0001-exemplo"
+        pasta.mkdir(parents=True)
+        (pasta / "design.md").write_text("# Design\n", encoding="utf-8")
+        (pasta / "acceptance.md").write_text("- AC-0001-01: critério\n", encoding="utf-8")
+        nomes = ("test_api_receitas.py", "test_login_auth.py", "test_token_expirado.py")
+        arquivos = {}
+        for nome in nomes:
+            caminho = self.p / "tests" / "acceptance" / nome
+            caminho.parent.mkdir(parents=True, exist_ok=True)
+            caminho.write_text(f"# {nome}\n", encoding="utf-8")
+            arquivos[f"tests/acceptance/{nome}"] = lib.sha256_of(caminho)
+        lib.append_record(pasta, "gate1", {f"changes/0001-exemplo/{n}": lib.sha256_of(pasta / n)
+                                           for n in ("design.md", "acceptance.md")})
+        lib.append_record(pasta, "congelamento", arquivos, criterios=["AC-0001-01"])
+        git(self.p, "add", "-A")
+        antes = head(self.p)
+        r = commit(self.p, "-m", "Congelamento", env={"NOCODE_SDD_GITLEAKS": gitleaks})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotEqual(head(self.p), antes)
+        # A varredura do CI (secrets.yml): a mesma configuração, sobre o que a branch acrescenta.
+        config = self.tmp / "gitleaks-ci.toml"
+        config.write_text("[extend]\nuseDefault = true\n", encoding="utf-8")
+        ci = subprocess.run(
+            [gitleaks, "git", "--config", str(config), "--redact", "-v", "--no-color", "--no-banner",
+             "--exit-code", "1", f"--log-opts={antes}..HEAD"],
+            cwd=self.p, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(ci.returncode, 0, ci.stdout + ci.stderr)
+
     def test_gitleaks_com_saida_zero_passa(self):
         self.stage_nota()
         limpo = gitleaks_de_teste(self.tmp, 0)

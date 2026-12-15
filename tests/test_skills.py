@@ -215,6 +215,20 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("gh run view", passo7)
         self.assertIn("não corrige", passo7)
 
+    def test_setup_espera_todas_as_execucoes_do_commit_enviado(self):
+        # Desde a 0.2.10 o primeiro envio dispara duas verificações (pr e segredos).
+        passo7 = self.secoes_do_setup()[7]
+        self.assertNotIn("--limit 1", passo7)
+        self.assertIn("gh run list --commit", passo7)
+        self.assertIn("git rev-parse HEAD", passo7)
+        self.assertIn("cada", passo7)
+
+    def test_reviewer_nao_lista_a_marca_que_o_proprio_kit_grava(self):
+        texto = (AGENTS_DIR / "reviewer.md").read_text(encoding="utf-8")
+        item = next(linha for linha in texto.splitlines() if linha.startswith("5. "))
+        self.assertIn("changes/<id>/approvals.toml", item)
+        self.assertIn("scripts/checks/KIT.toml", item)
+
     def test_change_diz_os_caracteres_proibidos_no_motivo_ja_na_regra_da_reabertura(self):
         texto = self.texto_do_change()
         regra = next(linha for linha in texto.splitlines() if linha.startswith("- Para mudar algo já aprovado"))
@@ -1382,7 +1396,7 @@ class SkillsTest(unittest.TestCase):
 
     def test_novidades_estao_em_linguagem_de_negocio(self):
         dados = tomllib.loads((KIT / "novidades.toml").read_text(encoding="utf-8"))
-        self.assertEqual(len(dados["versao"]), 11)
+        self.assertEqual(len(dados["versao"]), 12)
         for versao in dados["versao"]:
             texto = versao["texto"]
             for proibido in ("scripts/", ".md", ".toml", "`"):

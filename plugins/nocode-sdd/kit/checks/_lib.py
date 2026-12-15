@@ -383,7 +383,9 @@ def append_record(change_dir, kind, files, **extra):
         else:
             lines.append(f"{key} = [{', '.join(_toml_str(v) for v in value)}]")
     lines.append("[registro.arquivos]")
-    lines += [f"{_toml_str(name)} = {_toml_str(digest)}" for name, digest in files.items()]
+    # Caminho ao lado de hash parece chave ao gitleaks quando o nome traz "api", "auth", "token" ou
+    # "secret": a marca, comentário para o TOML, evita o falso alarme no commit e no CI.
+    lines += [f"{_toml_str(name)} = {_toml_str(digest)}  # gitleaks:allow" for name, digest in files.items()]
     block = "\n".join(lines) + "\n"
     existing = path.read_text(encoding="utf-8") if path.exists() else ""
     if existing:

@@ -400,6 +400,25 @@ class RecordsLibTest(unittest.TestCase):
         lib.append_record(self.c, "gate2", {"b": "2"})
         self.assertTrue((self.c / "approvals.toml").read_text().startswith(antes))
 
+    def test_cada_linha_de_arquivo_leva_a_marca_do_gitleaks_e_a_leitura_nao_muda(self):
+        # Registro antigo (sem a marca) e registro novo (com ela) no mesmo arquivo: a leitura é a mesma.
+        em = "2026-12-03T14:20:00-03:00"
+        antigo = f'[[registro]]\ntipo = "gate1"\nem = {em}\n[registro.arquivos]\n"a/test_api.py" = "11"\n'
+        (self.c / "approvals.toml").write_text(antigo, encoding="utf-8")
+        lib.append_record(self.c, "congelamento", {"tests/acceptance/test_api_receitas.py": "22", "b": "33"},
+                          criterios=["AC-0001-01"])
+        texto = (self.c / "approvals.toml").read_text(encoding="utf-8")
+        self.assertTrue(texto.startswith(antigo))
+        novo = texto[len(antigo):].split("[registro.arquivos]\n", 1)[1].splitlines()
+        self.assertEqual(len(novo), 2)
+        for linha in novo:
+            self.assertTrue(linha.endswith('"  # gitleaks:allow'), linha)
+        self.assertNotIn("gitleaks:allow", texto[:len(antigo)])
+        recs = lib.load_records(self.c)
+        self.assertEqual(recs[0]["arquivos"], {"a/test_api.py": "11"})
+        self.assertEqual(recs[1]["arquivos"], {"tests/acceptance/test_api_receitas.py": "22", "b": "33"})
+        self.assertEqual(recs[1]["criterios"], ["AC-0001-01"])
+
     def test_append_recusa_arquivo_ilegivel(self):
         (self.c / "approvals.toml").write_text("[")
         with self.assertRaises(lib.ApprovalsError):

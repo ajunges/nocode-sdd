@@ -81,12 +81,12 @@ Mostre à pessoa o nome do repositório e se será público ou privado, e peça 
 
 Rode `scripts/check` e mostre que passou. Ele avisa que as verificações próprias do projeto ainda não estão configuradas: explique que isso é esperado antes da primeira mudança.
 
-Depois espere a verificação automática do primeiro envio: `gh run list --limit 1 --json databaseId --jq '.[0].databaseId'` para achar a execução, e `gh run watch <id> --exit-status` para aguardar. Logo após o envio a lista pode vir vazia: espere cerca de dez segundos e tente de novo, até seis vezes.
+Depois espere as verificações automáticas do primeiro envio, que são duas (a do projeto e a de segredos): `gh run list --commit $(git rev-parse HEAD) --json databaseId --jq '.[].databaseId'` para achar as execuções do commit enviado, e `gh run watch <id> --exit-status` para aguardar cada uma. Logo após o envio a lista pode vir vazia ou com uma só: espere cerca de dez segundos e tente de novo, até seis vezes, até aparecerem as duas.
 
-Se a lista continuar vazia, ou se `scripts/check` ou a execução falhar: diga à pessoa, em palavras simples, o que já existe (o projeto neste computador e o repositório no GitHub), o que falhou ou não pôde ser confirmado, e que a preparação não terminou. Não dê a preparação como concluída.
+Se a lista continuar vazia ou incompleta, ou se `scripts/check` ou a execução falhar: diga à pessoa, em palavras simples, o que já existe (o projeto neste computador e o repositório no GitHub), o que falhou ou não pôde ser confirmado, e que a preparação não terminou. Não dê a preparação como concluída.
 
-- A lista continuou vazia, ou `scripts/check` falhou: digitar `/nocode-sdd:setup` de novo nesta pasta repete esta verificação.
-- A execução no GitHub falhou: repetir o comando não corrige a causa. Leia o que falhou com `gh run view <id> --log-failed` e conte à pessoa em palavras simples. A falha não vem de nada que ela tenha feito; se a mesma falha se repetir numa nova tentativa, o problema está no NoCode SDD ou no GitHub.
+- A lista continuou vazia ou incompleta, ou `scripts/check` falhou: digitar `/nocode-sdd:setup` de novo nesta pasta repete esta verificação.
+- Alguma das execuções no GitHub falhou: repetir o comando não corrige a causa. Leia o que falhou com `gh run view <id> --log-failed` e conte à pessoa em palavras simples. A falha não vem de nada que ela tenha feito; se a mesma falha se repetir numa nova tentativa, o problema está no NoCode SDD ou no GitHub.
 
 ## 8. Encerrar
 
