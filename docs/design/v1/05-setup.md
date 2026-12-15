@@ -15,10 +15,10 @@ Tem efeito colateral (cria arquivos, cria repositório, altera configuração no
 | 3. Entrevista | Propósito e público do produto, as onze perguntas do perfil, stack (pode ser "ainda não sei"), e se haverá GitHub, público ou privado | (não se aplica) |
 | 4. GitHub, se escolhido | Confere o `gh` autenticado | Diz como autenticar; a pessoa pode seguir em modo local |
 | 5. Geração | Um script cria a árvore mínima numa pasta temporária e move ao final | Nada fica pela metade |
-| 6. Git | Inicia o repositório, liga os git hooks e faz o commit inicial na branch principal | Mostra o erro do git |
+| 6. Git | Inicia o repositório, liga os git hooks (`git config core.hooksPath .githooks`) antes do primeiro commit e faz o commit inicial na branch principal, que já passa pelo hook de commit | Mostra o erro do git |
 | 7. Repositório remoto, se escolhido | Cria o repositório, envia e configura a proteção da branch principal | Ver "GitHub e modo local" |
 | 8. Verificação | `scripts/check` passa e, com GitHub, o CI do envio inicial fica verde | Mostra o que falhou; o setup não é dado como concluído |
-| 9. Encerramento | Pede que a pessoa abra uma sessão nova no projeto e inicie a mudança de fundação | (não se aplica) |
+| 9. Encerramento | Pede que a pessoa abra uma sessão nova no projeto, rode lá o comando `status` para confirmar que as proteções estão ligadas e inicie a mudança de fundação | (não se aplica) |
 
 Sobre o passo 1: as versões mínimas são as que têm os comportamentos de que o design depende, entre eles o pedido de confirmação por guard e o evento de carga de instruções. Os números exatos são fixados na implementação. A versão mínima do superpowers é a 7.0.2, a testada.
 
@@ -26,7 +26,7 @@ Sobre o passo 5: a árvore é gerada por script, e não escrita pelo agente, par
 
 Sobre o passo 6: o commit inicial é o único feito direto na branch principal. O hook que protege essa branch reconhece o repositório ainda sem commits.
 
-Sobre o passo 9: guards e instruções só passam a valer numa sessão iniciada depois de os arquivos existirem. Na sessão nova, o comando `status` confirma que as instruções carregaram (K-01), que os hooks estão ligados (K-10) e que os guards respondem.
+Sobre o passo 9: guards e instruções só passam a valer numa sessão iniciada depois de os arquivos existirem. Na sessão nova, o comando `status` confirma que o protocolo carregou (K-01), que os hooks estão ligados (K-10) e que o kit, as ligações dos guards e a linha que importa o protocolo estão no lugar (K-05). O `setup` só indica o comando; não o roda na própria sessão.
 
 ## A mudança de fundação
 

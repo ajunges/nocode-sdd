@@ -52,3 +52,14 @@ Uma revisão do conjunto, antes do commit, apontou dois defeitos, confirmados po
 - A leitura da configuração e dos hooks a partir da pasta principal nas sessões em cópia isolada, e o valor de `CLAUDE_PROJECT_DIR` nelas. É leitura de documentação. O script não depende disso: acha a pasta principal pelo git, a partir da pasta em que o hook roda.
 - Quanto a pessoa percebe da espera no início da sessão, em rede lenta.
 - Linux, e qualquer máquina além da do autor.
+
+## O que a fase 4 fechou (2026-12-15)
+
+Registrado no [ADR 0013](0013-kit-completo.md).
+
+- **A pasta atrasada passou a ser mostrada.** O `scripts/status` diz quando a pasta principal está atrás do GitHub e por quê (por exemplo, a `main` local tem commits próprios), e o próximo passo manda resolver numa sessão na pasta principal. Visto no aplicativo, na sessão 6 do roteiro.
+- **Projetos já criados recebem o guard.** O `/nocode-sdd:update` leva o kit atual, com o guard de início de sessão e a ligação dele no `.claude/settings.json`, a um projeto criado antes da 0.2.8. Feito de verdade no projeto de validação do autor, criado na 0.2.6.
+- **O guard disparando numa sessão do aplicativo.** Visto na sessão 6: a `main` da pasta principal avançou até a do GitHub no mesmo segundo em que a sessão começou, e o `status` da sessão a deu em dia.
+- **O guard ganhou uma segunda função.** Liga os git hooks da pasta principal quando a configuração local não tem valor (decisão D10 do plano da fase 4).
+
+Continuam como estavam: a busca que pode seguir rodando se o aplicativo encerra o hook (agora no backlog do plano de trabalho); a leitura dos hooks do projeto a partir da pasta principal nas sessões em cópia isolada, que segue sendo leitura de documentação; e Linux.

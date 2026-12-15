@@ -7,7 +7,7 @@
 ![Estado: em construção](https://img.shields.io/badge/estado-em%20constru%C3%A7%C3%A3o-orange.svg)
 ![Sistemas: macOS e Linux](https://img.shields.io/badge/sistemas-macOS%20%7C%20Linux-lightgrey.svg)
 
-> **Em construção.** As fases 0 a 3 estão concluídas e validadas no aplicativo; a fase 4 (kit completo) está em andamento. Ainda não use em projeto real. Veja o [roadmap](#roadmap).
+> **Em construção.** As fases 0 a 4 estão concluídas e validadas no aplicativo; a próxima é a fase 5 (proteção da versão principal e modo local). Ainda não use em projeto real. Veja o [roadmap](#roadmap).
 
 ## Por que existe
 
@@ -89,6 +89,10 @@ As instruções para uso geral serão publicadas com a primeira versão beta. Pa
 
 Depois, numa pasta vazia, abra uma sessão nova e digite `/nocode-sdd:setup`.
 
+### Como atualizar
+
+Numa sessão aberta na pasta do projeto, digite `/nocode-sdd:update`. O comando atualiza o plugin primeiro; se ele mudou, pede que você abra uma sessão nova e digite o comando de novo. Com o plugin em dia, mostra em linguagem de negócio o que a versão nova traz para as proteções do projeto, pede a sua aprovação e a confirmação no aplicativo, e entrega a atualização por pull request, que só entra com as verificações do GitHub verdes. `/nocode-sdd:status` diz se há versão nova do plugin ou atualização das proteções esperando.
+
 ## Comandos
 
 | Comando | Para que serve |
@@ -96,7 +100,8 @@ Depois, numa pasta vazia, abra uma sessão nova e digite `/nocode-sdd:setup`.
 | `/nocode-sdd:setup` | Prepara uma pasta vazia como projeto, com instruções, proteções, CI e repositório no GitHub. |
 | `/nocode-sdd:change` | Conduz uma mudança do pedido à entrega, com os dois gates. |
 | `/nocode-sdd:profile` | Mostra e altera o perfil: respostas, estágio, dado real e adiamentos de regras. |
-| `/nocode-sdd:status` | Situação do projeto e próximo passo (em construção na fase 4). |
+| `/nocode-sdd:status` | Situação do projeto e próximo passo: proteções ligadas, mudanças em andamento, versão do plugin e se há atualização. |
+| `/nocode-sdd:update` | Atualiza o plugin e leva as proteções novas a um projeto já criado, com a sua aprovação e entrega pelo GitHub. |
 
 ## Roadmap
 
@@ -106,7 +111,7 @@ Depois, numa pasta vazia, abra uma sessão nova e digite `/nocode-sdd:setup`.
 | 1. Design da v1 | Catálogo de regras, perfil, ciclo por mudança, árvore do projeto | Concluída |
 | 2. Fatia fina | Setup, guards de segredos, aceite e aprovação, ciclo feature com dois gates, verificador | Concluída e demonstrada ([ADR 0009](docs/adr/0009-demonstracao-da-fase-2.md)) |
 | 3. Perfil e estágio | Perguntas, componentes, aviso ou bloqueio por estágio, comando `profile` | Concluída e validada ([ADR 0011](docs/adr/0011-validacao-da-fase-3-no-aplicativo.md)) |
-| 4. Kit completo | Verificações de pacote, texto oculto, segredos, runtime e documentação; hooks de commit; carimbo de versão; `status` e atualização do kit | Em andamento (0.2.11) |
+| 4. Kit completo | Verificações de pacote, texto oculto, segredos, runtime e documentação; hooks de commit; carimbo de versão; `status` e atualização do kit | Concluída e validada ([ADR 0013](docs/adr/0013-kit-completo.md)) |
 | 5. Proteção e modo local | Trava da versão principal no GitHub, entrega sem GitHub, revisão por segunda pessoa | Planejada |
 | 6. Specs vivas e trilhas | Especificação viva do sistema, trilhas de correção e de ajuste pequeno | Planejada |
 | 7. Versão 1.0 | Documentação completa, avaliação das skills, projeto de exemplo | Planejada |

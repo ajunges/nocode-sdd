@@ -6,7 +6,7 @@
 
 - **Identificador:** `F-<componente>-n (nome)`, como na seção 02.
 - **Bloqueia a partir de:** antes desse estágio a regra avisa; a partir dele, impede a entrega. A ordem é rascunho, piloto, lançado, operado.
-- **Sensor:** uma regra só é tratada como conferida por script quando o script existe. Ao fim da fase 3 são duas: F-base-5 e K-09. Todas as outras, inclusive as de F-base que ganham script na fase 4 ou na 5, são conferidas pelo verificador (sensor inferencial) até lá; ele classifica o achado como aviso ou impedimento conforme a coluna do estágio.
+- **Sensor:** uma regra só é tratada como conferida por script quando o script existe. Ao fim da fase 3 eram duas: F-base-5 e K-09. Ao fim da fase 4 são quatro: F-base-1 em parte (os formatos conhecidos de segredo), F-base-4, F-base-5 e K-09. Todas as outras, inclusive F-base-2, que ganha script na fase 5, são conferidas pelo verificador (sensor inferencial) até lá; ele classifica o achado como aviso ou impedimento conforme a coluna do estágio.
 - **Origem:** os itens da coluna "O que cobre" da seção 01 e a tabela 5.3 da pesquisa `perfil-derivado-de-riscos-2026-12.md`. A pesquisa dá, num exemplo, um estágio por componente: F-auth em piloto, F-tenant em rascunho, F-llm em piloto, F-dados em lançado, e as metas de disponibilidade em operado. A primeira regra de F-auth, de F-tenant e de F-llm e as duas últimas de F-oper seguem esse exemplo. F-dados diverge dele: a cópia de segurança bloqueia já no piloto e só a restauração testada fica em lançado. Os demais estágios são proposta desta seção.
 - **Dois itens de F-base na seção 01 sem regra própria aqui:** "lógica validada com dados reais" é a regra de trabalho R-01, e "o próprio perfil" é F-base-5.
 
@@ -25,7 +25,7 @@ Vale sempre. Já está na seção 02; repetida aqui só com o estágio.
 
 | Regra | O que exige | Bloqueia a partir de | Sensor |
 |---|---|---|---|
-| F-base-1 (segredos fora do código) | Segredos em variáveis de ambiente ou cofre | rascunho | Inferencial; a varredura própria de padrões conhecidos é computacional desde a fase 4 (D6) |
+| F-base-1 (segredos fora do código) | Segredos em variáveis de ambiente ou cofre | rascunho | Inferencial; computacional desde a fase 4 para os padrões conhecidos: a varredura própria do kit no commit, no `scripts/check` e no CI, e o gitleaks no commit (quando instalado) e no CI |
 | F-base-2 (CI em todo pull request) | Verificações rodam a cada pull request e são exigidas para o merge | rascunho | Inferencial; a exigência para o merge vira computacional na fase 5 |
 | F-base-3 (acesso a dados negado por padrão) | Havendo banco acessível pela aplicação, o acesso é negado por padrão e liberado por regra explícita | rascunho | Inferencial |
 | F-base-4 (como rodar e como desligar) | O README diz como rodar, onde está publicado e como desligar | rascunho | Computacional (as três seções do README existem e não estão vazias); se elas dizem a verdade é inferencial |
