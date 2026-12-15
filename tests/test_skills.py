@@ -221,6 +221,7 @@ class SkillsTest(unittest.TestCase):
         self.assertNotIn("--limit 1", passo7)
         self.assertIn("gh run list --commit", passo7)
         self.assertIn("git rev-parse HEAD", passo7)
+        self.assertNotIn("$(", passo7)
         self.assertIn("cada", passo7)
 
     def test_reviewer_nao_lista_a_marca_que_o_proprio_kit_grava(self):

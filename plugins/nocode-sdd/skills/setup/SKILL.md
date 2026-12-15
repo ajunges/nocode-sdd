@@ -81,7 +81,7 @@ Mostre à pessoa o nome do repositório e se será público ou privado, e peça 
 
 Rode `scripts/check` e mostre que passou. Ele avisa que as verificações próprias do projeto ainda não estão configuradas: explique que isso é esperado antes da primeira mudança.
 
-Depois espere as verificações automáticas do primeiro envio, que são duas (a do projeto e a de segredos): `gh run list --commit $(git rev-parse HEAD) --json databaseId --jq '.[].databaseId'` para achar as execuções do commit enviado, e `gh run watch <id> --exit-status` para aguardar cada uma. Logo após o envio a lista pode vir vazia ou com uma só: espere cerca de dez segundos e tente de novo, até seis vezes, até aparecerem as duas.
+Depois espere as verificações automáticas do primeiro envio, que são duas (a do projeto e a de segredos): `git rev-parse HEAD` para saber o commit enviado e `gh run list --commit <commit> --json databaseId --jq '.[].databaseId'` para achar as execuções dele, e `gh run watch <id> --exit-status` para aguardar cada uma. Logo após o envio a lista pode vir vazia ou com uma só: espere cerca de dez segundos e tente de novo, até seis vezes, até aparecerem as duas.
 
 Se a lista continuar vazia ou incompleta, ou se `scripts/check` ou a execução falhar: diga à pessoa, em palavras simples, o que já existe (o projeto neste computador e o repositório no GitHub), o que falhou ou não pôde ser confirmado, e que a preparação não terminou. Não dê a preparação como concluída.
 
