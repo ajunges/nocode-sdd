@@ -115,7 +115,7 @@ Observações das sessões que não viraram correção:
 
 A 0.3.0 só fecha a fase com documentos: não muda nenhum arquivo do kit e não acrescenta nota em `kit/novidades.toml`. Com a correção da 0.2.18 no caminho, um projeto na 0.2.17 não recebe oferta de atualização: o plano diz `Nada muda.`, que é o que as skills `status` e `update` leem, e o carimbo do projeto continua com a versão 0.2.17. A K-05 confere os hashes, não a versão.
 
-Verificado por teste: a 0.2.18 trouxe testes do caso (carimbo atrás do plugin com o kit em dia dá `Nada muda.`; diferença no carimbo além da versão continua contando; versão malformada é regravada), vistos falhar antes da correção. Não verificado no aplicativo: a 0.3.0 é a primeira versão publicada que exercita o caso.
+Verificado por teste: o teste do caso principal (carimbo atrás do plugin com o kit em dia dá `Nada muda.`) foi visto falhar antes da correção e passar depois. Os de diferença no carimbo além da versão, de arquivo do kit que muda e de carimbo ausente ou ilegível são de não regressão: passavam já antes e fixam o comportamento que não pode mudar. Os de versão malformada foram escritos na segunda rodada da correção e vistos falhar contra a primeira, que deixava esses carimbos "em dia", não contra a 0.2.17. Não verificado no aplicativo: a 0.3.0 é a primeira versão publicada que exercita o caso.
 
 ## Limites conhecidos
 

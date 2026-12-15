@@ -59,8 +59,8 @@ Regras sobre o próprio mecanismo. Sem elas, as outras podem falhar em silêncio
 | K-01 (instruções carregadas) | Numa sessão real, o protocolo do projeto (`scripts/checks/protocol.md`) chegou ao contexto do agente | Encerramento, que só avisa, e comando `status` |
 | K-02 (fonte única) | `CLAUDE.md` só importa o `AGENTS.md`; nenhum adaptador repete regra | `scripts/check` e CI |
 | K-03 (instruções dentro do orçamento) | A soma do `AGENTS.md` com o protocolo cabe em 200 linhas e 16.000 bytes; o protocolo do kit, sozinho, cabe em 10.000 bytes (conferido por teste no repositório do plugin) | `scripts/check` e CI |
-| K-04 (sem texto oculto) | Arquivos de instrução e de configuração de agente não têm caracteres invisíveis | Antes do commit e no CI |
-| K-05 (kit íntegro) | Os arquivos do kit no projeto batem com o carimbo de versão; o `.claude/settings.json` traz as ligações dos guards que o carimbo registra (confere presença, não igualdade); o protocolo está intacto e o `AGENTS.md` traz a linha que o importa | CI e comando `update` |
+| K-04 (sem texto oculto) | Arquivos de instrução e de configuração de agente não têm caracteres invisíveis | Antes do commit, `scripts/check` e CI |
+| K-05 (kit íntegro) | Os arquivos do kit no projeto batem com o carimbo de versão; o `.claude/settings.json` traz as ligações dos guards que o carimbo registra (confere presença, não igualdade); o protocolo está intacto e o `AGENTS.md` traz a linha que o importa | `scripts/check`, CI e comando `update` |
 | K-06 (runtime presente) | O `uv` existe e os scripts conseguem iniciar | Todo guard, antes de rodar |
 | K-07 (mudança bem formada) | A pasta da mudança tem os arquivos exigidos pela sua trilha, o plano começa pelo congelamento, todo critério de aceite tem teste no relatório, cada teste falhou no congelamento e passa na entrega, e os arquivos aprovados batem com os hashes | Congelamento e entrega |
 | K-08 (documentação em pé) | Documentos têm as seções exigidas, as referências internas existem e os comandos citados existem | `scripts/check` e CI |
