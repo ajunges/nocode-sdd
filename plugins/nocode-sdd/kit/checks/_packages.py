@@ -521,14 +521,26 @@ def _mirrors(ecosystem: str, args: list[str], options: set[str]) -> list[_Item]:
     return found
 
 
-MAX_WRAP_DEPTH = 3  # o mesmo do `pretool`, que nega o comando embrulhado além disso
+MAX_WRAP_DEPTH = 3  # o mesmo limite da regra dos hooks de commit, no `pretool`
+
+
+class TooWrapped(Exception):
+    """Comando embrulhado (`bash -c`, `eval`, `npx -c`) além de `MAX_WRAP_DEPTH` níveis."""
+
+
+def _wrapped(text: str, depth: int):
+    """Os comandos do texto que um embrulho roda. Além do limite não relê: levanta `TooWrapped`,
+    e o `pretool` nega o comando."""
+    if depth >= MAX_WRAP_DEPTH:
+        raise TooWrapped
+    return _commands(text, depth + 1)
 
 
 def _commands(command: str, depth: int = 0):
     """(itens, ecossistema da instalação sem nome ou None) de cada comando simples.
 
     A instalação sem nome é `"npm"`, `"pypi"` ou `"uv-run"` (`pypi`, se há `pyproject.toml`).
-    O comando embrulhado (`bash -c`, `eval`, `npx -c`) é relido até `MAX_WRAP_DEPTH` níveis."""
+    Levanta `TooWrapped` se o comando está embrulhado além de `MAX_WRAP_DEPTH` níveis."""
     for text in readings(command):
         for words in _segments(text):
             # Palavra que começa com `#` pode abrir um comentário: lê também o comando sem ela e sem
@@ -540,8 +552,6 @@ def _commands(command: str, depth: int = 0):
             if start is None:
                 continue
             program, args = _program(words[start]), words[start + 1:]
-            if depth >= MAX_WRAP_DEPTH and program in _SHELLS | {"eval"}:
-                continue
             if program in _SHELLS:
                 for i, arg in enumerate(args[:-1]):
                     if _SHELL_C.match(arg):
@@ -553,18 +563,18 @@ def _commands(command: str, depth: int = 0):
                             option, inner = inner[0], inner[2 if valued else 1:]
                             if option == "--":
                                 break
-                        yield from _commands(" ".join(inner), depth + 1)
+                        yield from _wrapped(" ".join(inner), depth)
                         break
             elif program == "eval":
-                yield from _commands(" ".join(args), depth + 1)
+                yield from _wrapped(" ".join(args), depth)
             elif program in ("npm", "pnpm", "yarn", "bun", "npx", "pnpx", "bunx"):
                 names, bare = _node_command(program, args)
                 if names or bare:
                     names = names + _mirrors("npm", args, _NODE_MIRRORS)
                 yield names, "npm" if bare else None
-                if program in ("npm", "npx") and depth < MAX_WRAP_DEPTH:
+                if program in ("npm", "npx"):
                     for call in _call_texts(args):
-                        yield from _commands(call, depth + 1)
+                        yield from _wrapped(call, depth)
             elif program in ("pip", "python", "uv", "uvx", "pipx", "poetry"):
                 names, bare = _python_command(program, args)
                 if names or bare:

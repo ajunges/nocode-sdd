@@ -245,10 +245,13 @@ def package_rule(event: dict) -> tuple[str, str] | None:
     if event.get("tool_name") != "Bash":
         return None
     command = str((event.get("tool_input") or {}).get("command") or "")
-    if not _packages.has_install(command):
-        return None  # a maioria dos comandos termina aqui, sem ler arquivo nem chamar o git
-    cwd = Path(str(event.get("cwd") or ".")).resolve()
-    return _packages.check(lib.copy_root(cwd) or cwd, command)
+    try:
+        if not _packages.has_install(command):
+            return None  # a maioria dos comandos termina aqui, sem ler arquivo nem chamar o git
+        cwd = Path(str(event.get("cwd") or ".")).resolve()
+        return _packages.check(lib.copy_root(cwd) or cwd, command)
+    except _packages.TooWrapped:
+        return "deny", WRAPPED_MESSAGE
 
 
 APPROVALS_ONLY_MESSAGE = "O registro de aprovações só é gravado pelos comandos do kit."

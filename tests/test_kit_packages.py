@@ -244,9 +244,15 @@ class InstallsTest(PackagesBase):
     def test_embrulho_e_relido_ate_um_limite_de_niveis(self):
         self.assertEqual(pk.installs("eval eval eval npm install a"), [("npm", "a")])
         self.assertEqual(pk.installs("bash -c \"sh -c 'eval npm install a'\""), [("npm", "a")])
-        # Além do limite o `pretool` nega o comando; aqui a releitura só para, sem custo que cresça.
+        self.assertEqual(pk.installs("npx -c \"npx -c 'npx -c ls'\""), [])
+        # Além do limite não relê, e avisa quem chamou: o `pretool` nega o comando.
         inicio = time.monotonic()
-        self.assertEqual(pk.installs("eval " * 400 + "npm install a # x"), [])
+        for comando in ("eval " * 400 + "npm install a # x", "eval eval eval eval ls",
+                        "npx -c \"npx -c 'npx -c \\\"npx -c ls\\\"'\"",
+                        "bash -c \"eval sh -c 'eval ls'\""):
+            for leitura in (pk.installs, pk.has_install, pk.bare_install, pk.remote_sources):
+                with self.assertRaises(pk.TooWrapped, msg=comando):
+                    leitura(comando)
         self.assertLess(time.monotonic() - inicio, 2)
 
     def test_apelidos_do_npm_para_os_subcomandos_que_instalam(self):
@@ -913,9 +919,13 @@ class PackageRuleTest(PackagesBase):
                           motivo, comando)
 
     def test_instalacao_embrulhada_alem_do_limite_e_negada(self):
-        decisao, motivo = self.bash(f"eval eval eval eval npm install {INEXISTENTE}")
-        self.assertEqual(decisao, "deny")
-        self.assertIn("embrulhado demais para ser conferido", motivo)
+        # O `npx -c` não conta como embrulho na regra dos hooks de commit: quem nega é a de pacotes.
+        for comando in (f"eval eval eval eval npm install {INEXISTENTE}",
+                        f"npx -c \"npx -c 'npx -c \\\"npx -c \\\\\\\"npm install {ANTIGO}\\\\\\\"\\\"'\"",
+                        f"npm install {ANTIGO} && npx -c \"npx -c 'npx -c \\\"npx -c ls\\\"'\""):
+            decisao, motivo = self.bash(comando)
+            self.assertEqual(decisao, "deny", comando)
+            self.assertIn("embrulhado demais para ser conferido", motivo, comando)
 
     def test_pacote_que_existe_pede_confirmacao_nas_formas_que_escapavam(self):
         for comando in (f"npm exec {ANTIGO}", f"bun x {ANTIGO}",
