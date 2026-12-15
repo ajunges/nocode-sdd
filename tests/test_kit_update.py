@@ -650,6 +650,85 @@ class KitUpdateBordasTest(unittest.TestCase):
         self.assertEqual(kit_update(novo, "apply").stdout.strip(), "Nada muda.")
         self.assertEqual(tree(novo), antes)
 
+    # --- D1: a versão do carimbo é a do plugin que gravou por último ---
+
+    def projeto_em_dia(self, versao="0.2.9"):
+        """Um projeto gerado hoje, na branch da atualização, com o carimbo de uma versão anterior do plugin."""
+        novo = self.tmp / "novo"
+        self.assertEqual(scaffold(novo, ANSWERS).returncode, 0)
+        init_git(novo)
+        git(novo, "switch", "-c", "kit/atualizacao")
+        self.troca_carimbo(novo, f'versao = "{install.plugin_version()}"', f'versao = "{versao}"')
+        return novo
+
+    def troca_carimbo(self, projeto, velho, novo):
+        carimbo = projeto / _kit.STAMP
+        texto = ler(carimbo)
+        self.assertIn(velho, texto)
+        carimbo.write_text(texto.replace(velho, novo, 1), encoding="utf-8")
+
+    def test_so_a_versao_do_plugin_ter_mudado_nao_gera_atualizacao(self):
+        novo = self.projeto_em_dia()
+        antes = tree(novo)
+        plano = install.plan(novo)
+        self.assertTrue(plano["nada"], plano)
+        self.assertFalse(plano["carimbo"])
+        self.assertEqual(plano["de"], "0.2.9")
+        self.assertEqual(kit_update(novo, "plan").stdout.strip(), "Nada muda.")
+        saida = kit_update(novo, "apply")
+        self.assertEqual(saida.returncode, 0, saida.stderr)
+        self.assertEqual(saida.stdout.strip(), "Nada muda.")
+        self.assertEqual(tree(novo), antes)
+        self.assertIn('versao = "0.2.9"', ler(novo / _kit.STAMP))
+
+    def test_carimbo_que_difere_em_outra_coisa_alem_da_versao_continua_sendo_mudanca(self):
+        carimbo = _kit.STAMP
+        casos = {
+            "hash": lambda p: self.troca_carimbo(p, '"scripts/checks/guard" = "', '"scripts/checks/guard" = "0'),
+            "executaveis": lambda p: self.troca_carimbo(p, '"scripts/checks/guard", ', ""),
+            "ligacoes": lambda p: self.troca_carimbo(p, "ligacoes = '{", "ligacoes = '{\"X\":[],"),
+            "comentario": lambda p: self.troca_carimbo(p, "# Carimbo do kit.", "# Carimbo editado."),
+        }
+        for nome, muda in casos.items():
+            with self.subTest(desvio=nome):
+                shutil.rmtree(self.tmp / "novo", ignore_errors=True)
+                novo = self.projeto_em_dia()
+                muda(novo)
+                plano = install.plan(novo)
+                self.assertTrue(plano["carimbo"], plano)
+                self.assertFalse(plano["nada"])
+                saida = kit_update(novo, "apply")
+                self.assertEqual(saida.returncode, 0, saida.stderr)
+                self.assertEqual(ler(novo / carimbo), install.expected_stamp())
+
+    def test_arquivo_do_kit_que_muda_regrava_o_carimbo_com_a_versao_nova(self):
+        """O kit do plugin mudou: o arquivo do projeto e o hash do carimbo são os da versão anterior."""
+        novo = self.projeto_em_dia()
+        guard = novo / "scripts/checks/guard"
+        guard.write_text("# versão anterior\n", encoding="utf-8")
+        antigo = hashlib.sha256(guard.read_bytes()).hexdigest()
+        linha = next(l for l in ler(novo / _kit.STAMP).split("\n") if l.startswith('"scripts/checks/guard" = '))
+        self.troca_carimbo(novo, linha, f'"scripts/checks/guard" = "{antigo}"')
+        plano = install.plan(novo)
+        self.assertIn("scripts/checks/guard", plano["mudam"])
+        self.assertNotIn("scripts/checks/guard", plano["alterados_a_mao"])
+        self.assertTrue(plano["carimbo"])
+        self.assertFalse(plano["nada"])
+        self.assertEqual(kit_update(novo, "apply").returncode, 0)
+        self.assertEqual(ler(novo / _kit.STAMP), install.expected_stamp())
+
+    def test_sem_carimbo_ou_com_carimbo_ilegivel_nada_muda_de_comportamento(self):
+        novo = self.projeto_em_dia()
+        (novo / _kit.STAMP).unlink()
+        plano = install.plan(novo)
+        self.assertTrue(plano["carimbo"])
+        self.assertFalse(plano["nada"])
+        self.assertIsNone(plano["de"])
+        (novo / _kit.STAMP).write_bytes(b"\xff\xfe")
+        saida = kit_update(novo, "plan")
+        self.assertEqual(saida.returncode, 1, saida.stdout)
+        self.assertNotIn("Traceback", saida.stderr)
+
     def test_novidades_estao_em_ordem_e_nao_passam_da_versao_do_plugin(self):
         dados = tomllib.loads(ler(KIT / "novidades.toml"))
         numeros = [tuple(int(p) for p in v["numero"].split(".")) for v in dados["versao"]]
