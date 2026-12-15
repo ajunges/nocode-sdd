@@ -2,7 +2,7 @@
 
 Repositório do plugin NoCode Spec Driven Development para Claude Code. É também o marketplace que o distribui.
 
-Estado: fases 0 a 4 concluídas; a fase 2 foi demonstrada em 2026-12-06 (ADR 0009), a versão 0.2.1 foi validada no aplicativo no mesmo dia (ADR 0010), a fase 3 foi validada no aplicativo em 2026-12-08, com a versão 0.2.6 (ADR 0011), e a fase 4 foi validada pelo roteiro no aplicativo entre 2026-12-10 e 2026-12-15 (ADR 0013, que diz também o que ficou sem verificar). A última versão validada é a 0.2.17, pela suíte e pelas revisões; a última vista no aplicativo é a 0.2.16. A fase fecha na 0.3.0. A próxima é a fase 5. O plano aprovado e as decisões estão em `docs/design/plano-de-trabalho.md`. Leia antes de propor mudança de rumo.
+Estado: fases 0 a 4 concluídas; a fase 2 foi demonstrada em 2026-12-06 (ADR 0009), a versão 0.2.1 foi validada no aplicativo no mesmo dia (ADR 0010), a fase 3 foi validada no aplicativo em 2026-12-08, com a versão 0.2.6 (ADR 0011), e a fase 4 foi validada pelo roteiro no aplicativo entre 2026-12-10 e 2026-12-15 (ADR 0013, que diz também o que ficou sem verificar). A última versão validada é a 0.2.18, pela suíte e pelas revisões; a última vista no aplicativo é a 0.2.16. A fase fecha na 0.3.0. A próxima é a fase 5. O plano aprovado e as decisões estão em `docs/design/plano-de-trabalho.md`. Leia antes de propor mudança de rumo.
 
 ## Comandos
 

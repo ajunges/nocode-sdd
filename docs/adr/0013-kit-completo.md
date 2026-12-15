@@ -1,6 +1,6 @@
 # ADR 0013: kit completo (fase 4)
 
-Data: 2026-12-15. Estado: aceito. Registra a fase 4, entregue nas versões 0.2.9 a 0.2.17 e fechada na 0.3.0, e o roteiro no aplicativo feito entre 2026-12-10 e 2026-12-15. O plano está em [plano-fase-4.md](../design/v1/plano-fase-4.md); as decisões do autor (A1 a A8) e as escolhas do plano (D1 a D28) são citadas pelo identificador.
+Data: 2026-12-15. Estado: aceito. Registra a fase 4, entregue nas versões 0.2.9 a 0.2.18 e fechada na 0.3.0, e o roteiro no aplicativo feito entre 2026-12-10 e 2026-12-15. O plano está em [plano-fase-4.md](../design/v1/plano-fase-4.md); as decisões do autor (A1 a A8) e as escolhas do plano (D1 a D28) são citadas pelo identificador.
 
 ## Resumo de negócio
 
@@ -8,7 +8,7 @@ Todo projeto passa a ter o conjunto completo de proteções do kit: o registro d
 
 O critério da fase era "cada script tem teste com entrada e código de saída; atualizar um projeto antigo é idempotente". Os dois foram cumpridos por teste, e a atualização foi feita de verdade no projeto de validação do autor, criado na 0.2.6: do kit sem carimbo à 0.2.14, e da 0.2.14 à 0.2.16, ambas entregues com as duas verificações do GitHub verdes. Um projeto novo também foi criado do zero.
 
-O roteiro, e as revisões automáticas de segurança que rodaram durante ele, acharam defeitos que foram corrigidos e publicados em quatro versões próprias antes deste registro (0.2.14 a 0.2.17). O mais sério bloqueava toda atualização: a varredura de segredos acusava o próprio carimbo do kit. O que não deu para ver no aplicativo está na seção "Não verificado"; os limites que ficam estão agrupados por assunto em "Limites conhecidos".
+O roteiro, e as revisões automáticas de segurança que rodaram durante ele, acharam defeitos que foram corrigidos em quatro versões próprias (0.2.14 a 0.2.17). O mais sério bloqueava toda atualização: a varredura de segredos acusava o próprio carimbo do kit. Um quinto defeito apareceu ao escrever este registro: uma versão do plugin que não muda o kit, como a 0.3.0, ofereceria a todo projeto uma atualização vazia. Foi corrigido na 0.2.18, antes desta versão. O que não deu para ver no aplicativo está na seção "Não verificado"; os limites que ficam estão agrupados por assunto em "Limites conhecidos".
 
 ## Versões da fase
 
@@ -24,6 +24,7 @@ O roteiro, e as revisões automáticas de segurança que rodaram durante ele, ac
 | 0.2.15 | 37 | Correção do roteiro: formas de pular as verificações de commit que a regra não via |
 | 0.2.16 | 38 | Correção do roteiro: o `status` reconhece a atualização já entregue |
 | 0.2.17 | 39 | Correção do roteiro: formas de instalar pacote que a regra não via; comentários com aspas que escondiam comandos |
+| 0.2.18 | 40 | Correção achada ao escrever este registro: versão do plugin que não muda o kit deixa de gerar atualização (D1) |
 | 0.3.0 | este | Registro da fase; nenhum arquivo do kit muda |
 
 Fora do plugin, entraram na `main` durante a fase a pesquisa prévia da fase 5 (29), dois ajustes do `scripts/check` à área protegida do aplicativo (30), o README reescrito com os arquivos de comunidade (33) e a retirada da proibição da linha de coautoria (34).
@@ -56,7 +57,7 @@ No aplicativo, com o plugin instalado pelo marketplace, o aviso apareceu na sess
 
 ## As escolhas do plano que o design não cobria
 
-**Carimbo (D1, D2).** `scripts/checks/KIT.toml` guarda a versão do plugin que gravou, os arquivos executáveis, as ligações dos guards e o hash de cada cópia pura: os arquivos de `scripts/checks/`, `.githooks/pre-commit`, `scripts/status` e `.github/workflows/secrets.yml` (25 ao fim da fase). Cada linha de arquivo leva a marca `gitleaks:allow`, porque o gitleaks lia caminho ao lado de hash como chave (correção da 0.2.14). O que nasce de modelo passa a ser do projeto e fica fora: `AGENTS.md`, `README.md`, `docs/product.md`, `pr.yml`, os quatro comandos, `CLAUDE.md`, `.env.example`, `.claude/settings.json` e `.gitignore`. Divergência da D1: o plano dizia que uma versão do plugin que não toca no kit não gera atualização; o código regrava o carimbo sempre que o texto dele difere do esperado, e a versão faz parte do texto. A 0.3.0 é a primeira versão nessa situação (seção "A versão 0.3.0").
+**Carimbo (D1, D2).** `scripts/checks/KIT.toml` guarda a versão do plugin que gravou, os arquivos executáveis, as ligações dos guards e o hash de cada cópia pura: os arquivos de `scripts/checks/`, `.githooks/pre-commit`, `scripts/status` e `.github/workflows/secrets.yml` (25 ao fim da fase). Cada linha de arquivo leva a marca `gitleaks:allow`, porque o gitleaks lia caminho ao lado de hash como chave (correção da 0.2.14). O que nasce de modelo passa a ser do projeto e fica fora: `AGENTS.md`, `README.md`, `docs/product.md`, `pr.yml`, os quatro comandos, `CLAUDE.md`, `.env.example`, `.claude/settings.json` e `.gitignore`. A implementação da fase não cumpria a D1, que diz que uma versão do plugin que não toca no kit não gera atualização: o plano de atualização comparava o texto inteiro do carimbo do projeto com o esperado, e a versão do plugin é uma linha desse texto. Não apareceu antes porque toda versão de 0.2.9 a 0.2.17 mudou o kit. O defeito foi achado ao escrever este registro e corrigido na 0.2.18 (PR 40): o plano compara o carimbo do projeto com o esperado escrito com a versão que o próprio carimbo traz, quando ela tem forma de versão; versão malformada continua contando como diferença e é regravada. Com isso, a versão no carimbo é a do plugin que gravou por último e pode ficar atrás da instalada com o kit em dia, como a D1 previa; quando o conteúdo do kit muda, os hashes mudam e o carimbo é regravado com a versão nova.
 
 **Sensores dentro do `verify` (D4).** As verificações novas são módulos (`_kit.py`, `_scan.py`, `_docs.py`, `_runtime.py`) chamados pelo `verify`, que todo `scripts/check` e o `pr.yml` já rodavam; nenhum arquivo do projeto ganhou linha nova. Na execução, a lista de achados saiu para um módulo próprio (`_verify.py`), que o `status` reaproveita sem rodar os comandos do projeto.
 
@@ -112,7 +113,9 @@ Observações das sessões que não viraram correção:
 
 ## A versão 0.3.0
 
-A 0.3.0 não muda nenhum arquivo do kit e não acrescenta nota em `kit/novidades.toml`. Pelo código, um projeto na 0.2.17 vai ver, no `status`, que há atualização das proteções, e o `update` a conduz inteira (aprovação, clique, pull request) para regravar só a versão no carimbo, sem o bloco "O que esta atualização traz" e com zero arquivos mudando. É a divergência da D1 descrita acima, vista agora pela primeira vez. Conferido por simulação do plano com a versão trocada; não visto no aplicativo. Nada quebra: a K-05 confere os hashes, não a versão, e a suíte passa.
+A 0.3.0 só fecha a fase com documentos: não muda nenhum arquivo do kit e não acrescenta nota em `kit/novidades.toml`. Com a correção da 0.2.18 no caminho, um projeto na 0.2.17 não recebe oferta de atualização: o plano diz `Nada muda.`, que é o que as skills `status` e `update` leem, e o carimbo do projeto continua com a versão 0.2.17. A K-05 confere os hashes, não a versão.
+
+Verificado por teste: a 0.2.18 trouxe testes do caso (carimbo atrás do plugin com o kit em dia dá `Nada muda.`; diferença no carimbo além da versão continua contando; versão malformada é regravada), vistos falhar antes da correção. Não verificado no aplicativo: a 0.3.0 é a primeira versão publicada que exercita o caso.
 
 ## Limites conhecidos
 
@@ -148,6 +151,7 @@ A 0.3.0 não muda nenhum arquivo do kit e não acrescenta nota em `kit/novidades
 - O `settings.json` fundido é gravado com recuo de dois espaços (diff barulhento); `AGENTS.md` com fim de linha CRLF migrado vira LF; o carimbo não é gravado de forma atômica; pastas vazias sobram; um arquivo do kit fora de `scripts/checks/` e `.githooks/` que saia um dia não é removido; `.gitignore` que é pasta não é tratado.
 - A linha de importação do protocolo é aceita pela K-05 também recuada, como num bloco de código indentado, onde o Claude Code a ignora; a forma `@./scripts/checks/protocol.md` não é aceita.
 - Um teste confere que as notas de novidades estão em ordem e não passam da versão do plugin, mas não que toda versão que muda o kit tem nota.
+- Deixados pela correção da 0.2.18: com o carimbo atrás do plugin, o kit em dia e só as ligações das proteções ou o `AGENTS.md` pendentes, a skill `update` passa por uma aprovação e uma aplicação que não grava nada; o bloco "Versões" do plano mostra a versão do plugin como "kit desta atualização" embora o kit não mude; e a frase do encerramento da skill sobre a versão do kit pode ficar imprecisa. Caso raro; a skill está perto do teto de tamanho.
 - A skill não remove cópias antigas, e a branch `kit/*` entregue sobra na cópia que o aplicativo ainda ocupa.
 
 **Gitleaks.** Com `-v`, o gitleaks do CI imprime no registro da execução o autor e o e-mail do commit, dado que já é público no próprio commit. A marca `gitleaks:allow` nas linhas do carimbo faria um segredo colado à mão numa delas passar pelo gitleaks (o carimbo editado à mão já é apontado pela K-05).
@@ -161,6 +165,8 @@ A 0.3.0 não muda nenhum arquivo do kit e não acrescenta nota em `kit/novidades
 - Frases sugeriram `/nocode-sdd:update` antes de o comando existir (0.2.13): as da K-05 desde a 0.2.9 e, na 0.2.12, também as do `status`. Segurar o PR 32 até o 35 não fecharia a janela, porque a K-05 já citava o comando. A janela já passou; fica o registro.
 - Proposta de desenho para fechar a evasão da barreira da atualização: o hook, ao reconhecer a forma canônica, reescreve o comando com um sinal de uso único que o `apply` exige. Pela documentação de hooks, lida em 2026-12-10, a reescrita da entrada pode vir junto com o pedido de confirmação. Não implementado.
 - Rodar fora da área protegida, desde o início, os comandos que sempre falham dentro dela.
+- A correção da D1 foi feita em pull request próprio (0.2.18) sem consultar o autor antes. Motivo: a D1 já era decisão aprovada no plano, e o plano manda que defeito achado vire correção em pull request próprio antes do PR F.
+- Os limites que a 0.2.18 deixou na skill `update` (seção "Limites conhecidos"): corrigir, apesar de a skill estar perto do teto de tamanho, ou deixar como dívida conhecida.
 
 ## Não verificado
 
@@ -170,14 +176,14 @@ A 0.3.0 não muda nenhum arquivo do kit e não acrescenta nota em `kit/novidades
 - Quais guards do projeto julgam as gravações de uma sessão em cópia isolada durante a atualização (os da pasta principal, pela documentação); o hook que estoura o tempo; a ausência de janela de credencial.
 - O registro das instruções ao retomar uma sessão e depois de `/clear` (depois de `/compact` foi visto).
 - As formas de comando da 0.2.17 em bash 5 e em zsh interativo; o hook com essas formas no aplicativo.
-- A atualização da 0.2.17 para a 0.3.0 (seção "A versão 0.3.0").
+- No aplicativo, uma versão do plugin que não muda o kit: o `status` e o `update` dizendo que não há atualização das proteções (seção "A versão 0.3.0"); a 0.3.0 é a primeira a exercitar o caso. A 0.2.18 também não passou por roteiro.
 - Linux, e qualquer máquina além da do autor. Cada resultado vem de uma execução.
 
 Os achados menores adiados durante a execução e não listados aqui estão no registro de execução da fase, fora do repositório. Também ficaram fora dos limites três itens que esse registro anotou e que decisões posteriores fecharam: `bash -ce` e `bash -c -e` sem reanálise (fechados na 0.2.15 e na 0.2.17); a negação de `$`, crase e outros caracteres mesmo dentro de aspas simples (desfeita quando o guard da atualização passou a aceitar, dentro de aspas simples, tudo o que não é caractere de controle); e o `apply` montado sem a palavra inteira, por glob ou com aspas no meio do nome (hoje negado pela lista de caracteres permitidos, ou fora da barreira por não citar o caminho).
 
 ## Consequências
 
-- A fase 4 está concluída. A última versão vista no aplicativo é a 0.2.16; a 0.2.17 passou pela suíte e pelas revisões, não por um roteiro.
+- A fase 4 está concluída. A última versão vista no aplicativo é a 0.2.16; a 0.2.17 e a 0.2.18 passaram pela suíte e pelas revisões, não por um roteiro.
 - A seção 02 do design deixa de ter a proposta do guard de pacote; a 04 passa a descrever o carimbo, o hook do plugin, o hook de commit e o que o `update` troca, funde e não toca; a 05 diz em que passo os hooks são ligados e onde entra o `status`.
 - O ADR 0012 tem os limites que esta fase fechou registrados nele.
 - A próxima é a fase 5.

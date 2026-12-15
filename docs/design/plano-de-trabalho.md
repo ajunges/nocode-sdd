@@ -84,7 +84,7 @@ scripts/                               # comandos do próprio repositório
 
 Cada fase passa por `superpowers:writing-plans` antes da execução. As fases 2 a 7 só começam com o documento de design aprovado.
 
-Estado em 2026-12-15: fases 0 a 4 concluídas. A demonstração da fase 2 e as decisões que saíram dela estão no ADR 0009. A validação da fase 3, feita com a versão 0.2.6, e os ajustes que entraram na 0.2.7 estão no ADR 0011. A fase 4 foi validada pelo roteiro no aplicativo entre 2026-12-10 e 2026-12-15; a última versão validada é a 0.2.17, pela suíte e pelas revisões (a última vista no aplicativo é a 0.2.16), e a fase fecha na 0.3.0. O resultado, os limites e o que não foi verificado estão no ADR 0013. A próxima é a fase 5.
+Estado em 2026-12-15: fases 0 a 4 concluídas. A demonstração da fase 2 e as decisões que saíram dela estão no ADR 0009. A validação da fase 3, feita com a versão 0.2.6, e os ajustes que entraram na 0.2.7 estão no ADR 0011. A fase 4 foi validada pelo roteiro no aplicativo entre 2026-12-10 e 2026-12-15; a última versão validada é a 0.2.18, pela suíte e pelas revisões (a última vista no aplicativo é a 0.2.16), e a fase fecha na 0.3.0. O resultado, os limites e o que não foi verificado estão no ADR 0013. A próxima é a fase 5.
 
 | Fase | Entrega | Pronta quando |
 |---|---|---|
