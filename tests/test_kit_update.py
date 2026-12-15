@@ -728,6 +728,20 @@ class KitUpdateBordasTest(unittest.TestCase):
         saida = kit_update(novo, "plan")
         self.assertEqual(saida.returncode, 1, saida.stdout)
         self.assertNotIn("Traceback", saida.stderr)
+        self.assertIn(f"Não consegui ler {_kit.STAMP}", saida.stderr)
+
+    def test_versao_sem_forma_de_versao_no_carimbo_continua_contando_como_diferenca(self):
+        for versao in ("", "banana", "0.3", "0.2.18.1"):
+            with self.subTest(versao=versao):
+                shutil.rmtree(self.tmp / "novo", ignore_errors=True)
+                novo = self.projeto_em_dia()
+                self.troca_carimbo(novo, 'versao = "0.2.9"', f"versao = {json.dumps(versao)}")
+                plano = install.plan(novo)
+                self.assertTrue(plano["carimbo"], plano)
+                self.assertFalse(plano["nada"])
+                saida = kit_update(novo, "apply")
+                self.assertEqual(saida.returncode, 0, saida.stderr)
+                self.assertEqual(ler(novo / _kit.STAMP), install.expected_stamp())
 
     def test_novidades_estao_em_ordem_e_nao_passam_da_versao_do_plugin(self):
         dados = tomllib.loads(ler(KIT / "novidades.toml"))

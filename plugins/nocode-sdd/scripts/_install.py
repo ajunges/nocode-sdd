@@ -299,6 +299,10 @@ def _version_key(text):
     return tuple(int(part) for part in text.split("."))
 
 
+def _is_version(text):
+    return re.fullmatch(r"\d+\.\d+\.\d+", text) is not None
+
+
 def novelties(current):
     """Os textos das versões depois de `current` (todos, se for None) até a versão do plugin."""
     data = tomllib.loads((KIT / "novidades.toml").read_text(encoding="utf-8"))
@@ -391,7 +395,7 @@ def check_version(root):
     except _kit.KitError:
         return
     de, para = stamp["versao"], plugin_version()
-    if all(re.fullmatch(r"\d+\.\d+\.\d+", version) for version in (de, para)) and _version_key(de) > _version_key(para):
+    if all(_is_version(version) for version in (de, para)) and _version_key(de) > _version_key(para):
         raise UpdateError(f"Este projeto já está no kit da versão {de}, mais nova que a do NoCode SDD instalado "
                           f"({para}). Atualize o plugin antes de atualizar o projeto.")
 
@@ -443,7 +447,8 @@ def plan(root):
     state = agents_state(_read_text(root, _kit.AGENTS) or "")
     carimbo_path = root / _kit.STAMP
     # A versão do carimbo é a do plugin que gravou por último: só o conteúdo decide se há o que regravar.
-    esperado = expected_stamp(stamp["versao"] if stamp else None)
+    # Uma versão sem forma de versão não vale: conta como diferença e o carimbo é regravado.
+    esperado = expected_stamp(stamp["versao"] if stamp and _is_version(stamp["versao"]) else None)
     try:
         carimbo = carimbo_path.read_text(encoding="utf-8") != esperado
     except (OSError, UnicodeDecodeError):
