@@ -28,17 +28,19 @@ O roteiro, e as revisões automáticas de segurança que rodaram durante ele, ac
 
 Fora do plugin, entraram na `main` durante a fase a pesquisa prévia da fase 5 (29), dois ajustes do `scripts/check` à área protegida do aplicativo (30), o README reescrito com os arquivos de comunidade (33) e a retirada da proibição da linha de coautoria (34).
 
-## As decisões do autor e o que mudou na execução
+## As decisões do autor: o que mudou no debate e na execução
+
+O debate com o autor, em 2026-12-09, mudou quatro das oito decisões em relação à primeira versão do plano (A2, A3, A4 e A5, como o plano registra); A1, A6, A7 e A8 saíram como propostas. Cada parágrafo abaixo diz, quando houve, a proposta inicial que o autor trocou, e depois o que a execução completou ou mudou.
 
 **A1, guard de instalação de pacote.** Feito como decidido: pacote que o projeto não tem pede o clique; em npm e PyPI o registro oficial é consultado, nome inexistente é negado, pacote com menos de 90 dias leva aviso de cuidado. Completado na execução: instalação a partir de endereço ou de origem fora do registro oficial (`git+https`, arquivo `.tgz`, `github:`, `--registry`, `--index-url`) pede o clique com frase própria, sem consulta; `uv run` sem `--no-sync`, `--frozen`, `--no-project` ou `--script`, e os comandos de atualização do npm, pnpm, yarn e bun, contam como instalação sem nome; as consultas de uma instalação rodam em paralelo (até oito), com 5 segundos cada, 20 para a regra inteira e teto de 32 MB por resposta, e resposta que estoura prazo ou teto vale como "existe, idade não conferida". As variáveis `NOCODE_SDD_NPM_REGISTRY` e `NOCODE_SDD_PYPI_REGISTRY` apontam a consulta para outro registro.
 
-**A2, o clique da atualização.** Feito como decidido, sem o recuo combinado: a prova da Tarefa 12 (seção seguinte) confirmou o hook do plugin. Mudou o alcance da barreira, depois de quatro rodadas de revisão em que formas novas de escrever o comando escapavam: a forma canônica (o caminho do `kit-update` por extenso, como primeira palavra, sozinho na linha e só com caracteres de uma lista de permitidos) pede o clique; qualquer outra ocorrência do caminho deste `kit-update` no comando é negada, com ou sem `apply`; o que não cita o caminho fica fora por definição. O `apply` só roda numa branch que começa por `kit/`, para que a frase do clique ("os arquivos das proteções são trocados na cópia da atualização") seja verdadeira.
+**A2, o clique da atualização.** No debate: a primeira versão do plano pedia o clique num carimbo gravado pelo agente, o que mudaria os arquivos antes do clique e faria o agente redigitar cerca de vinte hashes; o autor escolheu o clique pedido por um hook do próprio plugin, antes de qualquer gravação, que vale já na primeira atualização de um projeto antigo. Feito como decidido, sem o recuo combinado: a prova da Tarefa 12 (seção seguinte) confirmou o hook do plugin. Mudou o alcance da barreira, depois de quatro rodadas de revisão em que formas novas de escrever o comando escapavam: a forma canônica (o caminho do `kit-update` por extenso, como primeira palavra, sozinho na linha e só com caracteres de uma lista de permitidos) pede o clique; qualquer outra ocorrência do caminho deste `kit-update` no comando é negada, com ou sem `apply`; o que não cita o caminho fica fora por definição. O `apply` só roda numa branch que começa por `kit/`, para que a frase do clique ("os arquivos das proteções são trocados na cópia da atualização") seja verdadeira.
 
-**A3, o protocolo fora do `AGENTS.md`.** Feito como decidido: o protocolo está em `scripts/checks/protocol.md`, cópia pura e carimbada, e o `AGENTS.md` do projeto traz nome, propósito, regras próprias e a linha `@scripts/checks/protocol.md`. Completado: o verificador (`agents/reviewer.md`) passou a ler o protocolo no arquivo novo, com o `AGENTS.md` como recuo em projeto antigo. No projeto de validação, a migração do `AGENTS.md` foi feita pelo próprio `apply` (o texto antigo do kit estava intacto), sem o terceiro clique que o roteiro previa para o caso alterado.
+**A3, o protocolo fora do `AGENTS.md`.** No debate: a primeira versão do plano mantinha o protocolo num trecho marcado dentro do `AGENTS.md`; o autor decidiu que o `AGENTS.md` é do projeto, como manda o padrão, e que o protocolo vai para um arquivo do kit importado por uma linha. Feito como decidido: o protocolo está em `scripts/checks/protocol.md`, cópia pura e carimbada, e o `AGENTS.md` do projeto traz nome, propósito, regras próprias e a linha `@scripts/checks/protocol.md`. Completado: o verificador (`agents/reviewer.md`) passou a ler o protocolo no arquivo novo, com o `AGENTS.md` como recuo em projeto antigo. No projeto de validação, a migração do `AGENTS.md` foi feita pelo próprio `apply` (o texto antigo do kit estava intacto), sem o terceiro clique que o roteiro previa para o caso alterado.
 
-**A4, gitleaks no CI.** Feito como decidido: `.github/workflows/secrets.yml`, cópia pura e carimbada, baixa o gitleaks 8.30.1 conferindo o hash e varre o que o pull request e o envio à `main` acrescentam. Completado: a varredura usa configuração própria e apaga o `.gitleaksignore` da cópia antes de rodar, para que um pull request não desligue a varredura que o confere; `.gitleaks.toml` e `.gitleaksignore` viraram arquivos de regras, que pedem confirmação. No hook de commit, o `.gitleaksignore` do projeto continua valendo na máquina: limite aceito. Para segredo que só o gitleaks reconhece e ficou num commit anterior da branch, as skills mandam trocar o valor e refazer a branch com um commit só, por envio forçado (`--force-with-lease`); é fluxo novo para a pessoa e está em "A confirmar com o autor".
+**A4, gitleaks no CI.** No debate: a primeira versão do plano deixava o gitleaks fora do CI; o autor o trouxe para esta fase, porque quem não programa dificilmente o tem instalado e a varredura própria conhece só oito formatos. Feito como decidido: `.github/workflows/secrets.yml`, cópia pura e carimbada, baixa o gitleaks 8.30.1 conferindo o hash e varre o que o pull request e o envio à `main` acrescentam. Completado: a varredura usa configuração própria e apaga o `.gitleaksignore` da cópia antes de rodar, para que um pull request não desligue a varredura que o confere; `.gitleaks.toml` e `.gitleaksignore` viraram arquivos de regras, que pedem confirmação. No hook de commit, o `.gitleaksignore` do projeto continua valendo na máquina: limite aceito. Para segredo que só o gitleaks reconhece e ficou num commit anterior da branch, as skills mandam trocar o valor e refazer a branch com um commit só, por envio forçado (`--force-with-lease`); é fluxo novo para a pessoa e está em "A confirmar com o autor".
 
-**A5, tamanho das instruções.** Feito como decidido: K-03 mede a soma do `AGENTS.md` com o protocolo, até 200 linhas e 16.000 bytes; um teste deste repositório limita o protocolo a 10.000 bytes. O protocolo fecha a fase com 9.338 bytes.
+**A5, tamanho das instruções.** No debate: a primeira versão do plano propunha 150 linhas e 8.192 bytes, com corte no protocolo; o autor fixou 200 linhas, o único número com recomendação oficial, e 16.000 bytes para a soma, com teto próprio para o protocolo. Feito como decidido: K-03 mede a soma do `AGENTS.md` com o protocolo, até 200 linhas e 16.000 bytes; um teste deste repositório limita o protocolo a 10.000 bytes. O protocolo fecha a fase com 9.338 bytes.
 
 **A6, o que o `verify` reprova.** Feito como decidido. A K-05 confere a presença das ligações dos guards (o mesmo `matcher` e um hook de mesmo `type` e `command`), não a igualdade do grupo; um `timeout` alterado numa ligação do kit não é apontado. K-11 avisa na máquina e reprova com `--entrega`, no CI.
 
@@ -88,7 +90,8 @@ Avisos de clique, contados pelos registros e pelas capturas:
 
 | Sessão | Avisos | Quais |
 |---|---|---|
-| 1, 4, 6 | 0 | |
+| 1, 4 | 0 | |
+| 6 | não contado | O registro da conferência não conta os avisos desta sessão |
 | 2 | 1 | O do hook do plugin no `apply` |
 | 3 e 3 de novo | 2 cada | O do hook do plugin no `apply` e o do aplicativo na gravação do `settings.json` |
 | 4b | 1 | O do hook do plugin no `apply`; as ligações não mudavam |
@@ -117,14 +120,16 @@ A 0.3.0 não muda nenhum arquivo do kit e não acrescenta nota em `kit/novidades
 - O filtro é por texto: arquivo de outro nome (link, cópia), um `kit-update` achado pelo `PATH` e script gravado antes e executado depois escapam. Um agente que queira burlar de propósito consegue; a barreira garante o clique no uso normal.
 - Sem `uv`, todo comando que cita `kit-update` é negado, inclusive o `plan`. Ler o script instalado (`cat`) é negado. `plan … | head` é negado. Caminho do plugin com caractere fora da lista permitida não aplica; caminho escrito com maiúsculas trocadas, ou outro caminho equivalente com espaço, não é reconhecido.
 - O hook roda em todo comando de terminal de toda sessão da máquina com o plugin ativo, e o filtro olha o evento inteiro: uma nota gravada por heredoc que cite o nome do script é negada. Contorno legítimo: as ferramentas de arquivo.
-- Comando que cita `kit-update` com aspas duplas ou barra invertida custa uma partida do Python.
+- Todo comando que cita `kit-update`, em qualquer caixa, custa uma partida do Python.
 
 **Regra de pacotes.**
 - A unificação das duas análises de shell (a do `pretool` e a do `_packages.py`) não foi feita.
 - `pip install --upgrade pip` e `npx <programa>` pedem o clique; `UV_FROZEN=1 uv run` e `uv run --locked` pedem clique a mais; pacote do próprio projeto (workspace) recebe 404 do registro e é negado, sem clique possível; manifesto em subpasta não é comparado; `*.pem` e `*.key` são barrados sem saída pelo agente.
 - A consulta de um nome só, sem thread, pode passar de 5 segundos (resolução de nome sem limite).
 - Instalação que falha na rede da área protegida é repetida, e o hook pede o clique de novo a cada tentativa (três avisos na sessão 5). A liberação de um endereço só não valeu quando o pedido veio do hook. Na tentativa fora da área protegida, o aviso do aplicativo encobriu a frase do hook. A frase diz "registro oficial de PyPI" (redação). Decisão do autor: só registrar.
-- Limites declarados no próprio módulo: só vê o comando escrito na linha (não `make`, `npm run` nem script); as palavras de um comentário na mesma linha são lidas como argumentos; crases, `xargs`, `function f { .. }`, `coproc` e nome montado por expansão não são reconhecidos; o subcomando do npm abreviado por prefixo não é reconhecido; opções do `uv` que levam valor num subcomando e não em outro (`--no-binary`, `--editable`) e opções do `uv tool install` como `--excludes` e `--with-executables-from` podem levar junto o nome do pacote; embrulho além de três níveis é negado.
+- Limites declarados no próprio módulo (`_packages.py`): só vê o comando escrito na linha (não `make`, `npm run` nem script); as palavras de um comentário na mesma linha são lidas como argumentos; crases, `xargs`, `function f { .. }` e nome montado por expansão não são reconhecidos; o subcomando do npm abreviado por prefixo não é reconhecido; opções do `uv` que levam valor num subcomando e não em outro (`--no-binary`, `--editable`) são lidas sempre com valor e podem levar junto o nome do pacote.
+- Limites apontados pela revisão da 0.2.17 e não declarados no código: `coproc` não é reconhecido, e opções do `uv tool install` como `--excludes` e `--with-executables-from` podem levar junto o nome do pacote.
+- Embrulho (`bash -c`, `eval`, `npx -c`) além de três níveis: o módulo levanta uma exceção e o `pretool` nega o comando, com a frase do comando embrulhado demais.
 
 **Regra dos hooks de commit.**
 - Caminhos indiretos ficam fora: atalho do git, inclusão de configuração, `commit-tree`, edição do `.git/config` pelo terminal, `-n` entregue ao shell por pipe ou `<<<`, opção montada por expansão, gitleaks falso no `PATH`, opção escrita depois de um heredoc (`git commit -F - <<EOF -n`). A conferência de segredos do GitHub é a barreira que não depende do agente.
@@ -153,7 +158,7 @@ A 0.3.0 não muda nenhum arquivo do kit e não acrescenta nota em `kit/novidades
 
 - O fluxo de segredo que ficou num commit anterior da branch: trocar o valor e refazer a branch com envio forçado (A4).
 - A severidade da K-10 no estado "outro lugar": só avisa, não bloqueia (D10).
-- As frases que sugeriam `/nocode-sdd:update` saíram na 0.2.12, antes de o comando existir (0.2.13). A janela já passou; fica o registro de que a alternativa era segurar o PR 32 até o 35.
+- Frases sugeriram `/nocode-sdd:update` antes de o comando existir (0.2.13): as da K-05 desde a 0.2.9 e, na 0.2.12, também as do `status`. Segurar o PR 32 até o 35 não fecharia a janela, porque a K-05 já citava o comando. A janela já passou; fica o registro.
 - Proposta de desenho para fechar a evasão da barreira da atualização: o hook, ao reconhecer a forma canônica, reescreve o comando com um sinal de uso único que o `apply` exige. Pela documentação de hooks, lida em 2026-12-10, a reescrita da entrada pode vir junto com o pedido de confirmação. Não implementado.
 - Rodar fora da área protegida, desde o início, os comandos que sempre falham dentro dela.
 
@@ -168,7 +173,7 @@ A 0.3.0 não muda nenhum arquivo do kit e não acrescenta nota em `kit/novidades
 - A atualização da 0.2.17 para a 0.3.0 (seção "A versão 0.3.0").
 - Linux, e qualquer máquina além da do autor. Cada resultado vem de uma execução.
 
-Os achados menores adiados durante a execução e não listados aqui estão no registro de execução da fase, fora do repositório.
+Os achados menores adiados durante a execução e não listados aqui estão no registro de execução da fase, fora do repositório. Também ficaram fora dos limites três itens que esse registro anotou e que decisões posteriores fecharam: `bash -ce` e `bash -c -e` sem reanálise (fechados na 0.2.15 e na 0.2.17); a negação de `$`, crase e outros caracteres mesmo dentro de aspas simples (desfeita quando o guard da atualização passou a aceitar, dentro de aspas simples, tudo o que não é caractere de controle); e o `apply` montado sem a palavra inteira, por glob ou com aspas no meio do nome (hoje negado pela lista de caracteres permitidos, ou fora da barreira por não citar o caminho).
 
 ## Consequências
 

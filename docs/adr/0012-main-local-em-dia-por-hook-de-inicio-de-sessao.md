@@ -62,4 +62,4 @@ Registrado no [ADR 0013](0013-kit-completo.md).
 - **O guard disparando numa sessão do aplicativo.** Visto na sessão 6: a `main` da pasta principal avançou até a do GitHub no mesmo segundo em que a sessão começou, e o `status` da sessão a deu em dia.
 - **O guard ganhou uma segunda função.** Liga os git hooks da pasta principal quando a configuração local não tem valor (decisão D10 do plano da fase 4).
 
-Continuam como estavam: a busca que pode seguir rodando se o aplicativo encerra o hook (agora no backlog do plano de trabalho); a leitura dos hooks do projeto a partir da pasta principal nas sessões em cópia isolada, que segue sendo leitura de documentação; e Linux.
+Continuam como estavam: a busca que pode seguir rodando se o aplicativo encerra o hook (agora no backlog do plano de trabalho); a leitura dos hooks do projeto a partir da pasta principal nas sessões em cópia isolada, que segue sendo leitura de documentação; quanto a pessoa percebe da espera no início da sessão em rede lenta, que segue não verificado; e Linux.
