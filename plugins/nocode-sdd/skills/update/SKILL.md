@@ -42,7 +42,7 @@ Em qualquer outro caso (mudanças na lista, ou pasta principal em outra branch, 
 
 A branch da atualização é `kit/<versão nova>`, a partir de `origin/main`; a versão nova é a que a prévia mostra em "Kit desta atualização" (se a prévia disse `Nada muda.`, a versão do plugin, lida como no passo 2).
 
-**Sair de uma mudança.** Se a sessão está na cópia de uma mudança (a branch começa com `change/`), saia dela antes de tudo: volte à pasta principal com `ExitWorktree`, mantendo a cópia, ou com `cd`.
+**Sair de uma mudança.** Se a sessão está na cópia de uma mudança (a branch começa com `change/` ou `light/`, ou a cópia está sem branch), saia antes de tudo: volte à pasta principal com `ExitWorktree`, mantendo a cópia, ou com `cd`.
 
 **Procurar.** Antes de criar algo, procure uma atualização em andamento: as branches `kit/*`, locais e remotas (`git branch -a --list "*kit/*"`), e as cópias isoladas (`git worktree list`). Só contam as cujo nome, sem o `remotes/origin/`, começa com `kit/`. Para cada branch achada, rode `gh pr list --head <branch> --state all --json number,state`: com pull request mesclado (`MERGED`), a atualização terminou e não conta. Sessão já na cópia de uma branch `kit/`: é dela que se trata. Havendo uma em andamento, diga à pessoa em uma frase o que é (a versão, e se já foi enviada para revisão) e pergunte se quer retomá-la ou começar outra. Se já existe uma branch `kit/<versão nova>` que não é para retomar (pull request mesclado, ou a pessoa quis começar outra), a criação falharia; use `kit/<versão nova>-<AAAA-MM-DD>` (data de hoje; `-2`, `-3` se esse também existir), como o `profile`. `kit/<versão nova>` é, daqui em diante, o nome escolhido.
 

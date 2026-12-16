@@ -86,6 +86,10 @@ Todo pedido que cria ou altera o que o sistema faz segue a trilha feature: conve
 
 Motivo: a aprovação do comportamento é o que o dono controla. Sem ela não há contra o que conferir o resultado.
 
+### Trilha leve: ajustes e correções
+
+Ajuste (texto, aparência, documentação) ou correção (algo já aprovado que não funciona) segue a trilha leve: cópia isolada na branch `light/<AAAA-MM-DD>-<nome-curto>`, no lugar do identificador e da branch `change/<id>`, sem conversa de design, pasta em `changes/`, plano, revisor nem gates. A entrega espera o ok do dono, dado na conversa depois de ver funcionando. Volta à trilha feature o que mudar comportamento aprovado, pedir dependência nova ou alterar arquivo de regras e verificações.
+
 ### As duas aprovações
 
 - **Gate 1, antes de construir:** o dono aprova o comportamento esperado e os critérios de aceite. O registro é gravado por `scripts/checks/approve gate1`, rodado sozinho, a partir da raiz da cópia da mudança. O aplicativo pede a confirmação do dono; sem o clique dele o registro não existe.

@@ -322,6 +322,19 @@ class StatusTest(unittest.TestCase):
         self.assertIn("perfil", bloco)
         self.assertIn("atualização", bloco)
 
+    def test_copia_da_trilha_leve_aparece_ate_ser_solta_da_branch(self):
+        wt = add_worktree(self.p, "light/2026-12-16-texto-do-botao")
+        bloco = self.bloco("Mudanças em andamento")
+        self.assertIn("light/2026-12-16-texto-do-botao", bloco)
+        self.assertIn("ajuste ou correção em andamento", bloco)
+        self.assertIn("Continue o ajuste ou a correção em andamento pelo `/nocode-sdd:change`",
+                      self.bloco("Próximo passo"))
+        git(wt, "switch", "--detach", "main")
+        bloco = self.bloco("Mudanças em andamento")
+        self.assertNotIn("light/", bloco)
+        self.assertIn("nenhuma", bloco)
+        self.assertNotIn("Continue", self.bloco("Próximo passo"))
+
     def grava_versao_do_kit(self, pasta, versao, mensagem="Proteções na versão nova"):
         """Troca a versão do carimbo em `pasta` e grava num commit, como a entrega de uma atualização.
 

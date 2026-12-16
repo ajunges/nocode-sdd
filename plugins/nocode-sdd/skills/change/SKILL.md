@@ -1,6 +1,6 @@
 ---
 name: change
-description: Conduz uma mudança do projeto, do pedido à entrega, com duas aprovações da pessoa. Use quando a pessoa pedir algo novo ou uma alteração no que o sistema faz.
+description: Conduz uma mudança do projeto, do pedido à entrega, com a aprovação da pessoa. Use quando a pessoa pedir algo novo, uma alteração no que o sistema faz, uma correção ou um ajuste de texto ou aparência.
 argument-hint: "[o que você quer mudar]"
 ---
 
@@ -11,6 +11,7 @@ Este comando leva uma mudança do pedido à entrega: conversa, comportamento esp
 Regras que valem do início ao fim:
 
 - Os passos 2, 3 (na fundação) e 10 têm parte das instruções em arquivos ao lado deste (`triagem.md`, `fundacao.md`, `entrega.md`): leia o arquivo toda vez que chegar ao passo, também quando a conversa foi resumida e você não tem mais o texto dele.
+- Ajuste e correção seguem a trilha leve, escolhida na triagem. Se a branch da sessão começa com `light/` e o pedido é continuar aquele ajuste ou correção, leia `${CLAUDE_PLUGIN_ROOT}/skills/change/leve.md` (o `leve.md`) e siga-o: os passos 3 a 10 não valem e não há `<id>`. Pedido novo passa pela triagem.
 - A pessoa não programa. Fale em linguagem de negócio, faça uma pergunta de cada vez e nunca faça pergunta técnica: o que é técnico é decisão sua, explicada em uma frase. Termo de ferramenta (commit, branch, merge, pull request, nome de comando ou de biblioteca) não vai para a pessoa sozinho: diga o que aquilo faz por ela.
 - Nunca grave uma aprovação que a pessoa não deu e nunca edite `approvals.toml`.
 - Para mudar algo já aprovado, o caminho é a reabertura: `scripts/checks/approve reabertura <gate1|congelamento|gate2> --motivo "<o motivo, em uma frase>"`, que a pessoa confirma com um clique. Ela anula o estágio citado e os seguintes. O motivo não leva os caracteres `; | & < > $`, crase nem quebra de linha: com eles o comando é recusado.
