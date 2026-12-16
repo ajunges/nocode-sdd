@@ -164,20 +164,31 @@ class RuntimeTest(RuntimeBase):
 
 
 class AmbienteTest(unittest.TestCase):
-    def path_sem_a_pasta_do_interprete(self, prefix, base_prefix):
-        propria = str(Path(os.path.realpath(sys.executable)).parent)
-        with mock.patch.dict(os.environ, {"PATH": os.pathsep.join([propria, "/outra/pasta"])}), \
+    """O interpretador é um atalho para outra pasta, como num ambiente virtual ou no Python do Homebrew."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.maquina = Path(tmp.name) / "maquina" / "bin"
+        self.propria = Path(tmp.name) / "venv" / "bin"
+        for pasta in (self.maquina, self.propria):
+            pasta.mkdir(parents=True)
+        (self.maquina / "python3").touch()
+        (self.propria / "python3").symlink_to(self.maquina / "python3")
+
+    def path_do_comando(self, prefix, base_prefix):
+        entrada = os.pathsep.join([str(self.propria), str(self.maquina)])
+        with mock.patch.dict(os.environ, {"PATH": entrada}), \
+                mock.patch.object(runtime.sys, "executable", str(self.propria / "python3")), \
                 mock.patch.object(runtime.sys, "prefix", prefix), \
                 mock.patch.object(runtime.sys, "base_prefix", base_prefix):
-            return propria, runtime._env()["PATH"].split(os.pathsep)
+            return runtime._env()["PATH"].split(os.pathsep)
 
     def test_fora_de_ambiente_virtual_o_path_fica_como_esta(self):
-        propria, path = self.path_sem_a_pasta_do_interprete("/usr/local", "/usr/local")
-        self.assertEqual(path, [propria, "/outra/pasta"])
+        self.assertEqual(self.path_do_comando("/usr/local", "/usr/local"), [str(self.propria), str(self.maquina)])
 
     def test_dentro_de_ambiente_virtual_a_pasta_do_interprete_sai_do_path(self):
-        propria, path = self.path_sem_a_pasta_do_interprete("/venv", "/usr/local")
-        self.assertEqual(path, ["/outra/pasta"])
+        self.assertEqual(self.path_do_comando("/venv", "/usr/local"), [str(self.maquina)])
 
 
 if __name__ == "__main__":
