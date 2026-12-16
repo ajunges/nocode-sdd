@@ -107,6 +107,13 @@ Depois da análise, nada do repositório anterior é reaproveitado como código:
 
 Aproveitado como abordagem, não como código: os testes estáticos de skill do superpowers (limite de tamanho, frontmatter, arquivos referenciados), implementados com `claude plugin validate`, `claude plugin details` e `claude plugin eval`.
 
+## O que a fase 3 deixou em aberto
+
+Conferido em 2026-12-16; o contexto está no ADR 0014.
+
+- **Fase 5.** Retirar do `agents/reviewer.md` a exceção da regra F-base-2, quando a proteção da branch principal existir e o plugin a configurar.
+- **Sem fase definida.** A conferência, no CI, de que `docs/profile.toml` só muda em branch `profile/...`; e o `verify` dizer em frase, e não em erro técnico, que falta um arquivo do kit. As duas tinham ficado para a fase 4 e não entraram no plano dela.
+
 ## Onde você escreve
 
 Trechos curtos em que o seu conhecimento de negócio define o resultado. Eu preparo o arquivo e o contexto; você redige:
@@ -115,6 +122,8 @@ Trechos curtos em que o seu conhecimento de negócio define o resultado. Eu prep
 - O porquê de cada guia, em uma linha.
 - O que você precisa ver em cada um dos dois gates para aprovar.
 - A seção "para quem é" do README.
+
+Decisão sua, sem texto a escrever: se a skill `profile` ganha um limite de tamanho próprio, como a `change` ganhou (ADR 0014).
 
 ## Verificar na documentação antes de implementar
 

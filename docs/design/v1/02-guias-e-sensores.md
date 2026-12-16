@@ -43,10 +43,10 @@ Vale em todo projeto, em qualquer estágio.
 | Regra | O que exige | Sensor na v1 |
 |---|---|---|
 | F-base-1 (segredos fora do código) | Segredos em variáveis de ambiente ou cofre | Computacional: varredura local e no CI |
-| F-base-2 (CI em todo pull request) | Verificações rodam a cada pull request e são exigidas para o merge | Computacional: o próprio CI; o setup confere a regra de proteção |
+| F-base-2 (CI em todo pull request) | Verificações rodam a cada pull request e são exigidas para o merge | Computacional: o próprio CI; o setup confere a regra de proteção (a partir da fase 5) |
 | F-base-3 (acesso a dados negado por padrão) | Havendo banco acessível pela aplicação, o acesso é negado por padrão e liberado por regra explícita | Inferencial na v1 |
 | F-base-4 (como rodar e como desligar) | O README diz como rodar, onde está publicado e como desligar | Computacional: conferência das seções |
-| F-base-5 (perfil válido) | O perfil existe, é válido e não tem exceção vencida | Computacional |
+| F-base-5 (perfil válido) | O perfil existe, é válido e não tem exceção vencida | Computacional: o `verify`, que todo `scripts/check` e o CI chamam |
 
 Sobre F-base-3: a pesquisa escreveu essa regra em termos de uma tecnologia específica de banco. Reescrita de forma agnóstica, ela não tem como ser conferida por um script genérico: cada banco expressa permissão de um jeito. Decisão: fica na baseline, com guia e revisor na v1; o sensor computacional entra junto dos padrões por tipo de projeto. Tirá-la da baseline deixaria sem cobertura a falha mais documentada em aplicativos feitos com IA.
 
@@ -64,7 +64,7 @@ Regras sobre o próprio mecanismo. Sem elas, as outras podem falhar em silêncio
 | K-06 (runtime presente) | O `uv` existe e os scripts conseguem iniciar | Todo guard, antes de rodar |
 | K-07 (mudança bem formada) | A pasta da mudança tem os arquivos exigidos pela sua trilha, o plano começa pelo congelamento, todo critério de aceite tem teste no relatório, cada teste falhou no congelamento e passa na entrega, e os arquivos aprovados batem com os hashes | Congelamento e entrega |
 | K-08 (documentação em pé) | Documentos têm as seções exigidas, as referências internas existem e os comandos citados existem | `scripts/check` e CI |
-| K-09 (comandos configurados) | Os comandos do projeto deixaram de ser esqueleto | `scripts/check`; avisa em rascunho, bloqueia a partir de piloto |
+| K-09 (comandos configurados) | Os comandos do projeto deixaram de ser esqueleto | O `verify`, chamado por todo `scripts/check` e pelo CI; avisa em rascunho, bloqueia a partir de piloto |
 | K-10 (hooks ligados) | Os git hooks estão ligados nesta cópia do repositório. Quem liga: o `setup`, antes do primeiro commit; o `update`, na cópia da atualização; e o guard de início de sessão, sozinho, quando não há valor na configuração local. Valor que aponta para outro lugar não é trocado | Encerramento (desligados: bloqueia; outro lugar: só avisa a pessoa) e comando `status` |
 | K-11 (runtime na versão fixada) | A versão em uso de Node, de Python (sem `uv.lock`) e de Ruby bate com a fixada em `.nvmrc`, `.node-version`, `.python-version`, `.ruby-version` ou `.tool-versions` | `scripts/check`, que só avisa; CI, que bloqueia |
 
@@ -92,7 +92,9 @@ Os sensores inferenciais dos componentes seguem o estágio: o revisor classifica
 
 Os doze componentes além da baseline entram na v1 com guia e sensor inferencial. O revisor recebe a lista de regras dos componentes ligados e confere a mudança contra elas. Os sensores computacionais de cada componente chegam em versões seguintes, junto dos padrões por tipo de projeto.
 
-A lista de regras por componente segue o mapeamento da pesquisa de origem e será detalhada num anexo desta seção antes da implementação da fase 3.
+A lista de regras por componente, com o estágio em que cada uma bloqueia, está no anexo [02a](02a-regras-por-componente.md). O que o `scripts/checks/profile rules` lista vem de `rules.toml`, que é a fonte que os scripts leem. Um teste confere que o anexo e o arquivo têm as mesmas regras, com o mesmo nome e estágio; o texto de cada exigência é mantido igual à mão.
+
+Regra de componente que já bloqueia e não está cumprida impede a entrega de qualquer mudança, até ser cumprida ou adiada com validade (seção 01): o verificador confere o projeto inteiro, pelo que ele mostra, e não relê o código a cada mudança. Uma exceção vale até a fase 5: a F-base-2 pede as verificações em todo pull request e exigidas para o merge, e a segunda metade depende da proteção da branch principal, que o plugin ainda não configura. Até lá o verificador confere só que as verificações rodam a cada pull request e registra a exigência para o merge em "O que não foi testado", sem tratá-la como impedimento ([ADR 0014](../../adr/0014-perfil-e-estagio.md)).
 
 ## Guard de instalação de pacote
 

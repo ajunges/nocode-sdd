@@ -2,7 +2,7 @@
 
 Arquivo de trabalho da fase 3. O plano de trabalho reserva ao autor a redação das onze perguntas ("Onde você escreve"). Aqui estão o contexto, o que é fixo e um **texto provisório** para cada pergunta. O autor escreve a redação final no campo "Sua redação" de cada bloco; o que ficar em branco segue com o provisório, marcado como tal no kit.
 
-Depois que a redação entrar no kit (`plugins/nocode-sdd/kit/checks/questions.toml`), esta folha é removida e a seção 01 passa a apontar para aquele arquivo, que vira a fonte única.
+Depois que a redação entrar no kit (`plugins/nocode-sdd/kit/checks/questions.toml`), esta folha é removida. A seção 01 já aponta para aquele arquivo, que é a fonte única.
 
 ## Quem lê e quando
 
@@ -35,7 +35,7 @@ Duas escolhas de forma que o plano propõe (decisão D4) e que você pode trocar
 - **Decide:** `audiencia`. A opção "de fora" liga **F-auth** (usuários externos) e, junto com a pergunta 7 em "perda", **F-perf** (desempenho).
 - **Provisório:** Quem vai usar isto quando estiver pronto?
   - Só eu → `eu`
-  - Eu e pessoas da minha equipe → `equipe`
+  - Eu e pessoas próximas: equipe, família ou amigos → `equipe`
   - Clientes, parceiros ou o público → `externa`
 - **Sua redação:**
 

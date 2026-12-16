@@ -12,9 +12,9 @@ Tem efeito colateral (cria arquivos, cria repositório, altera configuração no
 |---|---|---|
 | 1. Pré-checagens | Confere `git`, `uv`, a versão do Claude Code e a do superpowers | Diz o que falta e como instalar; não segue |
 | 2. Pasta | Vazia: segue. Com conteúdo: entrega o diagnóstico e para | (não se aplica) |
-| 3. Entrevista | Propósito e público do produto, as onze perguntas do perfil, stack (pode ser "ainda não sei"), e se haverá GitHub, público ou privado | (não se aplica) |
-| 4. GitHub, se escolhido | Confere o `gh` autenticado | Diz como autenticar; a pessoa pode seguir em modo local |
-| 5. Geração | Um script cria a árvore mínima numa pasta temporária e move ao final | Nada fica pela metade |
+| 3. Entrevista | Nome, propósito, público e o que o produto nunca faz; se haverá GitHub (pergunta que só entra com o modo local, na fase 5) e se o repositório será público ou privado; e as perguntas do perfil, que a skill lê do kit (`profile questions`) e repete sem reescrever, uma por vez, a 3b só para quem respondeu "sim" à 3. A stack não é perguntada: é da mudança de fundação | (não se aplica) |
+| 4. GitHub, se escolhido | Confere o `gh` autenticado. Até o modo local existir (fase 5), o GitHub não é escolha: a skill exige o `gh` já no passo 1 | Diz como autenticar. Com o modo local, a pessoa pode seguir nele; até lá, a skill para |
+| 5. Prévia e geração | Antes de criar qualquer arquivo, a skill roda `profile diff --novo` com as respostas e mostra o que elas ligam e o que cada componente vai exigir, inclusive a baseline e as regras que já bloqueiam no primeiro dia; a pessoa confirma, ou corrige uma resposta e vê de novo. Só então um script cria a árvore mínima numa pasta temporária, grava o perfil completo (todo projeto nasce em rascunho, sem pergunta) e move ao final | Arquivo de respostas inválido é recusado com uma frase, e a skill corrige e roda de novo. Nada fica pela metade |
 | 6. Git | Inicia o repositório, liga os git hooks (`git config core.hooksPath .githooks`) antes do primeiro commit e faz o commit inicial na branch principal, que já passa pelo hook de commit | Mostra o erro do git |
 | 7. Repositório remoto, se escolhido | Cria o repositório, envia e configura a proteção da branch principal | Ver "GitHub e modo local" |
 | 8. Verificação | `scripts/check` passa e, com GitHub, o CI do envio inicial fica verde | Mostra o que falhou; o setup não é dado como concluído |
@@ -22,7 +22,7 @@ Tem efeito colateral (cria arquivos, cria repositório, altera configuração no
 
 Sobre o passo 1: as versões mínimas são as que têm os comportamentos de que o design depende, entre eles o pedido de confirmação por guard e o evento de carga de instruções. Os números exatos são fixados na implementação. A versão mínima do superpowers é a 7.0.2, a testada.
 
-Sobre o passo 5: a árvore é gerada por script, e não escrita pelo agente, para que duas execuções com as mesmas respostas produzam o mesmo resultado e para que haja teste comparando com um resultado esperado.
+Sobre o passo 5: a árvore é gerada por script, e não escrita pelo agente, para que duas execuções com as mesmas respostas produzam o mesmo resultado e para que haja teste comparando com um resultado esperado. A prévia e o gerador montam o perfil pelo mesmo caminho e recusam os mesmos arquivos de respostas: o que a pessoa confirma é o que é gravado. Depois de gerado, mudar uma resposta exige a skill `profile` (seção 01).
 
 Sobre o passo 6: o commit inicial é o único feito direto na branch principal. O hook que protege essa branch reconhece o repositório ainda sem commits.
 

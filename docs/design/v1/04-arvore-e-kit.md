@@ -20,7 +20,7 @@ scripts/
 .claude/settings.json      # bloqueio de leitura de segredos e ligação dos guards
 .github/workflows/pr.yml   # CI (só quando há GitHub)
 .github/workflows/secrets.yml  # varredura de segredos com o gitleaks (só quando há GitHub)
-.gitignore  .env.example
+.gitignore  .env.example   # o .gitignore cobre segredos, reports/, as cópias isoladas e .superpowers/ (rascunhos do superpowers)
 ```
 
 O `AGENTS.md` é do projeto. O protocolo do kit fica em `scripts/checks/protocol.md`, cópia do plugin conferida pelo carimbo, e chega ao agente pela linha `@scripts/checks/protocol.md` do `AGENTS.md`, que a regra K-05 confere (ADR 0013).
@@ -81,13 +81,14 @@ Enquanto o marcador estiver presente, o comando roda só os sensores do kit e av
 
 ## O kit
 
-O kit fica em `scripts/checks/`: os guards, os sensores, os comandos do ciclo, o protocolo e o carimbo `KIT.toml`. Também são do kit `.githooks/pre-commit`, `scripts/status` e `.github/workflows/secrets.yml`.
+O kit fica em `scripts/checks/`: os guards, os sensores, os comandos do ciclo, o catálogo do perfil (`questions.toml` e `rules.toml`, lidos pelo módulo `_profile.py`), o protocolo e o carimbo `KIT.toml`. Também são do kit `.githooks/pre-commit`, `scripts/status` e `.github/workflows/secrets.yml`.
 
 | Comando do kit | Faz |
 |---|---|
 | `approve` | Grava o registro de um gate ou de uma reabertura |
 | `freeze` | Lê o relatório de aceite, confere critério a critério e grava o congelamento |
 | `archive` | Move a pasta da mudança para o arquivo |
+| `profile` | Só lê e imprime: as perguntas do perfil, o perfil, as regras que valem, a diferença de uma mudança e o arquivo resultante. O agente grava `docs/profile.toml` com o que ele imprime |
 | `land` | Modo local: roda as verificações e faz a entrega na branch principal |
 
 - **Origem.** O plugin guarda a versão oficial. O setup copia; o comando `update` renova.

@@ -1,13 +1,15 @@
 # 02a. Regras por componente (anexo da seção 02)
 
-**Proposta.** A seção 02 promete este anexo antes da implementação da fase 3. Ele ainda não foi confirmado pelo autor. Cada linha traz a regra, o que ela exige, o estágio a partir do qual passa a bloquear e o porquê desse estágio. Tudo aqui pode ser trocado antes de virar código: no kit, a lista vira um arquivo de dados (`rules.toml`), e mudar um estágio é mudar uma palavra.
+Anexo aprovado pelo autor ao aprovar o plano da fase 3 ([ADR 0014](../../adr/0014-perfil-e-estagio.md)). Cada linha traz a regra, o que ela exige, o estágio a partir do qual passa a bloquear e o porquê desse estágio.
+
+**O que o kit lê.** A fonte que os scripts, o verificador e o `profile rules` leem é `plugins/nocode-sdd/kit/checks/rules.toml`, não este anexo. Um teste confere que os dois têm as mesmas regras, com o mesmo nome e estágio. O texto da coluna "O que exige" ele não confere: é mantido igual à mão, e o do `rules.toml` é o que chega à pessoa. Mudar um estágio é mudar uma palavra nos dois.
 
 ## Como ler
 
 - **Identificador:** `F-<componente>-n (nome)`, como na seção 02.
 - **Bloqueia a partir de:** antes desse estágio a regra avisa; a partir dele, impede a entrega. A ordem é rascunho, piloto, lançado, operado.
 - **Sensor:** uma regra só é tratada como conferida por script quando o script existe. Ao fim da fase 3 eram duas: F-base-5 e K-09. Ao fim da fase 4 são quatro: F-base-1 em parte (os formatos conhecidos de segredo), F-base-4, F-base-5 e K-09. Todas as outras, inclusive F-base-2, que ganha script na fase 5, são conferidas pelo verificador (sensor inferencial) até lá; ele classifica o achado como aviso ou impedimento conforme a coluna do estágio.
-- **Origem:** os itens da coluna "O que cobre" da seção 01 e a tabela 5.3 da pesquisa `perfil-derivado-de-riscos-2026-12.md`. A pesquisa dá, num exemplo, um estágio por componente: F-auth em piloto, F-tenant em rascunho, F-llm em piloto, F-dados em lançado, e as metas de disponibilidade em operado. A primeira regra de F-auth, de F-tenant e de F-llm e as duas últimas de F-oper seguem esse exemplo. F-dados diverge dele: a cópia de segurança bloqueia já no piloto e só a restauração testada fica em lançado. Os demais estágios são proposta desta seção.
+- **Origem:** os itens da coluna "O que cobre" da seção 01 e a tabela 5.3 da pesquisa `perfil-derivado-de-riscos-2026-12.md`. A pesquisa dá, num exemplo, um estágio por componente: F-auth em piloto, F-tenant em rascunho, F-llm em piloto, F-dados em lançado, e as metas de disponibilidade em operado. A primeira regra de F-auth, de F-tenant e de F-llm e as duas últimas de F-oper seguem esse exemplo. F-dados diverge dele: a cópia de segurança bloqueia já no piloto e só a restauração testada fica em lançado. Os demais estágios foram propostos nesta seção e aprovados com ela.
 - **Dois itens de F-base na seção 01 sem regra própria aqui:** "lógica validada com dados reais" é a regra de trabalho R-01, e "o próprio perfil" é F-base-5.
 
 ## Critério usado para escolher o estágio
@@ -41,7 +43,7 @@ Exceção fixa da seção 01: bloqueia a partir do primeiro dado pessoal real, e
 | F-priv-2 (base legal) | A base legal de cada uso de dado pessoal está registrada | dado real | Idem |
 | F-priv-3 (canal para o titular) | Existe um caminho para a pessoa pedir acesso, correção ou exclusão dos próprios dados | dado real | Idem |
 | F-priv-4 (registros sem dado pessoal) | Registros de execução e mensagens de erro não trazem dado pessoal | dado real | Idem |
-| F-priv-5 (relatório de impacto) | Só quando `alto_risco = sim`: relatório de impacto escrito antes de tratar o dado | dado real | Exigência para tratamento de alto risco |
+| F-priv-5 (relatório de impacto) | Só quando os dados são sensíveis ou o sistema decide algo sobre uma pessoa de forma automática: relatório de impacto escrito antes de tratar o dado | dado real | Exigência para tratamento de alto risco |
 
 ## F-auth (Usuários externos)
 
@@ -138,4 +140,4 @@ Só regras `F-<componente>-n` de componentes fora da baseline, pela tabela de ex
 
 ## Pendências deste anexo
 
-1. Confirmação do autor: a lista de regras, o texto de cada exigência e o estágio de cada uma.
+1. Texto da coluna "O que exige" no anexo e no `rules.toml`: a redação é a proposta inicial, e o autor pode trocá-la (é o que a pessoa lê na diferença de perfil).
