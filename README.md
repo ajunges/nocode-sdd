@@ -45,9 +45,11 @@ flowchart LR
 
 1. **Setup** (`/nocode-sdd:setup`). Numa pasta vazia, o plugin faz perguntas simples sobre o projeto (quem usa, que dados guarda, se envolve dinheiro ou IA) e monta um repositório git preparado para agentes: instruções, proteções, verificações e um repositório no GitHub.
 2. **Perfil** (`/nocode-sdd:profile`). As respostas ligam componentes de regras sobre uma base comum. Cada regra começa avisando e passa a bloquear conforme o projeto amadurece (rascunho, piloto, lançado, operado). O perfil muda quando o negócio muda, sempre com a sua confirmação.
-3. **Mudança** (`/nocode-sdd:change`). Cada pedido passa por dois pontos de aprovação:
+3. **Mudança** (`/nocode-sdd:change`). Cada pedido que cria ou muda o que o sistema faz passa por dois pontos de aprovação:
    - **Gate 1, antes de construir:** você lê o que vai mudar, o que fica de fora, os riscos e cada critério de aceite, e aprova com um clique.
    - **Gate 2, depois de construir:** você vê funcionando e lê o relatório de um verificador que não participou da construção. Aprova com outro clique, e a entrega segue para o GitHub.
+
+   Ajuste de texto ou aparência e correção de algo que já foi aprovado seguem um caminho curto: o agente faz, mostra funcionando e entrega depois do seu ok, sem os dois gates.
 
 A primeira mudança de todo projeto é a **fundação**: o agente escolhe a tecnologia, configura os comandos de teste e de construção e prova o ciclo com um critério de exemplo.
 
@@ -98,7 +100,7 @@ Numa sessão aberta na pasta do projeto, digite `/nocode-sdd:update`. O comando 
 | Comando | Para que serve |
 |---|---|
 | `/nocode-sdd:setup` | Prepara uma pasta vazia como projeto, com instruções, proteções, CI e repositório no GitHub. |
-| `/nocode-sdd:change` | Conduz uma mudança do pedido à entrega, com os dois gates. |
+| `/nocode-sdd:change` | Conduz uma mudança do pedido à entrega, com os dois gates, ou um ajuste ou correção pelo caminho curto. |
 | `/nocode-sdd:profile` | Mostra e altera o perfil: respostas, estágio, dado real e adiamentos de regras. |
 | `/nocode-sdd:status` | Situação do projeto e próximo passo: proteções ligadas, mudanças em andamento, versão do plugin e se há atualização. |
 | `/nocode-sdd:update` | Atualiza o plugin e leva as proteções novas a um projeto já criado, com a sua aprovação e entrega pelo GitHub. |
@@ -113,7 +115,7 @@ Numa sessão aberta na pasta do projeto, digite `/nocode-sdd:update`. O comando 
 | 3. Perfil e estágio | Perguntas, componentes, aviso ou bloqueio por estágio, comando `profile` | Concluída e validada ([ADR 0011](docs/adr/0011-validacao-da-fase-3-no-aplicativo.md)) |
 | 4. Kit completo | Verificações de pacote, texto oculto, segredos, runtime e documentação; hooks de commit; carimbo de versão; `status` e atualização do kit | Concluída e validada ([ADR 0013](docs/adr/0013-kit-completo.md)) |
 | 5. Proteção e modo local | Trava da versão principal no GitHub, entrega sem GitHub, revisão por segunda pessoa | Planejada |
-| 6. Specs vivas e trilhas | Especificação viva do sistema, trilhas de correção e de ajuste pequeno | Planejada |
+| 6. Specs vivas e trilhas | Especificação viva do sistema, caminho curto para correção e ajuste pequeno | Caminho curto adiantado na 0.3.1 ([ADR 0015](docs/adr/0015-trilha-leve.md)); o resto, planejado |
 | 7. Versão 1.0 | Documentação completa, avaliação das skills, projeto de exemplo | Planejada |
 
 Depois da 1.0, no backlog: Windows nativo, projetos já existentes, padrões por tipo de projeto e outras ferramentas além do Claude Code. O plano completo está em [docs/design/plano-de-trabalho.md](docs/design/plano-de-trabalho.md).

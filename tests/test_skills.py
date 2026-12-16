@@ -578,6 +578,85 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("reabertura do gate 1", secoes[7])
         self.assertIn("passo 6", secoes[7])
 
+    def trilha_leve(self):
+        return (SKILLS / "change" / "leve.md").read_text(encoding="utf-8")
+
+    def test_change_escolhe_a_trilha_na_triagem_e_aponta_a_leve(self):
+        triagem = (SKILLS / "change" / "triagem.md").read_text(encoding="utf-8")
+        nova = triagem[triagem.index("**Mudança nova.**"):]
+        self.assertIn("Leia o arquivo `leve.md`, na mesma pasta deste", nova)
+        # A variável da pasta do plugin só é trocada dentro do SKILL.md, não em arquivo lido do disco.
+        self.assertNotIn("${CLAUDE_PLUGIN_ROOT}", triagem + self.trilha_leve())
+        self.assertNotIn("só existe a trilha feature", triagem)
+        # A fundação vem antes de tudo; a pessoa pode trocar a trilha; a dúvida cai no ciclo completo.
+        self.assertLess(nova.index("0001-fundacao"), nova.index("leve.md"))
+        for trecho in ("a pessoa pode trocar", "Na dúvida", "ciclo completo"):
+            self.assertIn(trecho, nova)
+        # Plugin novo em projeto com kit antigo: o protocolo do projeto ainda manda tudo pela trilha feature.
+        self.assertIn('"Trilha leve"', nova)
+        self.assertIn("`/nocode-sdd:update`", nova)
+        # A escolha vem antes de reservar o identificador, que a trilha leve não tem.
+        self.assertLess(nova.index("leve.md"), nova.index("Reserve o identificador"))
+
+    def test_change_diz_no_topo_que_a_branch_light_segue_a_trilha_leve(self):
+        texto = (SKILLS / "change" / "SKILL.md").read_text(encoding="utf-8")
+        regras = texto[:texto.index("\n## 1. ")]
+        linha = next(l for l in regras.splitlines() if "`leve.md`" in l)
+        self.assertIn("`light/`", linha)
+        self.assertIn("${CLAUDE_PLUGIN_ROOT}/skills/change/leve.md", linha)
+        self.assertIn("os passos 3 a 10 não valem", linha)
+        # Pedido novo feito de dentro dessa cópia passa pela triagem.
+        self.assertIn("continuar aquele ajuste ou correção", linha)
+
+    def test_trilha_leve_percorre_os_passos_na_ordem(self):
+        texto = self.trilha_leve()
+        marcos = ("light/<AAAA-MM-DD>-<nome-curto>", "teste que reproduz", "causa", "`scripts/check`", "`scripts/test`",
+                  "`scripts/accept`", "funcionando", "Sem o ok da pessoa", "git push -u origin light/",
+                  "git switch --detach origin/main")
+        posicoes = [texto.index(marco) for marco in marcos]
+        self.assertEqual(posicoes, sorted(posicoes))
+
+    def test_trilha_leve_nao_usa_os_gates_nem_o_revisor(self):
+        texto = self.trilha_leve()
+        for comando in ("scripts/checks/approve", "scripts/checks/freeze", "`nocode-sdd:reviewer`",
+                        "`superpowers:writing-plans`"):
+            self.assertNotIn(comando, texto)
+        self.assertIn("Não invoque `superpowers:brainstorming`", texto)
+
+    def test_trilha_leve_entrega_pela_mesma_lista_da_entrega_completa(self):
+        texto = self.trilha_leve()
+        self.assertIn("Leia o arquivo `entrega.md`, na mesma pasta deste", texto)
+        entrega = (SKILLS / "change" / "entrega.md").read_text(encoding="utf-8")
+        # Os números citados na trilha leve têm de continuar apontando para estes itens.
+        self.assertIn("dos itens 4 a 7", texto)
+        for item in ("4. `gh pr create`", "5. Espere a verificação automática", "6. Tudo verde", "7. Depois do merge"):
+            self.assertIn(f"\n{item}", entrega)
+
+    def test_trilha_leve_diz_quando_volta_ao_ciclo_completo(self):
+        volta = self.trilha_leve().split("\n## Quando volta ao ciclo completo\n", 1)[1].split("\n## ", 1)[0]
+        for trecho in ("comportamento aprovado", "dependência nova", "arquivo de regras", "gh pr close",
+                       "git branch -m reference/", "git switch --detach origin/main"):
+            self.assertIn(trecho, volta)
+        # O ciclo completo também não altera o aceite de mudança entregue: mandar para lá seria um beco sem saída.
+        self.assertNotIn("teste de aceite", volta)
+
+    def test_trilha_leve_para_quando_um_teste_de_aceite_teria_de_mudar(self):
+        secao = self.trilha_leve().split("\n## Quando um teste de aceite teria de mudar\n", 1)[1]
+        self.assertIn("nem pelo ciclo completo", secao)
+        self.assertIn("não procure outro jeito", secao)
+
+    def test_trilha_leve_se_retoma_mesmo_sem_copia_isolada(self):
+        triagem = (SKILLS / "change" / "triagem.md").read_text(encoding="utf-8")
+        abertas = triagem[:triagem.index("**Retomada.**")]
+        self.assertIn('git branch -a --list "*light/*"', abertas)
+        self.assertIn("gh pr list --head <branch> --state all --json number,state", abertas)
+        self.assertIn("git worktree add <pasta> <branch>", self.trilha_leve())
+
+    def test_skills_saem_da_copia_da_trilha_leve_antes_de_criar_a_propria(self):
+        for skill in ("profile", "update"):
+            texto = (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
+            self.assertIn("(a branch começa com `change/` ou `light/`, ou a cópia está sem branch)", texto, skill)
+
     def test_change_desfaz_o_arquivamento_so_pelo_revert(self):
         passo10 = self.secoes_do_change()[10]
         self.assertIn("git revert", passo10)
@@ -1397,7 +1476,7 @@ class SkillsTest(unittest.TestCase):
 
     def test_novidades_estao_em_linguagem_de_negocio(self):
         dados = tomllib.loads((KIT / "novidades.toml").read_text(encoding="utf-8"))
-        self.assertEqual(len(dados["versao"]), 12)
+        self.assertEqual(len(dados["versao"]), 13)
         for versao in dados["versao"]:
             texto = versao["texto"]
             for proibido in ("scripts/", ".md", ".toml", "`"):

@@ -319,6 +319,31 @@ class VerifyEntregaTest(ArchiveVerifyBase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("0001-exemplo: o gate 2 não está aprovado", r.stderr)
 
+    def test_verify_entrega_da_trilha_leve_dispensa_gates_e_mantem_o_aceite_congelado(self):
+        p, c = self.novo_projeto()
+        walk_to_gate2(p, c)
+        self.assertEqual(run(p, "archive").returncode, 0)
+        git(p, "add", "changes", "tests")
+        git(p, "commit", "-m", "Entrega")
+        git(p, "checkout", "-b", "light/2026-12-16-texto-do-botao")
+        (p / "botao.txt").write_text("Texto novo\n", encoding="utf-8")
+        git(p, "add", "botao.txt")
+        git(p, "commit", "-m", "Ajusta o texto")
+        write_junit(p, VERDE)
+        r = run(p, "verify", "--entrega")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        with self.subTest("aceite antigo que deixou de passar reprova"):
+            write_junit(p, {"test_ac_0001_01": "passed", "test_ac_0001_02": "failed"})
+            r = run(p, "verify", "--entrega")
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("AC-0001-02 tem teste que não passou", r.stderr)
+        with self.subTest("teste de aceite novo reprova"):
+            write_junit(p, VERDE)
+            (p / "tests" / "acceptance" / "test_novo.py").write_text("# novo\n", encoding="utf-8")
+            r = run(p, "verify", "--entrega")
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("tests/acceptance/test_novo.py não consta de nenhum congelamento", r.stderr)
+
     def test_verify_entrega_na_ci_usa_github_head_ref(self):
         p, c = self.novo_projeto()
         walk_to_gate2(p, c)

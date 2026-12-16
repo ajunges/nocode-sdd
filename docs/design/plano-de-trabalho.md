@@ -84,7 +84,7 @@ scripts/                               # comandos do próprio repositório
 
 Cada fase passa por `superpowers:writing-plans` antes da execução. As fases 2 a 7 só começam com o documento de design aprovado.
 
-Estado em 2026-12-15: fases 0 a 4 concluídas. A demonstração da fase 2 e as decisões que saíram dela estão no ADR 0009. A validação da fase 3, feita com a versão 0.2.6, e os ajustes que entraram na 0.2.7 estão no ADR 0011. A fase 4 foi validada pelo roteiro no aplicativo entre 2026-12-10 e 2026-12-15; a última versão validada é a 0.2.19, pela suíte e pelas revisões (a última vista no aplicativo é a 0.2.16), e a fase fecha na 0.3.0. O resultado, os limites e o que não foi verificado estão no ADR 0013. A próxima é a fase 5.
+Estado em 2026-12-16: fases 0 a 4 concluídas. A demonstração da fase 2 e as decisões que saíram dela estão no ADR 0009. A validação da fase 3, feita com a versão 0.2.6, e os ajustes que entraram na 0.2.7 estão no ADR 0011. A fase 4 foi validada pelo roteiro no aplicativo entre 2026-12-10 e 2026-12-15; a última versão validada é a 0.2.19, pela suíte e pelas revisões (a última vista no aplicativo é a 0.2.16), e a fase fecha na 0.3.0. O resultado, os limites e o que não foi verificado estão no ADR 0013. Da fase 6, a trilha leve, para ajustes e correções, foi adiantada e entra na 0.3.1 (ADR 0015); ainda não foi vista no aplicativo. A próxima é a fase 5.
 
 | Fase | Entrega | Pronta quando |
 |---|---|---|
@@ -94,7 +94,7 @@ Estado em 2026-12-15: fases 0 a 4 concluídas. A demonstração da fase 2 e as d
 | 3. Perfil e estágio | Schema, perguntas, avaliador de aviso ou bloqueio, skill `profile` com diff de componentes | Respostas de teste geram o perfil esperado; mudar o estágio muda o resultado do guard |
 | 4. Kit completo | Demais checks (pacote, Unicode oculto, drift, docs, segredos, runtime), git hooks, carimbo de versão, skill `update`, `status` | Cada script tem teste com entrada e código de saída; atualizar um projeto antigo é idempotente |
 | 5. Proteção, modo local e adaptadores | Proteção da branch principal com degradação onde o plano do GitHub não permite, modo local com o comando `land` e o hook de transação de referências, CODEOWNERS opcional, adaptadores validados, diagnóstico de repo existente | Push direto na main é recusado nos dois modos; cada adaptador incluído passou no roteiro de teste na ferramenta real |
-| 6. Specs vivas e trilhas | Validador de specs e delta, fusão do delta no arquivamento, trilhas trivial e bugfix, `research.md`, registro de componentes | Delta de exemplo gera spec idêntica à esperada; arquivamento recusa tarefas abertas |
+| 6. Specs vivas e trilhas | Validador de specs e delta, fusão do delta no arquivamento, alteração do aceite de mudança já entregue (D16 do plano da fase 2), `research.md`, registro de componentes | Delta de exemplo gera spec idêntica à esperada; arquivamento recusa tarefas abertas |
 | 7. Release 1.0.0 | Documentação completa, evals das skills, projeto de exemplo, `sdd-workflow` marcado como descontinuado no repositório anterior | `claude plugin eval` acima do limiar combinado; instalação do zero seguindo só o README funciona |
 
 ## Reaproveitamento

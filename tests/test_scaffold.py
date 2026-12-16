@@ -489,6 +489,18 @@ class ScaffoldTest(unittest.TestCase):
                        "scripts/checks/approve", "Não existe atalho", "Devolva o controle"):
             self.assertIn(trecho, texto)
 
+    def test_protocolo_gerado_traz_a_trilha_leve_com_o_que_ela_dispensa_e_quando_volta(self):
+        self.gera()
+        texto = (self.dest / "scripts/checks/protocol.md").read_text(encoding="utf-8")
+        self.assertIn("\n### Trilha leve: ajustes e correções\n", texto)
+        secao = texto.split("\n### Trilha leve: ajustes e correções\n", 1)[1].split("\n### ", 1)[0]
+        for trecho in ("`light/<AAAA-MM-DD>-<nome-curto>`", "ok do dono", "gates", "revisor",
+                       "comportamento aprovado", "dependência nova", "arquivo de regras",
+                       "no lugar do identificador e da branch `change/<id>`"):
+            self.assertIn(trecho, secao)
+        # A trilha feature continua sem atalho.
+        self.assertIn("Não existe atalho nesta trilha", texto)
+
     def test_protocolo_gerado_explica_o_perfil(self):
         self.gera()
         texto = (self.dest / "scripts/checks/protocol.md").read_text(encoding="utf-8")

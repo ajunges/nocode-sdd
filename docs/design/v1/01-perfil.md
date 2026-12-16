@@ -151,7 +151,7 @@ Um componente não é desligado diretamente: ele decorre das respostas. Enquanto
 
 Sinais de que as respostas não valem mais: uma coluna com cara de dado pessoal sem F-priv ligado, cadastro público sem F-auth, biblioteca de IA sem F-llm, biblioteca de pagamento sem F-money.
 
-Na v1 esses sinais, e o de dado real guardado com `dados_reais = false`, são conferidos pelo revisor a cada mudança, não por script: detectá-los por programa depende da stack, e a v1 é agnóstica. O revisor avisa, em "Riscos"; a pessoa decide se atualiza o perfil.
+Na v1 esses sinais, e o de dado real guardado com `dados_reais = false`, são conferidos pelo revisor a cada mudança da trilha feature, não por script: detectá-los por programa depende da stack, e a v1 é agnóstica. O revisor avisa, em "Riscos"; a pessoa decide se atualiza o perfil.
 
 ## Pendências desta seção
 

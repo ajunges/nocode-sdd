@@ -7,7 +7,7 @@ Documento de design do NoCode SDD, dividido em seções. Cada seção é discuti
 | [01](01-perfil.md) | Perfil do projeto: perguntas, componentes, gatilhos e estágios | Decidido e implementado na fase 3: onze perguntas (mais a 3b), quatro estágios, TOML, campo `dados_reais`. Pendente: redação final das perguntas |
 | [02](02-guias-e-sensores.md) | Catálogo de guias e sensores | Decidido: doze regras de trabalho, acesso a dados na baseline, guard que não inicia bloqueia. Pendente: porquê de cada regra |
 | [02a](02a-regras-por-componente.md) | Anexo da seção 02: regras de cada componente e o estágio em que cada uma bloqueia | Decidido e implementado na fase 3: 37 regras, lidas pelo kit de `rules.toml`. Pendente: redação do que cada regra exige |
-| [03](03-ciclo-por-mudanca.md) | Ciclo por mudança e formato de `changes/<id>/` | Decidido: superpowers conduz a descoberta, aprovação confirmada por clique, várias mudanças em paralelo, trilha trivial; o revisor confere as regras do perfil (fase 3). Pendente: o que ver em cada gate |
+| [03](03-ciclo-por-mudanca.md) | Ciclo por mudança e formato de `changes/<id>/` | Decidido: superpowers conduz a descoberta, aprovação confirmada por clique, várias mudanças em paralelo, trilha leve (0.3.1); o revisor confere as regras do perfil (fase 3). Pendente: o que ver em cada gate |
 | [04](04-arvore-e-kit.md) | Árvore do projeto gerado e kit de verificação | Decidido: documento de produto no lugar da constitution, comandos preenchidos na mudança de fundação, relatório de aceite em JUnit XML; comando `profile` no kit |
 | [05](05-setup.md) | Setup | Decidido: GitHub opcional, com modo local; mudança de fundação depois do setup; perguntas do perfil e prévia no `setup` |
 

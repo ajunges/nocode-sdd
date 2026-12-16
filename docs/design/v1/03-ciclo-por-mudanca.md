@@ -31,8 +31,7 @@ A triagem classifica o pedido. O agente propõe a trilha e a pessoa pode trocar.
 | Trilha | Quando | Gates |
 |---|---|---|
 | Feature | Comportamento novo ou alterado | 1 e 2 |
-| Bugfix | Algo que deveria funcionar e não funciona | 2. O critério de aceite é o teste que reproduz o defeito |
-| Trivial | Mudança que não altera o que o sistema faz: texto, aparência, documentação | Só o ok da pessoa na entrega |
+| Leve | Ajuste que não altera o que o sistema faz (texto, aparência, documentação) ou correção de algo já aprovado que não funciona | Nenhum. Só o ok da pessoa, na conversa, antes da entrega |
 
 ## Passos da trilha feature
 
@@ -172,30 +171,29 @@ A demonstração depende do projeto: um endereço de pré-visualização quando 
 
 Depois da aprovação, o agente arquiva a pasta e faz a entrega. A pessoa não precisa abrir o GitHub.
 
-## Trilha trivial
+## Trilha leve
 
-Vai direto para a implementação, em branch própria, com guards, e termina com o ok da pessoa na entrega. Não tem gate 1, critérios de aceite novos nem congelamento.
+Vale para ajuste e para correção, desde a 0.3.1 ([ADR 0015](../../adr/0015-trilha-leve.md)). Substitui as trilhas trivial e bugfix do desenho original.
 
-Se durante o trabalho aparecer mudança no que o sistema faz, dependência nova ou alteração em arquivo sensível, o pedido deixa de ser trivial e volta à triagem como feature.
+1. Cópia isolada numa branch `light/<AAAA-MM-DD>-<nome-curto>`, sem identificador numerado nem pasta em `changes/`.
+2. Na correção, primeiro um teste que reproduz o defeito, junto dos testes do projeto, e a causa (R-04). Depois a alteração.
+3. Verificações, testes e aceites passam, e a pessoa vê funcionando.
+4. Com o ok da pessoa, dado na conversa, a entrega segue por pull request, com CI verde. A descrição do pull request é o registro.
 
-## Trilha bugfix
+Não tem conversa de design, critérios novos, congelamento, plano, revisor nem gates. O comportamento esperado já tinha sido aprovado quando a funcionalidade foi construída.
 
-1. Reproduzir o defeito num teste que falha. Esse teste é o critério de aceite e é congelado.
-2. Explicar a causa antes de corrigir (R-04).
-3. Corrigir, verificar, gate 2, arquivamento, entrega.
-
-Não há gate 1: o comportamento esperado já tinha sido aprovado quando a funcionalidade foi construída. Se a correção mudar um comportamento aprovado, o pedido é uma feature.
+Se durante o trabalho aparecer mudança em comportamento aprovado, dependência nova ou alteração em arquivo de regras e verificações, o pedido volta à triagem como feature. Se um teste de aceite teria de mudar, o agente para: até a fase 6, nem a trilha feature altera o aceite de uma mudança já entregue.
 
 ## Arquivos de uma mudança
 
 | Arquivo | Conteúdo | Quem escreve | Trilhas |
 |---|---|---|---|
 | `design.md` | O quê, o porquê, o que fica de fora, abordagens | superpowers | Feature |
-| `acceptance.md` | Critérios `AC-<id>-NN` em Dado/Quando/Então | Agente | Feature, bugfix |
+| `acceptance.md` | Critérios `AC-<id>-NN` em Dado/Quando/Então | Agente | Feature |
 | `research.md` | Fontes com versão e data, alternativas descartadas | Agente | Quando há pesquisa |
-| `tasks.md` | Plano de implementação | superpowers | Feature, bugfix |
-| `approvals.toml` | Registros dos gates e do congelamento | Comandos do kit | Todas |
-| `report.md` | Relatório do revisor | Revisor redige; a sessão principal grava sem alterar | Feature, bugfix |
+| `tasks.md` | Plano de implementação | superpowers | Feature |
+| `approvals.toml` | Registros dos gates e do congelamento | Comandos do kit | Feature |
+| `report.md` | Relatório do revisor | Revisor redige; a sessão principal grava sem alterar | Feature |
 | `notes.md` | Notas de passagem entre sessões | Agente | Quando há |
 
 Dúvida em aberto num documento é marcada com `[PRECISA ESCLARECER: ...]`. Um marcador presente impede o gate 1.

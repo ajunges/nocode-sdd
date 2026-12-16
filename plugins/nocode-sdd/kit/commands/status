@@ -47,7 +47,8 @@ HOOKS_ON = "git config core.hooksPath .githooks"
 GITLEAKS_NOTE = ("A varredura antes do commit fica só com os formatos do kit. Para instalar o gitleaks: "
                  "`brew install gitleaks` (macOS) ou o guia em https://github.com/gitleaks/gitleaks.")
 CHANGE_BRANCH = re.compile(r"^change/(\d{4}-[a-z0-9][a-z0-9-]*)$")
-OTHER_BRANCHES = (("profile/", "mudança de perfil em andamento"), ("kit/", "atualização do kit em andamento"))
+OTHER_BRANCHES = (("profile/", "mudança de perfil em andamento"), ("kit/", "atualização do kit em andamento"),
+                  ("light/", "ajuste ou correção em andamento"))
 KIT_DELIVERED = "atualização do kit entregue, a cópia pode ser removida"
 DELIVERIES = {"github": "pelo GitHub", "local": "só neste computador"}
 FETCH_EXTRA = ("--prune", "+refs/heads/change/*:refs/remotes/origin/change/*")
@@ -403,7 +404,7 @@ def changes_block(root, facts):
     if main is None:
         return lines + ["- Não consegui achar a pasta principal pelo git."]
     delivered = delivered_ids(main)
-    entries, with_copy, active = [], set(), []
+    entries, with_copy, active, light = [], set(), [], False
 
     def where(path):
         if path == main:
@@ -433,6 +434,7 @@ def changes_block(root, facts):
                 if (branch or "").startswith(prefix):
                     if prefix == "kit/" and kit_delivered(main, path, branch):
                         text = KIT_DELIVERED
+                    light = light or prefix == "light/"
                     entries.append(f"- {plain(branch)} ({where(path)}): {text}")
     refs = (lib.git_output(main, "for-each-ref", "--format=%(refname)", "refs/heads/change",
                            "refs/remotes/origin/change") or "").splitlines()
@@ -447,7 +449,7 @@ def changes_block(root, facts):
         point = change_point(lambda: records_in_branch(main, ref, change_id), False)
         entries.append(f"- {change_id} (branch {plain(branch)}, sem cópia isolada): {point}")
         active.append(change_id)
-    facts["active_changes"] = active
+    facts["active_changes"], facts["light"] = active, light
     return lines + (entries or ["- nenhuma"])
 
 
@@ -514,6 +516,8 @@ def next_step(facts):
                     "Peça ao agente, numa sessão na pasta principal, que resolva isso antes da próxima mudança.")
     if active:
         return f"Continue a mudança {', '.join(active)} pelo `{CHANGE}`."
+    if facts.get("light"):
+        return f"Continue o ajuste ou a correção em andamento pelo `{CHANGE}`."
     if facts.get("ahead"):
         return ("A main desta pasta tem commits que não foram para o GitHub (veja Pasta principal). "
                 "Peça ao agente que confira isso antes da próxima mudança.")

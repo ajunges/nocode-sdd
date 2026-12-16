@@ -51,3 +51,7 @@ texto = "O pedido de confirmação antes de instalar um pacote novo passou a val
 [[versao]]
 numero = "0.2.19"
 texto = "A verificação de segredos deixou de acusar por engano o registro de aprovações de uma mudança quando o nome de um teste de aceite trazia palavras como api, auth ou token. Antes, uma mudança assim não conseguia ser entregue."
+
+[[versao]]
+numero = "0.3.1"
+texto = "Ajustes pequenos e correções ganharam um caminho curto: o agente corrige, mostra funcionando e entrega depois do seu ok, sem as duas aprovações. Mudança no que o sistema faz continua passando por elas."
