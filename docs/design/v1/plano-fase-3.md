@@ -135,7 +135,7 @@ tests/
                 fixtures/scaffold/  integration/_common.py
 docs/
   design/v1/02a-regras-por-componente.md   (deste pull request)
-  adr/0010-perfil-e-estagio.md             (Tarefa 10)
+  adr/0014-perfil-e-estagio.md             (Tarefa 10)
 ```
 
 | Arquivo | Responsabilidade |
@@ -155,7 +155,9 @@ docs/
 | C | 7 | Skill `profile` | 0.2.4 |
 | D | 8 | Verificador e `change` usam as regras | 0.2.5 |
 | F | 8b | Ajustes da validação da 0.2.1 e da revisão da skill `profile` | 0.2.6 |
-| E | 9, 10 | Roteiro no aplicativo, ADR 0010, design e documentos atualizados | 0.3.0 |
+| E | 9, 10 | Roteiro no aplicativo, ADR 0014, design e documentos atualizados | 0.3.0 |
+
+O PR E não saiu como previsto: o roteiro foi registrado no ADR 0011, com a versão 0.2.7; o ADR do perfil e a atualização do design entraram na `main` só depois da fase 4, sem subir versão; e a 0.3.0 fechou a fase 4 (ADR 0014).
 
 A ordem dentro do PR B importa: o gerador passa a gravar o perfil completo (Tarefa 4) antes de o `verify` exigi-lo (Tarefa 6), para cada commit fechar verde; e o `setup` (Tarefa 5) vai no mesmo pull request do gerador, porque um sem o outro deixaria o `setup` parado no passo 4.
 
@@ -843,11 +845,11 @@ Feito pelo autor, com o plugin atualizado da `main` (os dois comandos do ADR 000
 ### Tarefa 10: documentos e registro da fase
 
 **Arquivos:**
-- Criar: `docs/adr/0010-perfil-e-estagio.md`
+- Criar: `docs/adr/0014-perfil-e-estagio.md`
 - Modificar: `AGENTS.md`, `README.md`, `docs/design/plano-de-trabalho.md`, `docs/design/v1/README.md`, `docs/design/v1/01-perfil.md`, `docs/design/v1/02-guias-e-sensores.md`, `docs/design/v1/02a-regras-por-componente.md`, `docs/design/v1/04-arvore-e-kit.md`, `docs/design/v1/05-setup.md`, `plugins/nocode-sdd/.claude-plugin/plugin.json` (0.3.0)
 - Remover, só se `questions.toml` já não tiver texto provisório: `docs/design/v1/perguntas-do-perfil.md`. Se ainda tiver, a folha fica e a pendência continua anotada na seção 01.
 
-- [ ] **Passo 1: ADR 0010**, com resumo de negócio e o que divergiu do design aprovado ou o completou: o campo `dados_reais` (A3); o que o verificador confere (A5); o caminho de entrega da mudança de perfil (A6); a forma das perguntas 3b e 6 (D4); os valores nomeados (D5); K-09 e F-base-5 no `verify` (D7); o que se pode adiar (D12); o que ficou sem conferência no CI (D22); o que o roteiro mostrou; o que não foi verificado.
+- [ ] **Passo 1: ADR 0014**, com resumo de negócio e o que divergiu do design aprovado ou o completou: o campo `dados_reais` (A3); o que o verificador confere (A5); o caminho de entrega da mudança de perfil (A6); a forma das perguntas 3b e 6 (D4); os valores nomeados (D5); K-09 e F-base-5 no `verify` (D7); o que se pode adiar (D12); o que ficou sem conferência no CI (D22); o que o roteiro mostrou; o que não foi verificado.
 - [ ] **Passo 2: design.** Seção 01: as três linhas deixam de ser proposta, o schema ganha o que mudou, a lista de perguntas passa a apontar para `questions.toml`, pendências atualizadas. Seção 02: liga ao anexo e diz onde K-09 e F-base-5 são conferidas. Anexo 02a: deixa de ser proposta e diz que `rules.toml` é o que o kit lê (o teste da Tarefa 1 mantém os dois iguais). Seção 04: `profile` na tabela do kit. Seção 05: os passos 3 e 4 com as perguntas e a confirmação. Índice: estado das seções e deste plano.
 - [ ] **Passo 3: estado.** `AGENTS.md` do repositório (fase 3 concluída, a próxima é a 4), `plano-de-trabalho.md` (linha de estado; a redação das perguntas sai de "Onde você escreve" se já feita) e `README.md` (o perfil deixa de estar em "faltam").
 - [ ] **Passo 4:** `scripts/check`; commit e pull request E. `Registra a fase 3: perfil e estágio`; versão 0.3.0.

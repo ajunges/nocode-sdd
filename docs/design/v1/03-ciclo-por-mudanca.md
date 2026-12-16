@@ -126,10 +126,11 @@ O arquivo `approvals.toml` só é escrito pelos comandos do kit. Edição direta
 
 ## Congelamento do aceite
 
-É a primeira tarefa de todo plano. O `AGENTS.md` gerado exige isso, e o plano que não começa por ela é recusado pelo sensor K-07.
+É a primeira tarefa de todo plano. O `AGENTS.md` gerado exige isso, e o plano que não começa por ela é recusado pelo sensor K-07. Os cabeçalhos de tarefa do `tasks.md` usam a palavra `Task` (`### Task 1: Congelamento do aceite`), com o resto em português, porque a ferramenta do superpowers que separa as instruções de cada tarefa só reconhece essa palavra; o comando de congelamento aceita as duas formas.
 
 1. Os testes de aceite são escritos, cada um com o identificador do critério no nome.
 2. São rodados pelo `scripts/accept`, que emite o relatório no formato JUnit XML.
+   Vistos falhar, e antes do congelamento, roda-se o `scripts/check` e corrige-se o que ele apontar nos testes: depois de congelado, o teste só muda com reabertura (ADR 0010).
 3. O comando de congelamento lê o relatório e confere, critério a critério, que existe um teste e que ele falhou. Critério sem teste, ou com teste que passa antes de haver implementação, impede o congelamento.
 4. O registro é gravado, com os hashes.
 
@@ -162,6 +163,10 @@ Cada linha verificada vem de uma execução. Os cenários dos ADRs 0005 e 0007 f
 ## Gate 2
 
 O revisor devolve o relatório em linguagem de negócio, e a sessão principal o grava em `report.md` sem alterar (na demonstração, o aplicativo recusou a gravação do `report.md` pelo subagent; ADR 0009, achado 4, decisão do autor de 2026-12-06): o que mudou para quem usa, cada critério de aceite com a evidência tirada do relatório de testes, os arquivos sensíveis alterados, riscos, e o que não foi testado. Achado crítico do revisor impede o gate.
+
+Com o perfil (fase 3), o revisor confere também o projeto inteiro contra as regras dos componentes ligados e contra os sinais de perfil desatualizado (seção 01). A lista de impedimentos é fechada, com seis itens: critério sem teste ou com teste que não passou; arquivo aprovado alterado depois da aprovação; algo construído fora do que o design aprovou; regra de trabalho violada que afeta quem usa o produto; regra do perfil que já bloqueia neste estágio e não está cumprida; e perfil alterado dentro da mudança. Regra que só avisa, regra adiada e sinal de perfil desatualizado vão em "Riscos"; regra que ainda não se aplica vai em "O que não foi testado". Até a fase 5, a F-base-2 é conferida só no que o plugin já configura (seção 02).
+
+A mudança de perfil não passa por este ciclo: tem caminho próprio de entrega, sem gates nem revisor (seção 01). Quando uma mudança de perfil entra na versão principal no meio de outra mudança, o `change` traz a versão principal para a cópia da mudança por merge.
 
 A demonstração depende do projeto: um endereço de pré-visualização quando a hospedagem oferece, ou o projeto rodando localmente por um comando único. O que a pessoa precisa ver para aprovar é texto do autor do projeto (**Pendente**).
 
